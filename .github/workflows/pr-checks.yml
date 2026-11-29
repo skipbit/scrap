@@ -1,41 +1,76 @@
 # Quality gate for pull requests.
 #
 # Runs build/test matrix, static analysis, format checks, and diff coverage.
-# All of them pass before a pull request is merged; main does not require
-# them.
+# A merge to main requires `required`, which stands for all of them.
 
 name: PR Checks
 
 on:
   pull_request:
     branches: [main]
-    # A pull request that changes only Markdown files does not start these
-    # checks: no job reads them, except package, which copies README.md as
-    # it is.
-    paths-ignore:
-      - '**.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # A pull request that changes only Markdown files skips the other checks:
+  # no job reads them, except package, which copies README.md as it is.
+  # Main Checks still runs every job after the merge.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # A run that is not for a pull request checks everything.
+      - name: Look for a change to anything but Markdown
+        id: files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Both names of a renamed file, so that one renamed to Markdown counts.
+          files=$(git diff --name-only --no-renames "$BASE...$HEAD")
+          echo "$files"
+          if [ -n "$files" ] && ! grep -qv '\.md$' <<< "$files"; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/build-and-test.yml
     with:
       build-system: 'cmake'
 
   # Runs the scrap package uploads.
   examples:
-    needs: package
+    needs: [changes, package]
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/examples.yml
 
   package:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/package.yml
 
   # Both run through scripts/tools.sh, in the container docker/Dockerfile
   # describes, so the tools and the file lists are the ones a developer runs.
   lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -53,6 +88,8 @@ jobs:
         run: grep -E '^(CMAKE_CXX_COMPILER|CMAKE_BUILD_TYPE|CMAKE_CXX_FLAGS|BUILD_TESTS):' build/lint/CMakeCache.txt
 
   format-check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -62,6 +99,8 @@ jobs:
         run: scripts/tools.sh format-check
 
   diff-coverage:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -108,3 +147,26 @@ jobs:
           else
             echo "Diff coverage report not generated" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # The one check a merge to main requires. It passes when every other job
+  # succeeded, or when changes found only Markdown and every other job was
+  # skipped. A failed, cancelled or otherwise skipped job fails it, so a check
+  # that never ran cannot pass as success.
+  required:
+    name: required
+    if: always()
+    needs: [changes, build-and-test, examples, package, lint, format-check, diff-coverage]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every check to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          case "$(jq -r '.changes.outputs.code' <<< "$NEEDS")" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) expected=none ;;
+          esac
+          echo "the other jobs are expected to be $expected"
+          jq -e --arg expected "$expected" '.changes.result == "success" and (del(.changes) | all(.[]; .result == $expected))' <<< "$NEEDS" > /dev/null
