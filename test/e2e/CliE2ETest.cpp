@@ -5333,6 +5333,27 @@ std::optional<std::filesystem::path> toolDirectory(const std::string_view name)
     return std::nullopt;
 }
 
+/**
+ * The major version in what `--version` of an LLVM tool prints, such as 22
+ * for "Homebrew clang-format version 22.1.8", or 0 when there is none.
+ */
+int majorToolVersion(const std::string_view versionText)
+{
+    constexpr std::string_view Marker = "version ";
+    const std::size_t start = versionText.find(Marker);
+    if (start == std::string_view::npos) {
+        return 0;
+    }
+    int major = 0;
+    for (const char c : versionText.substr(start + Marker.size())) {
+        if ((c < '0') || (c > '9')) {
+            break;
+        }
+        major = (major * 10) + (c - '0');
+    }
+    return major;
+}
+
 }  // namespace
 
 /**
@@ -5638,10 +5659,15 @@ TEST_F(CliE2ETest, NewProjectPassesFormatCheckWithARealClangFormat)
     if (! directory.has_value()) {
         GTEST_SKIP() << "no clang-format on PATH";
     }
+    const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
+    const auto version = runProgram({ (*directory / "clang-format").string(), "--version" }, { path }, _root);
+    if (majorToolVersion(version.stdoutText) < 16) {
+        GTEST_SKIP() << "the .clang-format of the template needs clang-format 16 or later: " << version.stdoutText;
+    }
     std::filesystem::create_directories(_root / "work");
     ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
 
-    auto result = runScrap({ "format", "--check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root / "work" / "hello");
+    auto result = runScrap({ "format", "--check" }, { path }, _root / "work" / "hello");
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
