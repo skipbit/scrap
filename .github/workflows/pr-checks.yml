@@ -16,7 +16,7 @@ permissions:
 jobs:
   # A pull request that changes only Markdown files skips the other checks:
   # no job reads them, except package, which copies README.md as it is.
-  # Main Checks still runs every job after the merge.
+  # Main Checks still runs package after the merge.
   changes:
     runs-on: ubuntu-24.04
     outputs:
