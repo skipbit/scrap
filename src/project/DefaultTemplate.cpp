@@ -21,8 +21,8 @@ constexpr std::string_view MainSource = "#include <iostream>\n"
                                         "    std::cout << \"Hello, world!\\n\";\n"
                                         "}\n";
 
-// The style scrap itself is written in, with the project's own headers in the
-// group of its name.
+// The style scrap and dross are written in at this release, with the
+// project's own headers in the group of its name.
 constexpr std::string_view FormatStyleBeforeName = R"yaml(# C++ formatting configuration
 # Based on WebKit style with project-specific adjustments
 
@@ -84,8 +84,8 @@ BinPackArguments: false
 BinPackParameters: false
 
 # Rebuild the include groups, separated by a blank line: the file's own header,
-# then the rest of this project, then the libraries it fetches, then the standard
-# library and the system. Priority 0 is the file's own header and clang-format
+# then the rest of this project, then the test frameworks gtest and gmock, then
+# the standard library and everything else. Priority 0 is the file's own header and clang-format
 # assigns it from IncludeIsMainRegex
 IncludeBlocks: Regroup  # WebKit: Preserve
 IncludeCategories:
