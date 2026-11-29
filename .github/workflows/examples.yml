@@ -1,9 +1,11 @@
-# Builds the example projects under examples/ with the scrap this commit
-# builds, on the toolchains build-and-test.yml covers.
+# Builds the example projects under examples/ with the scrap package.yml
+# builds from this commit, the one a release ships, on the toolchains a user
+# may have.
 #
-# Called by pr-checks.yml and main-checks.yml. The release does not run it: a
-# tag is cut from a commit these checks already passed, and the version the
-# release bakes in does not change what scrap builds here.
+# Called by pr-checks.yml and main-checks.yml, after package.yml uploads the
+# archives of the run. The release does not run it: a tag is cut from a
+# commit these checks already passed, and the version the release bakes in
+# does not change what scrap builds here.
 
 name: Examples
 
@@ -21,7 +23,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The same toolchains as build-and-test.yml; keep the two in step.
         toolchain:
           - { name: gcc-13, os: ubuntu-24.04, cc: gcc-13, cxx: g++-13, stdlib: '_GLIBCXX_RELEASE 13' }
           - { name: gcc-15, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, stdlib: '_GLIBCXX_RELEASE 15' }
@@ -46,57 +47,41 @@ jobs:
       CXX: ${{ matrix.toolchain.cxx }}
       CXXFLAGS: ${{ matrix.toolchain.flags }}
       LDFLAGS: ${{ matrix.toolchain.flags }}
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
-      CCACHE_BASEDIR: ${{ github.workspace }}
       DROSS_REF: v0.1.0
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Install packages
+        if: matrix.toolchain.packages
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            sudo apt-get update -qq
-            read -r -a packages <<< "ccache ${{ matrix.toolchain.packages }}"
-            sudo apt-get install -y -qq "${packages[@]}"
-          elif [ "$RUNNER_OS" = "macOS" ]; then
-            if ! command -v ccache &>/dev/null; then
-              brew install ccache
-            fi
-          fi
-
-      - name: Set the ccache directory
-        run: echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
-
-      - name: Restore ccache
-        uses: actions/cache@v6
-        with:
-          path: ~/.ccache
-          key: ccache-examples-${{ matrix.toolchain.os }}-${{ matrix.toolchain.name }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-examples-${{ matrix.toolchain.os }}-${{ matrix.toolchain.name }}-
-
-      - name: Configure ccache
-        run: |
-          ccache --set-config=max_size=2G
-          ccache --set-config=compression=true
-          ccache --set-config=compiler_check=content
-          ccache --zero-stats
+          sudo apt-get update -qq
+          read -r -a packages <<< "${{ matrix.toolchain.packages }}"
+          sudo apt-get install -y -qq "${packages[@]}"
 
       - name: Report toolchain versions
         run: |
           "${CXX:-c++}" --version
           if [ "$RUNNER_OS" = macOS ]; then xcrun --show-sdk-version; fi
-          cmake --version
 
-      # The tests are left to build-and-test.yml. Whatever replaces this step
-      # once scrap is distributed has to install the scrap of this commit.
-      - name: Build scrap
+      - name: Download scrap
+        uses: actions/download-artifact@v8
+        with:
+          name: scrap-${{ runner.os == 'macOS' && 'darwin-aarch64' || 'linux-x86_64' }}
+          path: ${{ runner.temp }}/package
+
+      - name: Unpack scrap
         run: |
-          cmake --preset release-no-tests
-          cmake --build --preset release-no-tests -j"$(getconf _NPROCESSORS_ONLN)"
-          echo "SCRAP=$GITHUB_WORKSPACE/build/release-no-tests/bin/scrap" >> "$GITHUB_ENV"
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP"/package/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "::error::expected one archive, found ${archives[*]}"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/scrap"
+          tar -xzf "${archives[0]}" -C "$RUNNER_TEMP/scrap" --strip-components=1
+          "$RUNNER_TEMP/scrap/scrap" --version
+          echo "SCRAP=$RUNNER_TEMP/scrap/scrap" >> "$GITHUB_ENV"
 
       - name: Check out dross
         uses: actions/checkout@v7
@@ -150,7 +135,3 @@ jobs:
             fi
           done
           grep -h '^standard library:' "$RUNNER_TEMP/debug.out" "$RUNNER_TEMP/release.out"
-
-      - name: Print ccache statistics
-        if: always()
-        run: ccache --show-stats

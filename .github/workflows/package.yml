@@ -2,7 +2,8 @@
 #
 # Called by pr-checks.yml and main-checks.yml, so a change that breaks the
 # packaged build fails before it reaches a tag, and by release.yml, which
-# attaches what it uploads. Each job builds, runs the tests on what it built,
+# attaches what it uploads. examples.yml builds projects with what it uploads
+# in the first two. Each job builds, runs the tests on what it built,
 # packs it with scripts/package.sh, and uploads the archive and its checksum
 # as a workflow artifact. The oldest glibc and macOS the binaries run on are
 # its outputs.

@@ -18,7 +18,9 @@ jobs:
     with:
       build-system: 'cmake'
 
+  # Runs the scrap package uploads.
   examples:
+    needs: package
     uses: ./.github/workflows/examples.yml
 
   package:
