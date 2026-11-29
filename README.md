@@ -260,7 +260,7 @@ The archives, their checksums and build provenance attestations are on the [rele
 To build scrap yourself, you need:
 
 - A C++23 compiler and standard library. CI builds and tests scrap with:
-  - On Linux, GCC 13 and 15 with their libstdc++, and Clang 20 and 22 with libstdc++ 13, 14 and 15 and with the libc++ of the same version
+  - On Linux, GCC 13 and 15 with their libstdc++, and Clang 22 with libstdc++ 15
   - On macOS, the Apple Clang of macOS 15 and 26
 - A C compiler as well: the build fetches liblzma and links it in, and on Linux libcurl and Mbed TLS too. macOS uses the libcurl it ships with.
 - CMake 3.25 or higher

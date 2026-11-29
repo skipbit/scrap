@@ -10,8 +10,7 @@
 # Linux builds in the image docker/package-linux describes, on ubuntu:20.04
 # (glibc 2.31), with the GCC scrap-toolchain distributes, linking libstdc++
 # and libgcc statically, so the binary needs only the C library of the
-# machine it runs on. macOS builds for 15.0, the oldest release the
-# build-and-test matrix runs on.
+# machine it runs on. macOS builds for 15.0, the release the job runs on.
 
 name: Package
 
