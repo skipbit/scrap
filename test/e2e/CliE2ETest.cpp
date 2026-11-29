@@ -6005,9 +6005,10 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyAnalyzesASharedSourceWithTheCommandOfE
 }
 
 /**
- * A project fresh from scrap new passes the check with the checks of its
+ * A project fresh from scrap new is analyzed with the checks of its
  * .clang-tidy, which clang-tidy 22 and later need, as they enable none
- * without a configuration.
+ * without a configuration. A null dereference shows a check of it ran, and
+ * a warning alone passes.
  */
 TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
 {
@@ -6017,9 +6018,11 @@ TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
     }
     std::filesystem::create_directories(_root / "work");
     ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+    writeFile("work/hello/src/main.cpp", "int main()\n{\n    int* pointer = nullptr;\n    return *pointer;\n}\n");
 
     auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello");
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("[clang-analyzer-core.NullDereference]"), std::string::npos) << result.stderrText;
 }
