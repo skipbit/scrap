@@ -49,8 +49,8 @@ jobs:
           # stdlib: the macro the standard library defines, with the release
           # where a job pins one.
           - { name: gcc-13, os: ubuntu-24.04, cc: gcc-13, cxx: g++-13, stdlib: '_GLIBCXX_RELEASE 13' }
-          # The runner's default libstdc++, whatever its release.
-          - { name: clang-22, os: ubuntu-26.04, cc: clang-22, cxx: clang++-22, stdlib: _GLIBCXX_RELEASE }
+          # The runner's default libstdc++, at the release the README names.
+          - { name: clang-22, os: ubuntu-26.04, cc: clang-22, cxx: clang++-22, stdlib: '_GLIBCXX_RELEASE 15' }
           - { name: macos-26, os: macos-26, stdlib: _LIBCPP_VERSION }
     runs-on: ${{ matrix.toolchain.os }}
     env:
