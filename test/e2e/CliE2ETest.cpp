@@ -5629,6 +5629,24 @@ TEST_F(CliE2ETest, FormatCheckWithARealClangFormatPassesOnceFormatted)
     EXPECT_EQ(after.exitCode, 0) << after.stderrText;
 }
 
+/**
+ * A project fresh from scrap new is formatted as its .clang-format asks.
+ */
+TEST_F(CliE2ETest, NewProjectPassesFormatCheckWithARealClangFormat)
+{
+    const auto directory = toolDirectory("clang-format");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-format on PATH";
+    }
+    std::filesystem::create_directories(_root / "work");
+    ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+
+    auto result = runScrap({ "format", "--check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root / "work" / "hello");
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+}
+
 TEST_F(CliE2ETest, FormatCheckStopsAtAClangFormatThatCannotBeStarted)
 {
     makeDummy("clang-format", "rm -f \"$0\"\necho 'clang-format version 18.1.3'\n");
@@ -5958,4 +5976,24 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyAnalyzesASharedSourceWithTheCommandOfE
     EXPECT_EQ(result.stderrText.find(checking, first + 1), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find("src/shared.cpp:2:14: warning: use nullptr [modernize-use-nullptr]"), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find("src/shared.cpp:5:15: warning: use nullptr [modernize-use-nullptr]"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * A project fresh from scrap new passes the check with the checks of its
+ * .clang-tidy, which clang-tidy 22 and later need, as they enable none
+ * without a configuration.
+ */
+TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
+{
+    const auto directory = toolDirectory("clang-tidy");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-tidy on PATH";
+    }
+    std::filesystem::create_directories(_root / "work");
+    ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello");
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
 }
