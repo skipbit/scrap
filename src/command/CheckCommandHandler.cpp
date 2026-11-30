@@ -18,10 +18,12 @@
 #include "project/SourceCollector.h"
 #include "tool/ExternalTool.h"
 
+#include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace scrap::Command {
@@ -61,6 +63,20 @@ std::expected<std::vector<std::filesystem::path>, int> sourcesToCheck(const Runt
 }
 
 /**
+ * Whether @p tool enabled no check for one of the files whose analysis
+ * failed. Only those are asked, so a check that passes runs nothing more.
+ */
+bool anyEnablesNoChecks(const Tool::ExternalTool& tool,
+                        const std::filesystem::path& projectRoot,
+                        const std::filesystem::path& database,
+                        const std::vector<Check::FailedAnalysis>& failures)
+{
+    return std::ranges::any_of(failures, [&](const Check::FailedAnalysis& failure) {
+        return std::holds_alternative<Tool::ToolFailed>(failure.failure) && Check::enablesNoChecks(tool, projectRoot, database, failure.file);
+    });
+}
+
+/**
  * Analyze @p files of @p project with @p tool and the commands for
  * @p profile, @p parallelism at once, and return the exit code.
  */
@@ -77,7 +93,8 @@ int checkFiles(const Tool::ExternalTool& tool,
     StreamAnalysisReporter reporter{ std::cerr, standardErrorIsTerminal() };
     const auto failures = Check::analyzeFiles(files, analyze, reporter, parallelism);
     if (! failures.empty()) {
-        std::cerr << renderAnalysisFailures(tool, failures);
+        const bool noChecksEnabled = (! project.manifest.enabledChecks.has_value()) && anyEnablesNoChecks(tool, project.root, database, failures);
+        std::cerr << renderAnalysisFailures(tool, failures, noChecksEnabled);
         return 1;
     }
     std::cerr << renderCheckFinished(profile);

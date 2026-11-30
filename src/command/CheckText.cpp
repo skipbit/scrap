@@ -20,6 +20,10 @@ namespace scrap::Command {
 
 namespace {
 
+/// What to do when the tool enabled no check, as clang-tidy 22 and later do
+/// without a configuration.
+constexpr std::string_view NoChecksHint = "hint: enable checks in a .clang-tidy, or with 'checks' in the [check] table of scrap.toml\n";
+
 /// The line naming @p file, whose analysis by @p tool ended in @p failed.
 std::string renderFailedFile(const Tool::ExternalTool& tool, const std::filesystem::path& file, const Tool::ToolFailed& failed)
 {
@@ -49,7 +53,7 @@ std::string renderCheckFinished(const Compile::BuildProfile profile)
     return alignedVerb("Finished") + ' ' + std::string{ Compile::profileName(profile) } + " check\n";
 }
 
-std::string renderAnalysisFailures(const Tool::ExternalTool& tool, const std::vector<Check::FailedAnalysis>& failures)
+std::string renderAnalysisFailures(const Tool::ExternalTool& tool, const std::vector<Check::FailedAnalysis>& failures, const bool noChecksEnabled)
 {
     std::string text;
     bool notRunNamed = false;
@@ -65,6 +69,9 @@ std::string renderAnalysisFailures(const Tool::ExternalTool& tool, const std::ve
     }
     if (failedNamed) {
         text += FixErrorsHint;
+    }
+    if (noChecksEnabled) {
+        text += NoChecksHint;
     }
     return text;
 }
