@@ -125,3 +125,36 @@ TEST(ClangTidyTest, ReportsAnAnalysisStoppedOrNotStarted)
     ASSERT_FALSE(notStarted.has_value());
     EXPECT_TRUE(std::holds_alternative<ToolNotRun>(notStarted.error()));
 }
+
+/**
+ * clang-tidy is asked for the checks it enables for the file, by the same
+ * commands, and a run that says none are enabled is told apart.
+ */
+TEST(ClangTidyTest, FindsAFileForWhichNoCheckIsEnabled)
+{
+    const TempDirectory temp;
+    const ExternalTool none = recordingTool(temp, "echo 'No checks enabled.'\nexit 1\n");
+    const std::filesystem::path root = temp.makeDirectory("project");
+
+    EXPECT_TRUE(enablesNoChecks(none, root, "build/debug", "src/a.cpp"));
+    EXPECT_EQ(linesOf(root / "arguments"), (std::vector<std::string>{ "--list-checks", "-p=build/debug", "src/a.cpp" }));
+}
+
+/**
+ * A list of checks, a failure that says something else, and a clang-tidy
+ * that cannot be started all count as checks being enabled or unknown.
+ */
+TEST(ClangTidyTest, FindsNoLackOfChecksWhereClangTidyDoesNotSaySo)
+{
+    const TempDirectory temp;
+    const ExternalTool listing = recordingTool(temp, "echo 'Enabled checks:'\necho '    clang-analyzer-core.NullDereference'\n");
+    const ExternalTool failing{ .name = std::string{ ClangTidyName },
+                                .program = writeRecordingScript(temp, "failing/clang-tidy", "echo 'Error while processing src/a.cpp.'\nexit 1\n"),
+                                .version = "22.1.8" };
+    const ExternalTool missing{ .name = std::string{ ClangTidyName }, .program = temp.path() / "missing" / "clang-tidy", .version = "22.1.8" };
+    const std::filesystem::path root = temp.makeDirectory("project");
+
+    EXPECT_FALSE(enablesNoChecks(listing, root, "build/debug", "src/a.cpp"));
+    EXPECT_FALSE(enablesNoChecks(failing, root, "build/debug", "src/a.cpp"));
+    EXPECT_FALSE(enablesNoChecks(missing, root, "build/debug", "src/a.cpp"));
+}
