@@ -5333,6 +5333,27 @@ std::optional<std::filesystem::path> toolDirectory(const std::string_view name)
     return std::nullopt;
 }
 
+/**
+ * The major version in what `--version` of an LLVM tool prints, such as 22
+ * for "Homebrew clang-format version 22.1.8", or 0 when there is none.
+ */
+int majorToolVersion(const std::string_view versionText)
+{
+    constexpr std::string_view Marker = "version ";
+    const std::size_t start = versionText.find(Marker);
+    if (start == std::string_view::npos) {
+        return 0;
+    }
+    int major = 0;
+    for (const char c : versionText.substr(start + Marker.size())) {
+        if ((c < '0') || (c > '9')) {
+            break;
+        }
+        major = (major * 10) + (c - '0');
+    }
+    return major;
+}
+
 }  // namespace
 
 /**
@@ -5627,6 +5648,29 @@ TEST_F(CliE2ETest, FormatCheckWithARealClangFormatPassesOnceFormatted)
     ASSERT_EQ(runScrap({ "format" }, { path }, _root).exitCode, 0);
     auto after = runScrap({ "format", "--check" }, { path }, _root);
     EXPECT_EQ(after.exitCode, 0) << after.stderrText;
+}
+
+/**
+ * A project fresh from scrap new is formatted as its .clang-format asks.
+ */
+TEST_F(CliE2ETest, NewProjectPassesFormatCheckWithARealClangFormat)
+{
+    const auto directory = toolDirectory("clang-format");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-format on PATH";
+    }
+    const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
+    const auto version = runProgram({ (*directory / "clang-format").string(), "--version" }, { path }, _root);
+    if (majorToolVersion(version.stdoutText) < 16) {
+        GTEST_SKIP() << "the .clang-format of the template needs clang-format 16 or later: " << version.stdoutText;
+    }
+    std::filesystem::create_directories(_root / "work");
+    ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+
+    auto result = runScrap({ "format", "--check" }, { path }, _root / "work" / "hello");
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
 }
 
 TEST_F(CliE2ETest, FormatCheckStopsAtAClangFormatThatCannotBeStarted)
@@ -5958,4 +6002,27 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyAnalyzesASharedSourceWithTheCommandOfE
     EXPECT_EQ(result.stderrText.find(checking, first + 1), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find("src/shared.cpp:2:14: warning: use nullptr [modernize-use-nullptr]"), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find("src/shared.cpp:5:15: warning: use nullptr [modernize-use-nullptr]"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * A project fresh from scrap new is analyzed with the checks of its
+ * .clang-tidy, which clang-tidy 22 and later need, as they enable none
+ * without a configuration. A null dereference shows a check of it ran, and
+ * a warning alone passes.
+ */
+TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
+{
+    const auto directory = toolDirectory("clang-tidy");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-tidy on PATH";
+    }
+    std::filesystem::create_directories(_root / "work");
+    ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+    writeFile("work/hello/src/main.cpp", "int main()\n{\n    int* pointer = nullptr;\n    return *pointer;\n}\n");
+
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello");
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("[clang-analyzer-core.NullDereference]"), std::string::npos) << result.stderrText;
 }

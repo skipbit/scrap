@@ -103,6 +103,8 @@ Get started quickly with the built-in template:
 scrap new my-project
 ```
 
+The project comes with a `.clang-format` in the style scrap and dross are written in at this release, and a `.clang-tidy` that enables the checks clang-tidy enables by default up to version 21 (from version 22 it enables none without a configuration). `scrap format` and `scrap check` follow them. The `.clang-format` needs clang-format 16 or later.
+
 Choosing another template with `--template` is coming soon.
 
 ### 🔧 Integrated Toolchain Management

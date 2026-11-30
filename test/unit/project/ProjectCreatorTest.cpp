@@ -126,6 +126,24 @@ TEST(ProjectCreatorTest, CreatesTheProjectWithItsFiles)
 }
 
 /**
+ * The built-in template sets the rules of scrap format and scrap check in the
+ * files of the tools, with the project's own headers grouped under its name.
+ */
+TEST(ProjectCreatorTest, DefaultTemplateCarriesTheConfigurationOfTheTools)
+{
+    const TempDirectory temp;
+
+    const auto root = createProject(diskFileSystem(), temp.path(), "hello", defaultTemplateFiles);
+
+    ASSERT_TRUE(root.has_value());
+    const std::string formatStyle = temp.readFile(*root / ".clang-format");
+    EXPECT_NE(formatStyle.find("\nBasedOnStyle: WebKit\n"), std::string::npos) << formatStyle;
+    EXPECT_NE(formatStyle.find("\n  - Regex: '^<hello/'\n    Priority: 1\n"), std::string::npos) << formatStyle;
+    EXPECT_NE(formatStyle.find("\n  - Regex: '^<(gtest|gmock)/'\n    Priority: 2\n"), std::string::npos) << formatStyle;
+    EXPECT_EQ(temp.readFile(*root / ".clang-tidy"), "Checks: 'clang-diagnostic-*,clang-analyzer-*'\n");
+}
+
+/**
  * A project from the built-in template loads, and its default layout yields
  * one executable named after the project.
  */
@@ -296,7 +314,7 @@ TEST(ProjectCreatorTest, DefaultTemplateGivesNoFilesForAnInvalidName)
 {
     EXPECT_TRUE(defaultTemplateFiles("a\"b").empty());
     EXPECT_TRUE(defaultTemplateFiles("").empty());
-    EXPECT_EQ(defaultTemplateFiles("hello").size(), 2U);
+    EXPECT_EQ(defaultTemplateFiles("hello").size(), 4U);
 }
 
 /**
