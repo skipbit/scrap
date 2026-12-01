@@ -42,4 +42,25 @@ inline constexpr std::string_view ClangTidyName = "clang-tidy";
                                                                         const std::filesystem::path& file,
                                                                         const std::optional<std::string>& checks);
 
+/**
+ * @brief Whether clang-tidy enables no check for @p file.
+ *
+ * Without a .clang-tidy that names checks, clang-tidy 22 and later enable
+ * none and fail; earlier ones enable their defaults. This asks clang-tidy
+ * for the checks it enables, as analyzeFile() would run it without checks
+ * given, and finds the line it writes when there are none.
+ *
+ * @param tool The clang-tidy to run.
+ * @param projectRoot Directory clang-tidy runs in.
+ * @param databaseDirectory Directory holding compile_commands.json, relative
+ *        to @p projectRoot.
+ * @param file File to ask about, relative to @p projectRoot.
+ * @return true when clang-tidy says no check is enabled; false when it lists
+ *         checks or says anything else.
+ */
+[[nodiscard]] bool enablesNoChecks(const Tool::ExternalTool& tool,
+                                   const std::filesystem::path& projectRoot,
+                                   const std::filesystem::path& databaseDirectory,
+                                   const std::filesystem::path& file);
+
 }  // namespace scrap::Check

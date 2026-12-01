@@ -86,7 +86,7 @@ TEST(CheckTextTest, NamesTheFilesThatFailedAndHintsOnce)
         FailedAnalysis{ .file = "src/b.cpp", .failure = ToolFailed{ .exitCode = std::nullopt, .signal = 9, .output = "" } },
     };
 
-    EXPECT_EQ(renderAnalysisFailures(Tool, failures),
+    EXPECT_EQ(renderAnalysisFailures(Tool, failures, false),
               "error: failed to check 'src/a.cpp'\n"
               "error: failed to check 'src/b.cpp': clang-tidy was stopped by signal 9\n"
               "hint: fix the errors reported above and run the command again\n");
@@ -102,7 +102,7 @@ TEST(CheckTextTest, NamesTheStatusOfAFileTheToolFailedOnSilently)
         FailedAnalysis{ .file = "src/a.cpp", .failure = ToolFailed{ .exitCode = 1, .signal = std::nullopt, .output = "" } },
     };
 
-    EXPECT_EQ(renderAnalysisFailures(Tool, failures),
+    EXPECT_EQ(renderAnalysisFailures(Tool, failures, false),
               "error: failed to check 'src/a.cpp': clang-tidy exited with status 1\n"
               "hint: fix the errors reported above and run the command again\n");
 }
@@ -116,7 +116,7 @@ TEST(CheckTextTest, NamesAToolThatCouldNotBeStartedOnce)
     const std::vector<FailedAnalysis> failures{ notRun("src/a.cpp"), notRun("src/b.cpp") };
 
     const std::string reason = std::make_error_code(std::errc::permission_denied).message();
-    EXPECT_EQ(renderAnalysisFailures(Tool, failures), "error: cannot run '/usr/bin/clang-tidy': " + reason + "\n");
+    EXPECT_EQ(renderAnalysisFailures(Tool, failures, false), "error: cannot run '/usr/bin/clang-tidy': " + reason + "\n");
 }
 
 /**
@@ -128,10 +128,24 @@ TEST(CheckTextTest, NamesAFileThatFailedBesideAToolThatCouldNotBeStarted)
     const std::vector<FailedAnalysis> failures{ failedWithStatus("src/a.cpp"), notRun("src/b.cpp") };
 
     const std::string reason = std::make_error_code(std::errc::permission_denied).message();
-    EXPECT_EQ(renderAnalysisFailures(Tool, failures),
+    EXPECT_EQ(renderAnalysisFailures(Tool, failures, false),
               "error: failed to check 'src/a.cpp'\n"
               "error: cannot run '/usr/bin/clang-tidy': "
                   + reason
                   + "\n"
                     "hint: fix the errors reported above and run the command again\n");
+}
+
+/**
+ * When the tool enabled no check for a file, how to enable some follows the
+ * hint to fix the errors.
+ */
+TEST(CheckTextTest, SaysHowToEnableChecksWhenNoneWereEnabled)
+{
+    const std::vector<FailedAnalysis> failures{ failedWithStatus("src/a.cpp") };
+
+    EXPECT_EQ(renderAnalysisFailures(Tool, failures, true),
+              "error: failed to check 'src/a.cpp'\n"
+              "hint: fix the errors reported above and run the command again\n"
+              "hint: enable checks in a .clang-tidy, or with 'checks' in the [check] table of scrap.toml\n");
 }

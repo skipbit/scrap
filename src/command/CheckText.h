@@ -53,8 +53,12 @@ private:
  *
  * @param tool The tool run.
  * @param failures The files whose analysis failed; not empty.
+ * @param noChecksEnabled Whether the tool enabled no check for one of them,
+ *        which adds how to enable some.
  * @return Text for standard error, each line ending in a newline.
  */
-[[nodiscard]] std::string renderAnalysisFailures(const Tool::ExternalTool& tool, const std::vector<Check::FailedAnalysis>& failures);
+[[nodiscard]] std::string renderAnalysisFailures(const Tool::ExternalTool& tool,
+                                                 const std::vector<Check::FailedAnalysis>& failures,
+                                                 bool noChecksEnabled);
 
 }  // namespace scrap::Command

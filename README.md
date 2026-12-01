@@ -194,7 +194,7 @@ scrap check src/main.cpp --release
 scrap check -j 1
 ```
 
-What clang-tidy writes for a file is shown once the file has been analyzed. Whether the check passes is for clang-tidy to say: `scrap check` exits with 1 when clang-tidy fails on a file, as it does on a compile error or on a warning that `WarningsAsErrors` in `.clang-tidy` makes an error, and with 0 when it only warns. The files it failed on are named at the end.
+What clang-tidy writes for a file is shown once the file has been analyzed. Whether the check passes is for clang-tidy to say: `scrap check` exits with 1 when clang-tidy fails on a file, as it does on a compile error or on a warning that `WarningsAsErrors` in `.clang-tidy` makes an error, and with 0 when it only warns. The files it failed on are named at the end. When clang-tidy enables no checks for one of them, as clang-tidy 22 and later do without a `.clang-tidy` that names some, the end also says how to enable checks.
 
 Without checks in `scrap.toml`, clang-tidy enables the checks of the `.clang-tidy` of the project. Checks in `scrap.toml`, in the notation of the `--checks` of clang-tidy, take their place, and the other settings of `.clang-tidy` still apply:
 

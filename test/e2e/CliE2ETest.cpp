@@ -139,6 +139,25 @@ bool insideAProject(const std::filesystem::path& directory)
     }
 }
 
+/**
+ * Whether @p directory or one of its parents holds a .clang-tidy.
+ *
+ * clang-tidy reads the nearest one above a file, so the tests that expect no
+ * configuration skip instead of failing on a machine where there is one.
+ */
+bool underAClangTidyConfiguration(const std::filesystem::path& directory)
+{
+    std::error_code ec;
+    for (std::filesystem::path current = directory;; current = current.parent_path()) {
+        if (std::filesystem::is_regular_file(current / ".clang-tidy", ec)) {
+            return true;
+        }
+        if (current.parent_path() == current) {
+            return false;
+        }
+    }
+}
+
 constexpr std::chrono::milliseconds HarnessTimeout{ 5000 };
 
 /// A real compiler takes longer than the commands that only read files, and
@@ -5849,6 +5868,51 @@ TEST_F(CliE2ETest, CheckReportsTheFilesClangTidyFailedOn)
 }
 
 /**
+ * A clang-tidy that enables no check, as clang-tidy 22 and later do without a
+ * configuration, is asked about the file it failed on, and how to enable
+ * checks follows the hint to fix the errors.
+ */
+TEST_F(CliE2ETest, CheckSaysHowToEnableChecksWhenClangTidyEnablesNone)
+{
+    makeDummy("clang-tidy",
+              "case \"$1\" in --version) echo 'LLVM version 22.1.8'; exit 0;; --list-checks) echo 'No checks enabled.'; exit 1;; esac\n"
+              "echo 'Error: no checks enabled.'\n"
+              "exit 1\n");
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+
+    auto result = runScrap({ "check" }, { "PATH=" + (_root / "bin").string() + ":/usr/bin:/bin", realCompiler() }, _root);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.ends_with("error: failed to check 'src/main.cpp'\n"
+                                            "hint: fix the errors reported above and run the command again\n"
+                                            "hint: enable checks in a .clang-tidy, or with 'checks' in the [check] table of scrap.toml\n"))
+        << result.stderrText;
+}
+
+/**
+ * With checks in the manifest, clang-tidy always enables some, so a failure
+ * asks it nothing more.
+ */
+TEST_F(CliE2ETest, CheckAsksNothingMoreWhenTheManifestNamesChecks)
+{
+    makeDummy("clang-tidy", stubClangTidy(_root));
+    writeFile("scrap.toml", std::string{ ValidManifest } + "\n[check]\nchecks = \"readability-*\"\n");
+    writeFile("src/bad.cpp", MainSource);
+    writeFile("src/main.cpp", MainSource);
+
+    auto result = runScrap({ "check", "-j", "1" }, { "PATH=" + (_root / "bin").string() + ":/usr/bin:/bin", realCompiler() }, _root);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(readFile("check-calls"),
+              "--quiet -p=build/debug --checks=-*,readability-* src/bad.cpp\n"
+              "--quiet -p=build/debug --checks=-*,readability-* src/main.cpp\n");
+    EXPECT_EQ(result.stderrText.find("hint: enable checks"), std::string::npos) << result.stderrText;
+}
+
+/**
  * A clang-tidy that cannot be started would fail every file the same way,
  * so the check stops at the first.
  */
@@ -6025,4 +6089,32 @@ TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
     EXPECT_NE(result.stderrText.find("[clang-analyzer-core.NullDereference]"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * A real clang-tidy 22 or later enables no check in a project without a
+ * configuration, and the check says how to enable some.
+ */
+TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
+{
+    const auto directory = toolDirectory("clang-tidy");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-tidy on PATH";
+    }
+    const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
+    const auto version = runProgram({ (*directory / "clang-tidy").string(), "--version" }, { path }, _root);
+    if (majorToolVersion(version.stdoutText) < 22) {
+        GTEST_SKIP() << "clang-tidy before 22 enables its default checks without a configuration: " << version.stdoutText;
+    }
+    if (underAClangTidyConfiguration(std::filesystem::canonical(_root))) {
+        GTEST_SKIP() << "the temp location is under a .clang-tidy";
+    }
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+
+    auto result = runScrap({ "check" }, { path, realCompiler() }, _root);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.ends_with("hint: enable checks in a .clang-tidy, or with 'checks' in the [check] table of scrap.toml\n")) << result.stderrText;
 }
