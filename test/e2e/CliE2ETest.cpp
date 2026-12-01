@@ -139,6 +139,25 @@ bool insideAProject(const std::filesystem::path& directory)
     }
 }
 
+/**
+ * Whether @p directory or one of its parents holds a .clang-tidy.
+ *
+ * clang-tidy reads the nearest one above a file, so the tests that expect no
+ * configuration skip instead of failing on a machine where there is one.
+ */
+bool underAClangTidyConfiguration(const std::filesystem::path& directory)
+{
+    std::error_code ec;
+    for (std::filesystem::path current = directory;; current = current.parent_path()) {
+        if (std::filesystem::is_regular_file(current / ".clang-tidy", ec)) {
+            return true;
+        }
+        if (current.parent_path() == current) {
+            return false;
+        }
+    }
+}
+
 constexpr std::chrono::milliseconds HarnessTimeout{ 5000 };
 
 /// A real compiler takes longer than the commands that only read files, and
@@ -6086,6 +6105,9 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
     const auto version = runProgram({ (*directory / "clang-tidy").string(), "--version" }, { path }, _root);
     if (majorToolVersion(version.stdoutText) < 22) {
         GTEST_SKIP() << "clang-tidy before 22 enables its default checks without a configuration: " << version.stdoutText;
+    }
+    if (underAClangTidyConfiguration(std::filesystem::canonical(_root))) {
+        GTEST_SKIP() << "the temp location is under a .clang-tidy";
     }
     writeFile("scrap.toml", ValidManifest);
     writeFile("src/main.cpp", MainSource);
