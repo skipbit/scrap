@@ -513,14 +513,6 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
         entries.push_back(std::move(toolchain));
     }
 
-    // Template commands
-    {
-        auto tmpl = makePlaceholder("template", "Manage project templates", "Template Commands");
-        tmpl.subcommands.push_back(makePlaceholder("list", "List available templates", "Template Commands"));
-        tmpl.subcommands.push_back(makePlaceholder("update", "Update template sources", "Template Commands"));
-        entries.push_back(std::move(tmpl));
-    }
-
     return entries;
 }
 
