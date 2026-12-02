@@ -1149,6 +1149,20 @@ TEST_F(CliE2ETest, UsageErrorsInTheCommandLineEndWithStatus2)
 }
 
 /**
+ * A group of commands typed without one of them fails and points at the list
+ * of its commands.
+ */
+TEST_F(CliE2ETest, AGroupOfCommandsWithoutACommandFails)
+{
+    auto result = runScrap({ "toolchain" }, {}, _root);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 2);
+    EXPECT_TRUE(result.stdoutText.empty()) << result.stdoutText;
+    EXPECT_EQ(result.stderrText, "error: 'scrap toolchain' needs a command\nhint: run 'scrap toolchain --help' to list its commands\n");
+}
+
+/**
  * Templates have no commands: template is an unknown command and help does not
  * list it.
  */

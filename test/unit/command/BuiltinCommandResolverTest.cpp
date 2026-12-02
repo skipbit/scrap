@@ -85,9 +85,9 @@ TEST(BuiltinCommandResolverTest, ReturnsHelpAndVersion)
 }
 
 /**
- * Verify that placeholder entries for all domain commands are present.
+ * Verify that entries for all domain commands are present.
  */
-TEST(BuiltinCommandResolverTest, ReturnsPlaceholderCommands)
+TEST(BuiltinCommandResolverTest, ReturnsDomainCommands)
 {
     MockHelpRenderer helpRenderer;
     MockVersionRenderer versionRenderer;
