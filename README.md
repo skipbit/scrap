@@ -222,7 +222,7 @@ scrap is in early alpha development.
 - **External commands** - an executable named `scrap-<name>` on `PATH` runs as `scrap <name>` and is listed in `scrap --help`
 
 📅 **Planned**
-- Package management: reading `[dependencies]` in `scrap.toml`, which is accepted and not yet read, dependency resolution, a package registry, and `scrap add`, `scrap search` and `scrap update`
+- Package management: reading `[dependencies]` in `scrap.toml`, dependency resolution, a package registry, and `scrap add`, `scrap search` and `scrap update`. `[dependencies]` is accepted today and not yet read.
 - Binary package distribution and package publishing tools
 - Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
 - Cross-compilation
