@@ -105,8 +105,6 @@ scrap new my-project
 
 The project comes with a `.clang-format` in the style scrap and dross are written in at this release, and a `.clang-tidy` that enables the checks clang-tidy enables by default up to version 21 (from version 22 it enables none without a configuration). `scrap format` and `scrap check` follow them. The `.clang-format` needs clang-format 16 or later.
 
-Choosing another template with `--template` is coming soon.
-
 ### 🔧 Integrated Toolchain Management
 
 ```bash
@@ -223,14 +221,10 @@ scrap is in early alpha development.
 - **Toolchains** - `scrap toolchain install`, `select`, `unselect`, `list` (with `--remote`), `info`, `update` and `uninstall`, and a toolchain per project in `scrap.toml`, as shown in [Integrated Toolchain Management](#-integrated-toolchain-management)
 - **External commands** - an executable named `scrap-<name>` on `PATH` runs as `scrap <name>` and is listed in `scrap --help`
 
-🚧 **In Progress**
-- Choosing a template with `--template`, and templates from Git repositories
-- `scrap template list` and `scrap template update`
-- `[dependencies]` in `scrap.toml`, which is accepted and not yet read
-
 📅 **Planned**
-- Package management: dependency resolution, a package registry, and `scrap add`, `scrap search` and `scrap update`
+- Package management: reading `[dependencies]` in `scrap.toml`, dependency resolution, a package registry, and `scrap add`, `scrap search` and `scrap update`. `[dependencies]` is accepted today and not yet read.
 - Binary package distribution and package publishing tools
+- Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
 - Cross-compilation
 - IDE integrations
 - CI/CD templates
