@@ -6,6 +6,7 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
+#include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
 #include "command/HelpRenderer.h"
 #include "command/HelpRequest.h"
@@ -39,32 +40,31 @@ namespace scrap::Command {
 namespace {
 
 /**
- * Minimal CommandHandler that prints a message and returns 0.
- * Used as a placeholder until real domain handlers are wired.
+ * Handler for a group of commands typed without one of its commands.
  */
-class PlaceholderHandler : public CommandHandler {
+class CommandGroupHandler : public CommandHandler {
 public:
     /**
-     * Construct with the command name shown in the placeholder message.
+     * Construct with the name of the group.
      */
-    explicit PlaceholderHandler(std::string commandName)
-        : _commandName(std::move(commandName))
+    explicit CommandGroupHandler(std::string groupName)
+        : _groupName(std::move(groupName))
     {
     }
 
     /**
-     * Print a "not yet implemented" message and return success. It reports
-     * the state of the command rather than answering it, so it goes to
-     * standard error.
+     * Say that the group needs one of its commands and where they are
+     * listed, and fail as a command line the commands cannot take.
      */
     int execute([[maybe_unused]] const InvocationContext& ctx) override
     {
-        std::cerr << _commandName << ": not yet implemented\n";
-        return 0;
+        std::cerr << "error: 'scrap " << _groupName << "' needs a command\n"
+                  << "hint: run 'scrap " << _groupName << " --help' to list its commands\n";
+        return UsageErrorExitCode;
     }
 
 private:
-    std::string _commandName;
+    std::string _groupName;
 };
 
 /**
@@ -121,9 +121,10 @@ private:
 };
 
 /**
- * Create a placeholder CommandEntry with a no-op handler.
+ * Create the CommandEntry of a group whose commands are added as its
+ * subcommands.
  */
-CommandEntry makePlaceholder(const std::string& name, const std::string& description, const std::string& category)
+CommandEntry makeCommandGroup(const std::string& name, const std::string& description, const std::string& category)
 {
     CommandEntry entry;
     entry.spec.name = name;
@@ -131,7 +132,7 @@ CommandEntry makePlaceholder(const std::string& name, const std::string& descrip
     entry.spec.category = category;
     entry.source = CommandSource::Builtin;
     entry.createHandler = [name](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
-        return std::make_unique<PlaceholderHandler>(name);
+        return std::make_unique<CommandGroupHandler>(name);
     };
     return entry;
 }
@@ -502,7 +503,7 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
 
     // Toolchain commands
     {
-        auto toolchain = makePlaceholder("toolchain", "Manage toolchains", "Toolchain Commands");
+        auto toolchain = makeCommandGroup("toolchain", "Manage toolchains", "Toolchain Commands");
         toolchain.subcommands.push_back(makeToolchainListEntry());
         toolchain.subcommands.push_back(makeToolchainInfoEntry());
         toolchain.subcommands.push_back(makeToolchainInstallEntry());
@@ -511,14 +512,6 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
         toolchain.subcommands.push_back(makeToolchainUnselectEntry());
         toolchain.subcommands.push_back(makeToolchainUpdateEntry());
         entries.push_back(std::move(toolchain));
-    }
-
-    // Template commands
-    {
-        auto tmpl = makePlaceholder("template", "Manage project templates", "Template Commands");
-        tmpl.subcommands.push_back(makePlaceholder("list", "List available templates", "Template Commands"));
-        tmpl.subcommands.push_back(makePlaceholder("update", "Update template sources", "Template Commands"));
-        entries.push_back(std::move(tmpl));
     }
 
     return entries;

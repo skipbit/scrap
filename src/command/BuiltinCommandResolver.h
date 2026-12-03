@@ -10,11 +10,10 @@ namespace scrap::Command {
 /**
  * @brief Resolver for compile-time built-in commands.
  *
- * Returns a fixed set of CommandEntry trees for help, version,
- * and placeholder entries for existing domain commands (project,
- * toolchain, template).  HelpRenderer and VersionRenderer are
- * injected via constructor and captured by reference in the
- * HandlerFactory lambdas.
+ * Returns a fixed set of CommandEntry trees for help, version, the
+ * project commands and the toolchain commands.  HelpRenderer and
+ * VersionRenderer are injected via constructor and captured by
+ * reference in the HandlerFactory lambdas.
  */
 class BuiltinCommandResolver : public CommandResolver {
 public:

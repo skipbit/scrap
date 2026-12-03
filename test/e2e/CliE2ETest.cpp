@@ -865,7 +865,6 @@ TEST_F(CliE2ETest, HelpIntegration)
                                   "Built-in Commands",
                                   "Project Commands",
                                   "Toolchain Commands",
-                                  "Template Commands",
                                   "See 'scrap help <command>'" }) {
         EXPECT_NE(result.stdoutText.find(expected), std::string::npos) << "missing: " << expected;
     }
@@ -954,7 +953,7 @@ TEST_F(CliE2ETest, HelpForAnUnknownCommandWritesTheNameAsText)
 TEST_F(CliE2ETest, HelpForANestedCommandShowsItsUsage)
 {
     auto result = runScrap({ "toolchain", "list", "--help" }, {}, _root);
-    auto shortFlag = runScrap({ "template", "update", "-h" }, {}, _root);
+    auto shortFlag = runScrap({ "toolchain", "update", "-h" }, {}, _root);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0);
@@ -969,7 +968,10 @@ TEST_F(CliE2ETest, HelpForANestedCommandShowsItsUsage)
               "    --all       With --remote, display every toolchain of the index, with why the host cannot install one\n");
     ASSERT_TRUE(shortFlag.exitedNormally);
     EXPECT_EQ(shortFlag.exitCode, 0);
-    EXPECT_EQ(shortFlag.stdoutText, "USAGE: scrap template update\n\nUpdate template sources\n");
+    EXPECT_EQ(shortFlag.stdoutText,
+              "USAGE: scrap toolchain update\n"
+              "\n"
+              "Fetch the toolchain index and show what changed\n");
 }
 
 TEST_F(CliE2ETest, HelpForANestedCommandTakesItsWords)
@@ -1149,16 +1151,42 @@ TEST_F(CliE2ETest, UsageErrorsInTheCommandLineEndWithStatus2)
     }
 }
 
-// --- TS-07: real CLI11 nested subcommand parsing --------------------------------
-
-TEST_F(CliE2ETest, RealCli11Nested)
+/**
+ * A group of commands typed without one of them fails and points at the list
+ * of its commands.
+ */
+TEST_F(CliE2ETest, AGroupOfCommandsWithoutACommandFails)
 {
-    auto result = runScrap({ "template", "list" }, {}, _root);
+    auto result = runScrap({ "toolchain" }, {}, _root);
 
     ASSERT_TRUE(result.exitedNormally);
-    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_EQ(result.exitCode, 2);
     EXPECT_TRUE(result.stdoutText.empty()) << result.stdoutText;
-    EXPECT_NE(result.stderrText.find("list: not yet implemented"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText, "error: 'scrap toolchain' needs a command\nhint: run 'scrap toolchain --help' to list its commands\n");
+}
+
+/**
+ * Templates have no commands: template is an unknown command and help does not
+ * list it.
+ */
+TEST_F(CliE2ETest, TemplateIsAnUnknownCommand)
+{
+    std::filesystem::create_directories(_root / "empty");
+    const std::vector<std::string> env{ "PATH=" + (_root / "empty").string() };
+    const std::vector<std::vector<std::string>> commandLines{ { "template" }, { "template", "list" }, { "template", "update" } };
+    for (const auto& args : commandLines) {
+        auto result = runScrap(args, env, _root);
+
+        ASSERT_TRUE(result.exitedNormally);
+        EXPECT_EQ(result.exitCode, 2) << result.stderrText;
+        EXPECT_TRUE(result.stdoutText.empty()) << result.stdoutText;
+        EXPECT_NE(result.stderrText.find("Run 'scrap --help' for usage information"), std::string::npos) << result.stderrText;
+    }
+    auto help = runScrap({ "--help" }, env, _root);
+
+    ASSERT_TRUE(help.exitedNormally);
+    EXPECT_EQ(help.stdoutText.find("Template Commands"), std::string::npos) << help.stdoutText;
+    EXPECT_EQ(help.stdoutText.find("\n    template "), std::string::npos) << help.stdoutText;
 }
 
 // --- TS-08: metadata actually fetched via --scrap-metadata ----------------------

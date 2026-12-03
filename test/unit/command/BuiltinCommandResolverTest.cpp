@@ -85,9 +85,9 @@ TEST(BuiltinCommandResolverTest, ReturnsHelpAndVersion)
 }
 
 /**
- * Verify that placeholder entries for all domain commands are present.
+ * Verify that entries for all domain commands are present.
  */
-TEST(BuiltinCommandResolverTest, ReturnsPlaceholderCommands)
+TEST(BuiltinCommandResolverTest, ReturnsDomainCommands)
 {
     MockHelpRenderer helpRenderer;
     MockVersionRenderer versionRenderer;
@@ -101,7 +101,6 @@ TEST(BuiltinCommandResolverTest, ReturnsPlaceholderCommands)
     EXPECT_NE(findByName(entries, "run"), nullptr);
     EXPECT_NE(findByName(entries, "clean"), nullptr);
     EXPECT_NE(findByName(entries, "toolchain"), nullptr);
-    EXPECT_NE(findByName(entries, "template"), nullptr);
 }
 
 /**
@@ -126,25 +125,6 @@ TEST(BuiltinCommandResolverTest, ToolchainHasSubcommands)
     EXPECT_NE(findByName(toolchain->subcommands, "select"), nullptr);
     EXPECT_NE(findByName(toolchain->subcommands, "unselect"), nullptr);
     EXPECT_NE(findByName(toolchain->subcommands, "update"), nullptr);
-}
-
-/**
- * Verify that template has list/update subcommands.
- */
-TEST(BuiltinCommandResolverTest, TemplateHasSubcommands)
-{
-    MockHelpRenderer helpRenderer;
-    MockVersionRenderer versionRenderer;
-    BuiltinCommandResolver resolver(helpRenderer, versionRenderer, diskFileSystem());
-
-    RuntimeEnvironment env;
-    auto entries = resolver.resolve(env);
-
-    const auto* tmpl = findByName(entries, "template");
-    ASSERT_NE(tmpl, nullptr);
-    EXPECT_EQ(tmpl->subcommands.size(), 2);
-    EXPECT_NE(findByName(tmpl->subcommands, "list"), nullptr);
-    EXPECT_NE(findByName(tmpl->subcommands, "update"), nullptr);
 }
 
 /**
