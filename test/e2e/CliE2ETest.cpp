@@ -953,7 +953,7 @@ TEST_F(CliE2ETest, HelpForAnUnknownCommandWritesTheNameAsText)
 TEST_F(CliE2ETest, HelpForANestedCommandShowsItsUsage)
 {
     auto result = runScrap({ "toolchain", "list", "--help" }, {}, _root);
-    auto shortFlag = runScrap({ "toolchain", "list", "-h" }, {}, _root);
+    auto shortFlag = runScrap({ "toolchain", "update", "-h" }, {}, _root);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0);
@@ -968,7 +968,10 @@ TEST_F(CliE2ETest, HelpForANestedCommandShowsItsUsage)
               "    --all       With --remote, display every toolchain of the index, with why the host cannot install one\n");
     ASSERT_TRUE(shortFlag.exitedNormally);
     EXPECT_EQ(shortFlag.exitCode, 0);
-    EXPECT_EQ(shortFlag.stdoutText, result.stdoutText);
+    EXPECT_EQ(shortFlag.stdoutText,
+              "USAGE: scrap toolchain update\n"
+              "\n"
+              "Fetch the toolchain index and show what changed\n");
 }
 
 TEST_F(CliE2ETest, HelpForANestedCommandTakesItsWords)
@@ -1168,16 +1171,18 @@ TEST_F(CliE2ETest, AGroupOfCommandsWithoutACommandFails)
  */
 TEST_F(CliE2ETest, TemplateIsAnUnknownCommand)
 {
+    std::filesystem::create_directories(_root / "empty");
+    const std::vector<std::string> env{ "PATH=" + (_root / "empty").string() };
     const std::vector<std::vector<std::string>> commandLines{ { "template" }, { "template", "list" }, { "template", "update" } };
     for (const auto& args : commandLines) {
-        auto result = runScrap(args, {}, _root);
+        auto result = runScrap(args, env, _root);
 
         ASSERT_TRUE(result.exitedNormally);
         EXPECT_EQ(result.exitCode, 2) << result.stderrText;
         EXPECT_TRUE(result.stdoutText.empty()) << result.stdoutText;
         EXPECT_NE(result.stderrText.find("Run 'scrap --help' for usage information"), std::string::npos) << result.stderrText;
     }
-    auto help = runScrap({ "--help" }, {}, _root);
+    auto help = runScrap({ "--help" }, env, _root);
 
     ASSERT_TRUE(help.exitedNormally);
     EXPECT_EQ(help.stdoutText.find("Template Commands"), std::string::npos) << help.stdoutText;
