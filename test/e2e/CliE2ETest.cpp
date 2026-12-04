@@ -163,6 +163,9 @@ constexpr std::chrono::milliseconds HarnessTimeout{ 5000 };
 /// A real compiler takes longer than the commands that only read files, and
 /// longer again on a loaded machine.
 constexpr std::chrono::milliseconds BuildTimeout{ 120000 };
+/// A real clang-format or clang-tidy parses the sources, which takes seconds
+/// on a loaded machine.
+constexpr std::chrono::milliseconds RealToolTimeout{ 30000 };
 constexpr std::size_t ReadChunkBytes = 4096;
 
 /**
@@ -5556,7 +5559,7 @@ TEST_F(CliE2ETest, FormatWithARealClangFormatFollowsItsConfigurationFile)
     writeFile(".clang-format", "IndentWidth: 8\n");
     writeFile("src/main.cpp", UnformattedSource);
 
-    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root);
+    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root, RealToolTimeout);
 
     ASSERT_EQ(result.exitCode, 0) << result.stderrText;
     EXPECT_EQ(readFile("src/main.cpp"), "int main() {\n        int a = 1;\n        int b = 2;\n        return a + b;\n}\n");
@@ -5575,7 +5578,7 @@ TEST_F(CliE2ETest, FormatWithARealClangFormatFollowsTheStyleOfTheManifest)
     writeFile(".clang-format", "IndentWidth: 8\n");
     writeFile("src/main.cpp", UnformattedSource);
 
-    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root);
+    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root, RealToolTimeout);
 
     ASSERT_EQ(result.exitCode, 0) << result.stderrText;
     EXPECT_EQ(readFile("src/main.cpp"), "int main() {\n  int a = 1;\n  int b = 2;\n  return a + b;\n}\n");
@@ -5590,7 +5593,7 @@ TEST_F(CliE2ETest, FormatWithARealClangFormatReportsAStyleItRejects)
     writeFile("scrap.toml", std::string{ ValidManifest } + "\n[format]\nstyle = \"no-such-style\"\n");
     writeFile("src/main.cpp", UnformattedSource);
 
-    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root);
+    auto result = runScrap({ "format" }, { "PATH=" + directory->string() + ":/usr/bin:/bin" }, _root, RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 1);
@@ -5686,14 +5689,14 @@ TEST_F(CliE2ETest, FormatCheckWithARealClangFormatPassesOnceFormatted)
     writeFile("src/main.cpp", UnformattedSource);
     const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
 
-    auto before = runScrap({ "format", "--check" }, { path }, _root);
+    auto before = runScrap({ "format", "--check" }, { path }, _root, RealToolTimeout);
     ASSERT_TRUE(before.exitedNormally);
     EXPECT_EQ(before.exitCode, 1);
     EXPECT_NE(before.stderrText.find("warning: 'src/main.cpp' is not formatted\n"), std::string::npos) << before.stderrText;
     EXPECT_EQ(readFile("src/main.cpp"), UnformattedSource);
 
-    ASSERT_EQ(runScrap({ "format" }, { path }, _root).exitCode, 0);
-    auto after = runScrap({ "format", "--check" }, { path }, _root);
+    ASSERT_EQ(runScrap({ "format" }, { path }, _root, RealToolTimeout).exitCode, 0);
+    auto after = runScrap({ "format", "--check" }, { path }, _root, RealToolTimeout);
     EXPECT_EQ(after.exitCode, 0) << after.stderrText;
 }
 
@@ -5707,14 +5710,14 @@ TEST_F(CliE2ETest, NewProjectPassesFormatCheckWithARealClangFormat)
         GTEST_SKIP() << "no clang-format on PATH";
     }
     const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
-    const auto version = runProgram({ (*directory / "clang-format").string(), "--version" }, { path }, _root);
+    const auto version = runProgram({ (*directory / "clang-format").string(), "--version" }, { path }, _root, RealToolTimeout);
     if (majorToolVersion(version.stdoutText) < 16) {
         GTEST_SKIP() << "the .clang-format of the template needs clang-format 16 or later: " << version.stdoutText;
     }
     std::filesystem::create_directories(_root / "work");
     ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
 
-    auto result = runScrap({ "format", "--check" }, { path }, _root / "work" / "hello");
+    auto result = runScrap({ "format", "--check" }, { path }, _root / "work" / "hello", RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
@@ -5994,7 +5997,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyFollowsItsConfigurationFile)
     writeFile(".clang-tidy", NullptrCheckConfiguration);
     writeFile("src/main.cpp", NullAsZeroSource);
 
-    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root);
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root, RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
@@ -6016,7 +6019,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyFailsOnAWarningMadeAnError)
     writeFile(".clang-tidy", std::string{ NullptrCheckConfiguration } + "WarningsAsErrors: 'modernize-use-nullptr'\n");
     writeFile("src/main.cpp", NullAsZeroSource);
 
-    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root);
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root, RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 1);
@@ -6036,7 +6039,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyFollowsTheChecksOfTheManifest)
     writeFile(".clang-tidy", NullptrCheckConfiguration);
     writeFile("src/main.cpp", "int main() { int* p = 0; if (p) return 1; return 0; }\n");
 
-    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root);
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root, RealToolTimeout);
 
     ASSERT_EQ(result.exitCode, 0) << result.stderrText;
     EXPECT_NE(result.stderrText.find("[readability-braces-around-statements]"), std::string::npos) << result.stderrText;
@@ -6058,11 +6061,11 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyAnalyzesWithTheCommandsOfTheProfile)
     writeFile("src/main.cpp", "#ifdef NDEBUG\nint* released = 0;\n#endif\nint main() { return 0; }\n");
     const std::vector<std::string> environment{ "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() };
 
-    auto debug = runScrap({ "check" }, environment, _root);
+    auto debug = runScrap({ "check" }, environment, _root, RealToolTimeout);
     ASSERT_EQ(debug.exitCode, 0) << debug.stderrText;
     EXPECT_EQ(debug.stderrText.find("[modernize-use-nullptr]"), std::string::npos) << debug.stderrText;
 
-    auto release = runScrap({ "check", "--release", "-j", "1" }, environment, _root);
+    auto release = runScrap({ "check", "--release", "-j", "1" }, environment, _root, RealToolTimeout);
     ASSERT_EQ(release.exitCode, 0) << release.stderrText;
     EXPECT_NE(release.stderrText.find("src/main.cpp:2:17: warning: use nullptr [modernize-use-nullptr]"), std::string::npos) << release.stderrText;
 }
@@ -6085,7 +6088,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidyAnalyzesASharedSourceWithTheCommandOfE
     writeFile("src/tool.cpp", MainSource);
     writeFile("src/shared.cpp", "#ifdef IN_APP\nint* inApp = 0;\n#endif\n#ifdef IN_TOOL\nint* inTool = 0;\n#endif\n");
 
-    auto result = runScrap({ "check", "src/shared.cpp" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root);
+    auto result = runScrap({ "check", "src/shared.cpp" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root, RealToolTimeout);
 
     ASSERT_EQ(result.exitCode, 0) << result.stderrText;
     const std::string checking = "    Checking src/shared.cpp\n";
@@ -6112,7 +6115,7 @@ TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
     ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
     writeFile("work/hello/src/main.cpp", "int main()\n{\n    int* pointer = nullptr;\n    return *pointer;\n}\n");
 
-    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello");
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello", RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
@@ -6130,7 +6133,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
         GTEST_SKIP() << "no clang-tidy on PATH";
     }
     const std::string path = "PATH=" + directory->string() + ":/usr/bin:/bin";
-    const auto version = runProgram({ (*directory / "clang-tidy").string(), "--version" }, { path }, _root);
+    const auto version = runProgram({ (*directory / "clang-tidy").string(), "--version" }, { path }, _root, RealToolTimeout);
     if (majorToolVersion(version.stdoutText) < 22) {
         GTEST_SKIP() << "clang-tidy before 22 enables its default checks without a configuration: " << version.stdoutText;
     }
@@ -6140,7 +6143,7 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
     writeFile("scrap.toml", ValidManifest);
     writeFile("src/main.cpp", MainSource);
 
-    auto result = runScrap({ "check" }, { path, realCompiler() }, _root);
+    auto result = runScrap({ "check" }, { path, realCompiler() }, _root, RealToolTimeout);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 1);
