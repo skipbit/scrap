@@ -8,7 +8,12 @@
 # added to required status checks.
 #
 # A failure opens an issue, or comments on the one still open. A manual run
-# can name a release of either tool, to compare one with the newest.
+# can name a release of either tool, to compare one with the newest. A
+# clang-tidy before 22 always fails, as one test needs 22 and skips, and
+# the failure is reported like a nightly one.
+#
+# GitHub turns the schedule off after 60 days with no activity in the
+# repository, and no issue says so.
 
 name: Nightly Tool Watch
 
@@ -101,13 +106,18 @@ jobs:
             exit 1
           fi
 
-  # A job cancelled because no runner took it is not reported: only a job
-  # that ran and failed says something about the tools or scrap.
+  # A job cancelled because no runner took it ran no step and is not
+  # reported: only a job that ran and did not pass, by failing or by
+  # running out of time, says something about the tools or scrap.
   report:
     name: report
     needs: watch
     if: always()
     runs-on: ubuntu-24.04
+    # Two failing runs at once would each find no open issue and open one.
+    concurrency:
+      group: nightly-tool-watch-report
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read
@@ -121,9 +131,9 @@ jobs:
       - name: Open an issue or comment on the open one
         run: |
           failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select((.name | startswith("watch / ")) and .conclusion == "failure") | "- \(.name)"')
+            --jq '.jobs[] | select((.name | startswith("watch / ")) and (.conclusion | IN("success", "skipped") | not) and (.steps | length) > 0) | "- \(.name): \(.conclusion)"')
           if [ -z "$failed" ]; then
-            echo "no watch job failed"
+            echo "no watch job ran and did not pass"
             exit 0
           fi
           echo "$failed"
