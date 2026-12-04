@@ -1,0 +1,146 @@
+# Runs the tests that use a real clang-format and clang-tidy with the newest
+# releases of both, every night, on Linux and macOS.
+#
+# scrap runs whichever clang-format and clang-tidy a user has, and a new
+# release of either can change what scrap sees with nothing in scrap changed.
+# The tools come from PyPI unpinned, so each run takes the newest release
+# there without edits here. This never gates a pull request and must not be
+# added to required status checks.
+#
+# A failure opens an issue, or comments on the one still open. A manual run
+# can name a release of either tool, to compare one with the newest. A
+# clang-tidy before 22 always fails, as one test needs 22 and skips, and
+# the failure is reported like a nightly one.
+#
+# GitHub turns the schedule off after 60 days with no activity in the
+# repository, and no issue says so.
+
+name: Nightly Tool Watch
+
+on:
+  schedule:
+    # 04:00 UTC daily
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      clang-format:
+        description: 'clang-format release from PyPI, as pip takes it after == (empty = newest)'
+        type: string
+        default: ''
+      clang-tidy:
+        description: 'clang-tidy release from PyPI, as pip takes it after == (empty = newest)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: watch / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        # Named, so that bash runs with pipefail.
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Install clang-format and clang-tidy
+        env:
+          CLANG_FORMAT: ${{ inputs.clang-format }}
+          CLANG_TIDY: ${{ inputs.clang-tidy }}
+        run: |
+          python -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet "clang-format${CLANG_FORMAT:+==$CLANG_FORMAT}" "clang-tidy${CLANG_TIDY:+==$CLANG_TIDY}"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+
+      # The tests take the first clang-format and clang-tidy on PATH.
+      - name: Report tool versions
+        run: |
+          for tool in clang-format clang-tidy; do
+            where=$(command -v "$tool")
+            if [ "$where" != "$RUNNER_TEMP/tools/bin/$tool" ]; then
+              echo "::error::$tool on PATH is $where, not the one installed"
+              exit 1
+            fi
+            "$tool" --version
+          done
+          "${CXX:-c++}" --version
+
+      # macOS runners hit posix_spawn limits building in parallel, as in
+      # build-and-test.yml.
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then jobs=1; else jobs=$(getconf _NPROCESSORS_ONLN); fi
+          cmake --preset release
+          cmake --build build/release --target scrap_e2e --parallel "$jobs"
+
+      # A test that finds no tool, or a tool too old for it, skips and passes:
+      # here a skip means the run did not watch what it is for.
+      - name: Run the tests that use a real clang-format or clang-tidy
+        run: |
+          report="$RUNNER_TEMP/real.json"
+          build/release/test/scrap_e2e --gtest_filter='*RealClangFormat*:*RealClangTidy*' --gtest_output="json:$report"
+          results=$(jq -r '.testsuites[].testsuite[] | "\(.result) \(.name)"' "$report")
+          echo "$results"
+          for tool in ClangFormat ClangTidy; do
+            if ! grep -q "Real$tool" <<< "$results"; then
+              echo "::error::no test that uses a real ${tool} ran"
+              exit 1
+            fi
+          done
+          if grep -q '^SKIPPED ' <<< "$results"; then
+            echo "::error::a test skipped, so it did not run with the tool installed"
+            exit 1
+          fi
+
+  # A job cancelled because no runner took it ran no step and is not
+  # reported: only a job that ran and did not pass, by failing or by
+  # running out of time, says something about the tools or scrap.
+  report:
+    name: report
+    needs: watch
+    if: always()
+    runs-on: ubuntu-24.04
+    # Two failing runs at once would each find no open issue and open one.
+    concurrency:
+      group: nightly-tool-watch-report
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Nightly Tool Watch failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue or comment on the open one
+        run: |
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select((.name | startswith("watch / ")) and (.conclusion | IN("success", "skipped") | not) and (.steps | length) > 0) | "- \(.name): \(.conclusion)"')
+          if [ -z "$failed" ]; then
+            echo "no watch job ran and did not pass"
+            exit 0
+          fi
+          echo "$failed"
+          body=$(printf 'The tests that use a real clang-format and clang-tidy failed in %s:\n\n%s\n' "$RUN_URL" "$failed")
+          number=$(gh issue list --state open --limit 500 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
