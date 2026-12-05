@@ -15,7 +15,7 @@
 # PATH, or the ones CXX_TOOL, CLANG_TIDY and CLANGD name.
 #
 # Writes bench/results/analysis-duplication-<time>/ with machine.txt, runs.tsv
-# and summary.tsv, and prints the summary.
+# and summary.tsv, and prints the summary. Exits with 1 when a run failed.
 
 set -euo pipefail
 
@@ -28,7 +28,15 @@ rounds=3
 while getopts 'b:r:' option; do
   case "$option" in
     b) build="$(cd "$OPTARG" && pwd)" ;;
-    r) rounds="$OPTARG" ;;
+    r)
+      case "$OPTARG" in
+        '' | *[!0-9]* | 0*)
+          echo "error: -r takes a whole number of rounds from 1, not '$OPTARG'" >&2
+          exit 2
+          ;;
+      esac
+      rounds="$OPTARG"
+      ;;
     *) exit 2 ;;
   esac
 done
@@ -40,9 +48,22 @@ if [ ! -f "$database" ]; then
   exit 1
 fi
 
-cxx="$(command -v "${CXX_TOOL:-clang++}")"
-tidy="$(command -v "${CLANG_TIDY:-clang-tidy}")"
-clangd="$(command -v "${CLANGD:-clangd}")"
+# Prints the path of a tool, or stops naming the variable that picks another.
+find_tool() {
+  if ! command -v "$1"; then
+    echo "error: no $1 on PATH; $2 names another" >&2
+    exit 1
+  fi
+}
+
+require_time
+if ! command -v jq >/dev/null; then
+  echo "error: no jq on PATH" >&2
+  exit 1
+fi
+cxx="$(find_tool "${CXX_TOOL:-clang++}" CXX_TOOL)"
+tidy="$(find_tool "${CLANG_TIDY:-clang-tidy}" CLANG_TIDY)"
+clangd="$(find_tool "${CLANGD:-clangd}" CLANGD)"
 
 sources=()
 if [ "$#" -eq 0 ]; then
@@ -58,7 +79,8 @@ if [ "${#sources[@]}" -eq 0 ]; then
 fi
 
 out="$root/bench/results/analysis-duplication-$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$out"
+mkdir -p "$root/bench/results"
+mkdir "$out"
 {
   machine_info
   echo "clang++: $(tool_version "$cxx")"
@@ -115,3 +137,9 @@ done
 summarize "$out/runs.tsv" >"$out/summary.tsv"
 column -t -s "$(printf '\t')" "$out/summary.tsv"
 echo "results: ${out#"$root"/}" >&2
+
+failed="$(awk -F '\t' 'NR > 1 && $4 != 0' "$out/runs.tsv" | wc -l | tr -d ' ')"
+if [ "$failed" -ne 0 ]; then
+  echo "error: $failed of the runs failed; their rows in runs.tsv have a non-zero rc" >&2
+  exit 1
+fi

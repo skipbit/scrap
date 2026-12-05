@@ -6,11 +6,13 @@ Each script writes to `bench/results/<name>-<time>/`, which git ignores:
 
 - `machine.txt`: the operating system, CPU, memory, cores, load and tool versions. It holds no host name or path.
 - `runs.tsv`: one row per run of a tool, with its exit status, elapsed, user and system seconds and peak resident memory in KiB.
-- `summary.tsv`: for each tool, the median, minimum, maximum and standard deviation over the rounds of the seconds summed over the sources, the largest peak memory of any run, and the number of runs that failed.
+- `summary.tsv`: for each tool, the median, minimum, maximum and standard deviation over the rounds of the elapsed seconds and of the CPU (user and system) seconds, each summed over the sources; the largest peak memory of any run; and the number of runs that failed.
+
+A script that had a run fail still writes its results, then says how many failed and exits with 1.
 
 Numbers taken on a busy machine vary; close other work while a script runs, and compare results from the same machine only.
 
-The scripts run in bash 3.2 and later, with GNU time on Linux or `/usr/bin/time` on macOS, and need `jq`.
+The scripts run in bash 3.2 and later, with GNU time on Linux or `/usr/bin/time` on macOS, and need `jq`. On macOS, `/usr/bin/time` drops the `DYLD_*` variables, so a tool that needs them to start fails when measured.
 
 ## Reading the same sources with each tool
 

@@ -26,6 +26,17 @@ tool_version() {
   "$1" --version 2>&1 | grep -m 1 -i 'version'
 }
 
+# Stops unless /usr/bin/time is there, and on Linux is GNU time.
+require_time() {
+  if [ "$(uname -s)" = Darwin ]; then
+    [ -x /usr/bin/time ] && return
+  elif /usr/bin/time --version 2>&1 | grep -q 'GNU'; then
+    return
+  fi
+  echo "error: /usr/bin/time is missing or is not GNU time; on Debian and Ubuntu it comes with the time package" >&2
+  exit 1
+}
+
 # Runs a command once with its output discarded and prints
 # "rc elapsed_s user_s sys_s max_rss_kb".
 measure() {
