@@ -1,0 +1,13 @@
+# What bench/dross-build.sh copies to the root of a dross checkout. It builds
+# the library alone, with the flags the Debug configuration of dross adds to
+# its target and the outside of CMake cannot take away: -g3 and -fPIC.
+
+[package]
+name = "dross"
+version = "0.1.0"
+
+[[lib]]
+name = "dross"
+# dross reads its internal headers as "thread/...".
+include-dirs = ["src"]
+compile-flags = ["-g3", "-fPIC"]
