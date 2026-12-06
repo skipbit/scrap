@@ -153,16 +153,16 @@ namespace scrap::Template::Model {
 
 class Template {
 public:
-    Template();                                    // Declaration only
-    ~Template();                                   // Declaration only
-    Template(const Template& other);               // Declaration only
-    Template& operator=(const Template& other);    // Declaration only
-    Template(Template&& other) noexcept;           // Declaration only
-    Template& operator=(Template&& other) noexcept;// Declaration only
+    Template();                                       // Declaration only
+    ~Template();                                      // Declaration only
+    Template(const Template& other);                  // Declaration only
+    Template& operator=(const Template& other);       // Declaration only
+    Template(Template&& other) noexcept;              // Declaration only
+    Template& operator=(Template&& other) noexcept;   // Declaration only
 
     [[nodiscard]] std::string name() const noexcept;  // Declaration only
-    void setName(const std::string& name);         // Declaration only
-    [[nodiscard]] bool isValid() const noexcept;  // Declaration only
+    void setName(const std::string& name);            // Declaration only
+    [[nodiscard]] bool isValid() const noexcept;      // Declaration only
 
 private:
     std::string _name;
@@ -239,7 +239,7 @@ virtual void process() = 0;                       // ✅ OK: Pure virtual
 
 2. **constexpr functions** (required by C++ standard):
 ```cpp
-[[nodiscard]] constexpr int getValue() const noexcept           // ✅ OK: constexpr requirement
+[[nodiscard]] constexpr int getValue() const noexcept  // ✅ OK: constexpr requirement
 {
     return _value;
 }
@@ -597,9 +597,10 @@ TemplateStore& operator=(TemplateStore&& other) noexcept;
 bool operator==(const Version& other) const = default;
 ```
 
-- **Header declarations**: Mark every function that returns a value with `[[nodiscard]]`, so the compiler stops a caller that drops the result
+- **Header declarations**: Mark every function a header under `src/` declares that returns a value with `[[nodiscard]]`, so the compiler stops a caller that drops the result
 - **Exceptions**: Copy and move assignment operators, and comparison operators that are defaulted
 - **Source files**: A function declared only in a source file may go without it
+- **Tests**: A helper the tests declare in a header may go without it
 
 ### Unused Parameters and Variables
 
@@ -629,6 +630,8 @@ void callback(int /*unused*/, const std::string& message);
 static_cast<void>(code);
 ```
 
+- **Checks**: No check keeps this form; reviews do
+
 ### Discarding a Result on Purpose
 
 ```cpp
@@ -642,7 +645,7 @@ std::ignore = std::fflush(nullptr);
 static_cast<void>(written);
 ```
 
-- **Why**: clang-tidy rejects `(void)` on a function that returns `std::expected`, and `std::ignore =` passes it and the compiler alike, whatever the function returns
+- **Why**: clang-tidy rejects `(void)` on a function that returns `std::expected` (`bugprone-unused-return-value`), and `std::ignore =` passes it and the compiler alike, whatever the function returns
 
 ## Comments and Documentation
 
