@@ -39,3 +39,6 @@ compile_commands.json
 # belongs in the history. The rule is anchored to the root, so src/build and
 # test/unit/build stay tracked.
 /build/
+
+# What the measurements in bench/ write.
+/bench/results/
