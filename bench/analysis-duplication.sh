@@ -29,12 +29,7 @@ while getopts 'b:r:' option; do
   case "$option" in
     b) build="$(cd "$OPTARG" && pwd)" ;;
     r)
-      case "$OPTARG" in
-        '' | *[!0-9]* | 0*)
-          echo "error: -r takes a whole number of rounds from 1, not '$OPTARG'" >&2
-          exit 2
-          ;;
-      esac
+      require_count -r "$OPTARG"
       rounds="$OPTARG"
       ;;
     *) exit 2 ;;
@@ -47,14 +42,6 @@ if [ ! -f "$database" ]; then
   echo "error: no $database; configure the build first, as with cmake --preset debug" >&2
   exit 1
 fi
-
-# Prints the path of a tool, or stops naming the variable that picks another.
-find_tool() {
-  if ! command -v "$1"; then
-    echo "error: no $1 on PATH; $2 names another" >&2
-    exit 1
-  fi
-}
 
 require_time
 if ! command -v jq >/dev/null; then
