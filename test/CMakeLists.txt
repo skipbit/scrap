@@ -118,6 +118,7 @@ scrap_add_unit_test(toolchain SOURCES
 )
 
 scrap_add_unit_test(environment SOURCES
+    unit/environment/EnvironmentRecordFileTest.cpp
     unit/environment/EnvironmentRecordTest.cpp
 )
 
