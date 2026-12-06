@@ -74,6 +74,14 @@ add_library(scrap_json STATIC
 target_include_directories(scrap_json PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 scrap_apply_compile_settings(scrap_json WARNINGS_AS_ERRORS)
 
+# Recording the environment a command ran in and telling what changed since
+add_library(scrap_environment STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment/EnvironmentRecord.cpp
+)
+target_include_directories(scrap_environment PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_environment PRIVATE tomlplusplus::tomlplusplus)
+scrap_apply_compile_settings(scrap_environment WARNINGS_AS_ERRORS)
+
 # Fetching URLs into files
 add_library(scrap_fetch STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/fetch/CertificateBundle.cpp

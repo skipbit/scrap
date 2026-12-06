@@ -117,6 +117,10 @@ scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/ToolchainVersionTest.cpp
 )
 
+scrap_add_unit_test(environment SOURCES
+    unit/environment/EnvironmentRecordTest.cpp
+)
+
 scrap_add_unit_test(file SOURCES
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
