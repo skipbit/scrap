@@ -12,7 +12,7 @@ public:
     CommandHandler(CommandHandler&&) = default;
     CommandHandler& operator=(CommandHandler&&) = default;
 
-    virtual int execute(const InvocationContext& ctx) = 0;
+    [[nodiscard]] virtual int execute(const InvocationContext& ctx) = 0;
 
 protected:
     CommandHandler() = default;

@@ -22,6 +22,6 @@ namespace scrap::Command {
  * @param target Words naming the command to show; none for the global help.
  * @return Exit code: 0 when help was written, 2 on a usage error.
  */
-int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, std::span<const std::string> target);
+[[nodiscard]] int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, std::span<const std::string> target);
 
 }  // namespace scrap::Command

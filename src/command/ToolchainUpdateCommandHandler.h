@@ -20,7 +20,7 @@ public:
      * @return 0 on success, 1 when the index cannot be fetched or another
      *         failure is reported.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

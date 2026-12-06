@@ -24,7 +24,7 @@ public:
      * @return 0 when it is taken away, 1 when nothing is, or the global
      *         default cannot be unselected after it.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

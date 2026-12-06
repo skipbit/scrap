@@ -30,7 +30,7 @@ public:
      * @param env Runtime environment naming the directories to scan.
      * @return CommandEntry list for discovered external commands.
      */
-    std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) override;
+    [[nodiscard]] std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) override;
 
 private:
     std::unique_ptr<ExternalMetadataProvider> _metadataProvider;

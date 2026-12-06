@@ -25,7 +25,7 @@ public:
      *         installed nor in the saved index, or another failure is
      *         reported.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

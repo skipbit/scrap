@@ -62,23 +62,23 @@ public:
      * @param env  Runtime environment with working directory and search paths.
      * @return Exit code (0 for success, non-zero for failure).
      */
-    int run(std::span<const char* const> argv, const RuntimeEnvironment& env);
+    [[nodiscard]] int run(std::span<const char* const> argv, const RuntimeEnvironment& env);
 
 private:
     /**
      * @brief Handle a ParseDirective (help or version request).
      */
-    int handleDirective(const CommandCatalog& catalog, const ParseDirective& directive);
+    [[nodiscard]] int handleDirective(const CommandCatalog& catalog, const ParseDirective& directive);
 
     /**
      * @brief Handle a ParseFailure, a usage error: it ends with status 2.
      */
-    static int handleFailure(const ParseFailure& failure);
+    [[nodiscard]] static int handleFailure(const ParseFailure& failure);
 
     /**
      * @brief Handle a ParserFault, a fault rather than a usage error: it ends with status 1.
      */
-    static int handleFault(const ParserFault& fault);
+    [[nodiscard]] static int handleFault(const ParserFault& fault);
 
     std::unique_ptr<ParserAdapter> _parser;
     std::unique_ptr<HelpRenderer> _helpRenderer;

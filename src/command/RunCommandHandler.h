@@ -34,7 +34,7 @@ public:
      *   quit stopped the program, scrap ends by the same signal instead,
      *   unless it was started with that signal ignored.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

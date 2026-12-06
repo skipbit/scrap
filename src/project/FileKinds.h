@@ -16,7 +16,7 @@ inline constexpr std::array<std::string_view, 1> CSourceExtensions{ ".c" };
 namespace Detail {
 
 template <std::size_t A, std::size_t B>
-constexpr std::array<std::string_view, A + B> concatenated(const std::array<std::string_view, A>& first, const std::array<std::string_view, B>& second)
+[[nodiscard]] constexpr std::array<std::string_view, A + B> concatenated(const std::array<std::string_view, A>& first, const std::array<std::string_view, B>& second)
 {
     std::array<std::string_view, A + B> joined{};
     std::ranges::copy(first, joined.begin());

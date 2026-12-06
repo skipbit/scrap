@@ -20,7 +20,7 @@ public:
      * @param ctx Invocation context. Its first positional is the specifier.
      * @return 0 on success, 1 when it reports a failure.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

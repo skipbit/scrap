@@ -141,7 +141,7 @@ private:
 
     [[nodiscard]] static std::optional<MetadataKind> metadataKindOf(char type);
 
-    std::string_view take(std::uint64_t size);
+    [[nodiscard]] std::string_view take(std::uint64_t size);
     [[nodiscard]] bool needsInput() const;
     void beginBody(std::uint64_t size, State state);
 
