@@ -135,6 +135,10 @@ step() {
     exit 1
   fi
   if [ -n "$objects" ]; then
+    if [ ! -d "$objects" ]; then
+      echo "error: $tool wrote no ${objects#"$scratch"/} to $name in round $round; it keeps its objects elsewhere" >&2
+      exit 1
+    fi
     compiled="$(find "$objects" -name '*.o' -newer "$scratch/stamp" | wc -l | tr -d ' ')"
   fi
   printf '%s\tdross\t%s-%s\t%s\t%s\t%s\n' "$round" "$tool" "$name" "$(tr ' ' '\t' <<<"$result")" "$compiled" "$(grep -c 'warning:' "$log" || true)" >>"$out/runs.tsv"
@@ -142,7 +146,8 @@ step() {
 
 # Prints the flags of the command a compile_commands.json holds for the source,
 # one a line and sorted, without the compiler, the source, the object and the
-# dependency file, and with each directory to include relative to dross.
+# dependency file. A flag that takes the next word keeps it, relative to dross
+# when it is a path in it.
 flags_of() {
   jq -r --arg file "$dross/$source" '
     .[] | select((if (.file | startswith("/")) then .file else .directory + "/" + .file end) == $file)
@@ -152,9 +157,17 @@ flags_of() {
       flag = $i
       if (flag == "-o" || flag == "-MF" || flag == "-MT" || flag == "-MQ") { i++; continue }
       if (flag == "-c" || flag == "-MD" || flag == "-MMD") { continue }
-      if (flag == "-I") { i++; flag = "-I" $i }
-      if (flag ~ /^-I/ && index(flag, "-I" prefix) == 1) { flag = "-I" substr(flag, length(prefix) + 3) }
-      if (flag ~ /^-/) { print flag }
+      if (flag !~ /^-/) { continue }
+      value = ""
+      if (flag ~ /^-(I|isystem|iquote|idirafter|include|isysroot|arch|target|x|Xclang)$/) {
+        i++
+        value = $i
+      } else if (flag ~ /^-I/) {
+        value = substr(flag, 3)
+        flag = "-I"
+      }
+      if (index(value, prefix) == 1) { value = substr(value, length(prefix) + 1) }
+      if (flag == "-I") { print flag value } else if (value != "") { print flag " " value } else { print flag }
     }
   }' | sort -u
 }
@@ -202,5 +215,11 @@ cat "$out/flags.txt"
 echo "results: ${out#"$root"/}" >&2
 
 # Each step compiles the same sources with either tool when both follow the
-# changes alike.
-awk -F '\t' 'NR > 1 { split($3, parts, "-"); key = $1 SUBSEP parts[2]; if (key in seen && seen[key] != $9) { print "warning: in round " $1 ", scrap compiled " seen[key] " sources and cmake " $9 " at the step " parts[2] }; seen[key] = $9 }' "$out/runs.tsv" >&2
+# changes alike, and a touched file the library uses makes them compile one.
+awk -F '\t' 'NR > 1 {
+  split($3, parts, "-")
+  key = $1 SUBSEP parts[2]
+  if (key in seen && seen[key] != $9) { print "warning: in round " $1 ", scrap compiled " seen[key] " sources and cmake " $9 " at the step " parts[2] }
+  seen[key] = $9
+  if ((parts[2] == "source" || parts[2] == "header") && $9 == 0) { print "warning: in round " $1 ", " parts[1] " compiled nothing at the step " parts[2] "; the library may not use the file -c or -H names" }
+}' "$out/runs.tsv" >&2

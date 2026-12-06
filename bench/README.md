@@ -84,7 +84,7 @@ bench/dross-build.sh                         # v0.2.0 of dross, 3 rounds
 bench/dross-build.sh -r 5 -j 4               # 5 rounds, 4 jobs
 ```
 
-It clones dross into a temporary directory. scrap builds it with `bench/dross/scrap.toml` copied to its root. CMake configures it with the debug preset, Ninja, a static library and no GNU extensions, and builds the target `dross` alone. Both run the same number of jobs, as many as there are cores unless `-j` names another. The Debug configuration of dross adds `-g3` and `-fPIC` to its target, so `scrap.toml` adds them too; `flags.txt` lists the flags each tool gave one source and those only one of them gave.
+It clones dross into a temporary directory. scrap builds it with `bench/dross/scrap.toml` copied to its root. CMake configures it with the debug preset, Ninja, a static library and no GNU extensions, and builds the target `dross` alone. Both run the same number of jobs, as many as there are cores unless `-j` names another. The Debug configuration of dross adds `-g3` and `-fPIC` to its target, so `scrap.toml` adds them too, but not the `-Werror` it adds as well; `flags.txt` lists the flags each tool gave one source and those only one of them gave.
 
 GoogleTest, which the configuration of dross fetches for its tests, is fetched once before the rounds, and each configuration is given that copy, so the `configure` step reaches no network. It still configures GoogleTest.
 

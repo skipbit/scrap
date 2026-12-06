@@ -1,6 +1,7 @@
 # What bench/dross-build.sh copies to the root of a dross checkout. It builds
-# the library alone, with the flags the Debug configuration of dross adds to
-# its target and the outside of CMake cannot take away: -g3 and -fPIC.
+# the library alone and adds -g3 and -fPIC, which the Debug configuration of
+# dross adds to its target and scrap does not give by itself. That
+# configuration adds -Werror too, which is left out.
 
 [package]
 name = "dross"
