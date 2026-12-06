@@ -44,11 +44,11 @@ using ProjectPtr = std::unique_ptr<Project>;
 ```cpp
 class Template {
 public:
-    const std::string& name() const;  // getter: no 'get' prefix
+    [[nodiscard]] const std::string& name() const;  // getter: no 'get' prefix
     void setName(const std::string& name);
 
-    std::expected<void, Error> loadFromFile(const std::filesystem::path& path) noexcept;
-    bool isValid() const noexcept;
+    [[nodiscard]] std::expected<void, Error> loadFromFile(const std::filesystem::path& path) noexcept;
+    [[nodiscard]] bool isValid() const noexcept;
     void processTemplate() const;
 };
 ```
@@ -160,9 +160,9 @@ public:
     Template(Template&& other) noexcept;           // Declaration only
     Template& operator=(Template&& other) noexcept;// Declaration only
 
-    std::string name() const noexcept;             // Declaration only
+    [[nodiscard]] std::string name() const noexcept;  // Declaration only
     void setName(const std::string& name);         // Declaration only
-    bool isValid() const noexcept;                 // Declaration only
+    [[nodiscard]] bool isValid() const noexcept;  // Declaration only
 
 private:
     std::string _name;
@@ -239,7 +239,7 @@ virtual void process() = 0;                       // ✅ OK: Pure virtual
 
 2. **constexpr functions** (required by C++ standard):
 ```cpp
-constexpr int getValue() const noexcept           // ✅ OK: constexpr requirement
+[[nodiscard]] constexpr int getValue() const noexcept           // ✅ OK: constexpr requirement
 {
     return _value;
 }
@@ -367,7 +367,7 @@ class Example {
 
 class FileLoader {
 public:
-    std::expected<std::string, Error> loadFile(const std::filesystem::path& path) noexcept
+    [[nodiscard]] std::expected<std::string, Error> loadFile(const std::filesystem::path& path) noexcept
     {
         if (!std::filesystem::exists(path)) {
             return std::unexpected(Error::FileNotFound);
@@ -430,8 +430,8 @@ void processData() {
 ```cpp
 class Template {
 public:
-    const std::string& name() const noexcept;     // const + noexcept
-    bool isEmpty() const noexcept;
+    [[nodiscard]] const std::string& name() const noexcept;     // const + noexcept
+    [[nodiscard]] bool isEmpty() const noexcept;
 
     void setName(const std::string& name) noexcept;
 
@@ -469,7 +469,7 @@ public:
     GitDriver(GitDriver&&) noexcept;
     GitDriver& operator=(GitDriver&&) noexcept;
 
-    std::expected<void, Error> clone(const std::string& url, const std::filesystem::path& path) noexcept;
+    [[nodiscard]] std::expected<void, Error> clone(const std::string& url, const std::filesystem::path& path) noexcept;
 
 private:
     class Impl;                    // forward declaration
@@ -555,12 +555,12 @@ namespace Config {
 class TemplateService {
 public:
     // Functions that don't throw exceptions
-    const std::string& name() const noexcept;
-    bool isValid() const noexcept;
+    [[nodiscard]] const std::string& name() const noexcept;
+    [[nodiscard]] bool isValid() const noexcept;
     void clear() noexcept;
 
     // May return errors but don't throw exceptions
-    std::expected<Template, Error> loadTemplate(const std::string& name) noexcept;
+    [[nodiscard]] std::expected<Template, Error> loadTemplate(const std::string& name) noexcept;
 };
 ```
 
@@ -569,11 +569,11 @@ public:
 ```cpp
 class MathUtils {
 public:
-    static constexpr int square(int x) noexcept {
+    [[nodiscard]] static constexpr int square(int x) noexcept {
         return x * x;
     }
 
-    static constexpr bool isPowerOfTwo(int x) noexcept {
+    [[nodiscard]] static constexpr bool isPowerOfTwo(int x) noexcept {
         return x > 0 && (x & (x - 1)) == 0;
     }
 };
@@ -582,26 +582,76 @@ public:
 constexpr int result = MathUtils::square(5);  // 25 calculated at compile time
 ```
 
-## Handling Unused Parameters
+## Attributes
+
+### Marking Results with [[nodiscard]]
 
 ```cpp
-// ❌ Commenting out is prohibited
-void callback(int /*unused*/, const std::string& message) {
-    processMessage(message);
+// ✅ A function a header declares that returns a value
+[[nodiscard]] std::expected<Template, Error> loadTemplate(const std::string& name) noexcept;
+[[nodiscard]] std::string renderSummary(const BuildSummary& summary);
+[[nodiscard]] virtual int execute(const InvocationContext& ctx) = 0;
+
+// ✅ Assignment operators and defaulted comparisons go without it
+TemplateStore& operator=(TemplateStore&& other) noexcept;
+bool operator==(const Version& other) const = default;
+```
+
+- **Header declarations**: Mark every function that returns a value with `[[nodiscard]]`, so the compiler stops a caller that drops the result
+- **Exceptions**: Copy and move assignment operators, and comparison operators that are defaulted
+- **Source files**: A function declared only in a source file may go without it
+
+### Unused Parameters and Variables
+
+```cpp
+// ✅ Name it and mark it [[maybe_unused]]
+std::string hintFor([[maybe_unused]] const UrlRefused& error)
+{
+    return std::string{ RetryHint };
 }
 
-// ✅ Use [[maybe_unused]]
-void callback([[maybe_unused]] int errorCode, const std::string& message) {
-    processMessage(message);
+bool isQuotaExceeded([[maybe_unused]] const std::error_code& code)
+{
+#ifdef EDQUOT
+    return code.value() == EDQUOT;
+#else
+    return false;
+#endif
 }
 
-// ✅ Omit name (when parameter is clear)
-void setName(const std::string&);  // declaration in header
+// ✅ A lambda may leave out the name of a parameter its caller requires
+entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+    return std::make_unique<CleanCommandHandler>();
+};
 
-void ClassName::setName(const std::string& name) {  // name in implementation
+// ✅ A declaration in a header may leave out a name its definition gives
+void setName(const std::string&);
+
+void ClassName::setName(const std::string& name) {
     _name = name;
 }
+
+// ❌ Commenting out the name
+void callback(int /*unused*/, const std::string& message);
+
+// ❌ Casting to void
+static_cast<void>(code);
 ```
+
+### Discarding a Result on Purpose
+
+```cpp
+#include <tuple>
+
+// ✅ The only way to drop a result
+std::ignore = std::fflush(nullptr);
+
+// ❌ Casting to void
+(void)std::fflush(nullptr);
+static_cast<void>(written);
+```
+
+- **Why**: clang-tidy rejects `(void)` on a function that returns `std::expected`, and `std::ignore =` passes it and the compiler alike, whatever the function returns
 
 ## Comments and Documentation
 
@@ -628,7 +678,7 @@ public:
      * @return Template if found, error otherwise
      * @throws None (uses std::expected)
      */
-    std::expected<Template, Error> loadTemplate(const std::string& name) noexcept;
+    [[nodiscard]] std::expected<Template, Error> loadTemplate(const std::string& name) noexcept;
 
 private:
     std::string _defaultSource;  ///< Default template source name
@@ -673,7 +723,7 @@ private:
     std::weak_ptr<Observer> _observer;                // weak reference
 
 public:
-    std::unique_ptr<Resource> createResource() {
+    [[nodiscard]] std::unique_ptr<Resource> createResource() {
         return std::make_unique<Resource>();
     }
 };
@@ -716,7 +766,7 @@ public:
         _name = std::move(name);      // move
     }
 
-    std::vector<std::string> getTags() && {  // rvalue-only
+    [[nodiscard]] std::vector<std::string> getTags() && {  // rvalue-only
         return std::move(_tags);
     }
 
