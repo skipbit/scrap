@@ -610,15 +610,6 @@ std::string hintFor([[maybe_unused]] const UrlRefused& error)
     return std::string{ RetryHint };
 }
 
-bool isQuotaExceeded([[maybe_unused]] const std::error_code& code)
-{
-#ifdef EDQUOT
-    return code.value() == EDQUOT;
-#else
-    return false;
-#endif
-}
-
 // ✅ A lambda may leave out the name of a parameter its caller requires
 entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
     return std::make_unique<CleanCommandHandler>();
