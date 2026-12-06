@@ -16,12 +16,11 @@ constexpr std::string_view DiskSpaceHint = "hint: free some disk space and run t
 /**
  * Whether @p code is the quota failure, which std::errc does not name.
  */
-bool isQuotaExceeded(const std::error_code& code)
+bool isQuotaExceeded([[maybe_unused]] const std::error_code& code)
 {
 #ifdef EDQUOT
     return ((code.value() == EDQUOT) && ((code.category() == std::generic_category()) || (code.category() == std::system_category())));
 #else
-    static_cast<void>(code);
     return false;
 #endif
 }

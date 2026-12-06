@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 namespace scrap::Tar {
@@ -233,7 +234,7 @@ std::expected<ReadEvent, ReadError> Reader::next()
             return std::move(**event);
         }
     }
-    take(_input.size());
+    std::ignore = take(_input.size());
     return EndOfArchive{};
 }
 

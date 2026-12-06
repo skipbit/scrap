@@ -31,7 +31,7 @@ public:
      * @param ctx Invocation context.
      * @return 0 when it lists them, 1 when it reports a failure.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

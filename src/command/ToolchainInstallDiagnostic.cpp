@@ -95,7 +95,7 @@ std::string render(const std::string_view specifier, const Install::IngotNotFetc
     return cannotInstall(specifier, Fetch::describeFetchError(failure.error), hintForFetchError(failure.error));
 }
 
-std::string render(const std::string_view specifier, const Install::IngotDoesNotMatch&)
+std::string render(const std::string_view specifier, [[maybe_unused]] const Install::IngotDoesNotMatch& failure)
 {
     return "error: the download of '" + printableTypedEcho(specifier) + "' does not match the index\n" + std::string{ RetryHint };
 }

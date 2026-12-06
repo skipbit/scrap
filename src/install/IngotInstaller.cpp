@@ -99,7 +99,7 @@ IngotInstallFailure installFailureOf(Fetch::FetchError error)
     return IngotNotFetched{ .error = std::move(error) };
 }
 
-IngotInstallFailure installFailureOf(const Registry::ContentDoesNotMatch&)
+IngotInstallFailure installFailureOf([[maybe_unused]] const Registry::ContentDoesNotMatch& mismatch)
 {
     return IngotDoesNotMatch{};
 }

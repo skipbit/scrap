@@ -16,6 +16,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace scrap::Command {
@@ -98,7 +99,7 @@ int RunCommandHandler::execute(const InvocationContext& ctx)
         // with, so one it ignores leaves scrap to return the code below.
         if ((*signal == SIGINT) || (*signal == SIGQUIT)) {  // NOLINT(misc-include-cleaner) - SIGQUIT is provided by <csignal> on POSIX
             // Returning from the raise means the signal is ignored.
-            (void)std::raise(*signal);
+            std::ignore = std::raise(*signal);
         }
         return SignalExitCodeBase + *signal;
     }

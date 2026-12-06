@@ -15,7 +15,7 @@ public:
     CommandResolver(CommandResolver&&) = default;
     CommandResolver& operator=(CommandResolver&&) = default;
 
-    virtual std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) = 0;
+    [[nodiscard]] virtual std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) = 0;
 
 protected:
     CommandResolver() = default;

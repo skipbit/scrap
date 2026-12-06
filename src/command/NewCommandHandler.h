@@ -27,7 +27,7 @@ public:
      * @param ctx Invocation context. Its first positional is the project name.
      * @return 0 when the project was created, 1 otherwise.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 
 private:
     Project::ProjectFileSystem* _fileSystem;

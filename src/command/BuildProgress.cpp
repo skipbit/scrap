@@ -45,7 +45,7 @@ void StreamBuildReporter::started(const Build::BuildStep& step)
     *_out << alignedVerb(verbFor(step)) << ' ' << printableName(step.target) << " (" << printablePath(step.subject) << ")\n";
 }
 
-void StreamBuildReporter::finished(const Build::BuildStep& /*step*/, const std::string_view output)
+void StreamBuildReporter::finished([[maybe_unused]] const Build::BuildStep& step, const std::string_view output)
 {
     writeToolOutput(*_out, output, _keepColor);
 }

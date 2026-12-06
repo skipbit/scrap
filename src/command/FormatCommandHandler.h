@@ -29,7 +29,7 @@ public:
      * @return 0 on success, 1 when it reports a failure or, with
      *         CheckOption, a file formatting would change.
      */
-    int execute(const InvocationContext& ctx) override;
+    [[nodiscard]] int execute(const InvocationContext& ctx) override;
 };
 
 }  // namespace scrap::Command

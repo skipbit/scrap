@@ -21,6 +21,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <system_error>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -518,7 +519,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
     if (options.capture == OutputCapture::Terminal) {
         // What the caller wrote before goes out ahead of what the program writes.
         // A stream that cannot be written out has nothing the program could follow.
-        (void)std::fflush(nullptr);
+        std::ignore = std::fflush(nullptr);
         ignored.emplace();
         defaults = ignored->defaultsForTheProgram();
     }
