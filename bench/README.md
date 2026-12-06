@@ -63,4 +63,6 @@ bench/clangd-load.sh -i 300 -j 4 src/main.cpp        # one source, 300 seconds u
 
 `samples.tsv` has every reading. On macOS the most resident memory is the most read, since nothing else keeps it for another process.
 
-`-b` names a build directory other than `build/debug`, `-i` the seconds to keep clangd up instead of 60 and `-j` the workers instead of the default of clangd. `CLANGD` names a clangd other than the first on `PATH`.
+`-b` names a build directory other than `build/debug`, `-i` the seconds to keep clangd up instead of 60, `-j` the workers instead of the default of clangd and `-t` the seconds the index may take instead of 3600. `CLANGD` names a clangd other than the first on `PATH`.
+
+When clangd stops, or the index takes longer than that, the script stops and leaves the log of clangd in the results.

@@ -4,7 +4,7 @@
 # index of a project and while it stays up afterwards.
 #
 #   bench/clangd-load.sh [-b <build-dir>] [-r <rounds>] [-i <idle-seconds>]
-#                        [-j <workers>] [<source>...]
+#                        [-j <workers>] [-t <limit-seconds>] [<source>...]
 #
 # Each round starts clangd on a copy of the compile_commands.json of the build
 # directory, build/debug unless -b names another, in a new temporary
@@ -19,7 +19,9 @@
 #
 # Writes bench/results/clangd-load-<time>/ with machine.txt, runs.tsv,
 # samples.tsv and summary.tsv, and prints the summary. Exits with 1 when an
-# entry failed to index.
+# entry failed to index, and stops with the log of clangd in the results when
+# clangd stops or the index takes longer than 3600 seconds, or the seconds -t
+# names.
 
 set -euo pipefail
 
@@ -31,7 +33,8 @@ build="$root/build/debug"
 rounds=3
 idle=60
 workers=
-while getopts 'b:r:i:j:' option; do
+limit=3600
+while getopts 'b:r:i:j:t:' option; do
   case "$option" in
     b) build="$(cd "$OPTARG" && pwd)" ;;
     r)
@@ -45,6 +48,10 @@ while getopts 'b:r:i:j:' option; do
     j)
       require_count -j "$OPTARG"
       workers="$OPTARG"
+      ;;
+    t)
+      require_count -t "$OPTARG"
+      limit="$OPTARG"
       ;;
     *) exit 2 ;;
   esac
@@ -83,7 +90,7 @@ else
   for source in "$@"; do
     printf '%s\n' "$root/$source"
   done | jq -R . | jq -s --slurpfile database "$database" '. as $files | [$database[0][] | select(.file as $file | $files | index($file))]' >"$entries"
-  if [ "$(jq length "$entries")" -ne "$#" ]; then
+  if [ "$(jq '[.[].file] | unique | length' "$entries")" -ne "$(printf '%s\n' "$@" | sort -u | wc -l)" ]; then
     echo "error: not every source given has a command in $database" >&2
     exit 1
   fi
@@ -102,12 +109,39 @@ mkdir "$out"
   echo "idle_s: $idle"
   echo "rounds: $rounds"
   echo "entries: $count"
-  echo "opened: ${opened#"$root"/}"
+  case "$opened" in
+    "$root"/*) echo "opened: ${opened#"$root"/}" ;;
+    *) echo "opened: $(basename "$opened"), outside the repository" ;;
+  esac
 } >"$out/machine.txt"
+
+# A message to clangd after it stopped fails instead of ending the script.
+trap '' PIPE
+
+# Stops with the log of clangd in the results.
+stop() {
+  cp "$work/log" "$out/clangd-$round.log"
+  echo "error: $1; the log of clangd is in ${out#"$root"/}/clangd-$round.log" >&2
+  exit 1
+}
+
+# Stops unless clangd is still running.
+require_clangd() {
+  if ! kill -0 "$clangd_pid" 2>/dev/null; then
+    clangd_pid=
+    stop "clangd stopped while $1"
+  fi
+}
 
 # Sends one message to clangd, in the form --input-style=delimited reads.
 send() {
-  printf '%s\n---\n' "$1" >&3
+  printf '%s\n---\n' "$1" >&3 2>/dev/null || stop "clangd stopped reading messages"
+}
+
+# Prints how many paths the log names in lines that match the pattern, each
+# path once.
+count_paths() {
+  sed -n "s/$1/\1/p" "$work/log" | sort -u | wc -l | tr -d ' '
 }
 
 # Reads clangd once and appends the sample; sets cpu, rss, peak, the most
@@ -164,29 +198,34 @@ for round in $(seq 1 "$rounds"); do
   largest=0
   while :; do
     sleep 1
-    if ! kill -0 "$clangd_pid" 2>/dev/null; then
-      cp "$work/log" "$out/clangd-$round.log"
-      echo "error: clangd stopped while indexing; its log is in ${out#"$root"/}/clangd-$round.log" >&2
-      exit 1
-    fi
+    require_clangd indexing
     read_sample index
     queued="$(sed -n 's/.*Enqueueing \([0-9]*\) commands for indexing.*/\1/p' "$work/log" | head -1)"
-    indexed="$(grep -c '] Indexed /' "$work/log" || true)"
-    failed="$(grep -c '] Indexing .* failed' "$work/log" || true)"
+    indexed="$(count_paths '.*\] Indexed \(\/.*\) ([0-9]* symbols.*')"
+    failed="$(count_paths '.*\] Indexing \(.*\) failed.*')"
     if [ -n "$queued" ] && [ $((indexed + failed)) -ge "$queued" ]; then
       break
     fi
+    if awk -v a="$started" -v b="$(now)" -v limit="$limit" 'BEGIN { exit !(b - a > limit) }'; then
+      stop "the index took longer than $limit seconds"
+    fi
   done
+  require_clangd indexing
+  read_sample index
   index_cpu="$cpu"
   index_peak="$peak"
   index_elapsed="$(log_span 'Enqueueing [0-9]+ commands' 'Indexed /|Indexing .* failed')"
-  index_disk="$(du -sk "$work/.cache/clangd/index" | cut -f 1)"
+  index_disk=0
+  if [ -d "$work/.cache/clangd/index" ]; then
+    index_disk="$(du -sk "$work/.cache/clangd/index" | cut -f 1)"
+  fi
 
   echo "round $round/$rounds: staying up for $idle seconds" >&2
   largest=0
   idle_started="$(now)"
   for _ in $(seq 1 "$idle"); do
     sleep 1
+    require_clangd "staying up"
     read_sample idle
   done
   idle_elapsed="$(awk -v a="$idle_started" -v b="$(now)" 'BEGIN { printf "%.2f", b - a }')"
@@ -195,8 +234,12 @@ for round in $(seq 1 "$rounds"); do
   send '{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
   send '{"jsonrpc":"2.0","method":"exit"}'
   exec 3>&-
-  wait "$clangd_pid" || true
+  status=0
+  wait "$clangd_pid" || status=$?
   clangd_pid=
+  if [ "$status" -ne 0 ]; then
+    stop "clangd exited with $status when asked to"
+  fi
   rm -rf "$work"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$round" "$queued" "$indexed" "$failed" "$index_elapsed" "$index_cpu" "$index_peak" "$index_disk" "$idle_elapsed" "$idle_cpu" "$rss" "$largest" "$peak" >>"$out/runs.tsv"
 done
