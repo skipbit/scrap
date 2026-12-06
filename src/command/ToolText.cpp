@@ -13,7 +13,7 @@ namespace scrap::Command {
 namespace {
 
 /// The line saying that @p program could not be started.
-std::string render(std::string_view /*name*/, const std::filesystem::path& program, const std::string& /*heading*/, const Tool::ToolNotRun& notRun)
+std::string render([[maybe_unused]] const std::string_view name, const std::filesystem::path& program, [[maybe_unused]] const std::string& heading, const Tool::ToolNotRun& notRun)
 {
     return "error: cannot run '" + printablePath(program) + "': " + notRun.code.message() + '\n';
 }
@@ -42,7 +42,7 @@ std::string headingFor(const std::string_view name, const std::string& heading, 
 }
 
 /// The heading for @p name, and then what it wrote.
-std::string render(const std::string_view name, const std::filesystem::path& /*program*/, const std::string& heading, const Tool::ToolFailed& failed)
+std::string render(const std::string_view name, [[maybe_unused]] const std::filesystem::path& program, const std::string& heading, const Tool::ToolFailed& failed)
 {
     std::string text = headingFor(name, heading, failed);
     text += printableLines(failed.output);

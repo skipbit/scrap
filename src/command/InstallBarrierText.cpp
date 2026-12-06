@@ -10,7 +10,7 @@ namespace scrap::Command {
 
 namespace {
 
-std::string reasonText(const Toolchain::NoMatchInIndex& /*barrier*/)
+std::string reasonText([[maybe_unused]] const Toolchain::NoMatchInIndex& barrier)
 {
     return "not in the toolchain index";
 }
@@ -20,7 +20,7 @@ std::string reasonText(const Toolchain::NoIngotForHost& barrier)
     return "not built for " + printableText(barrier.environment);
 }
 
-std::string reasonText(const Toolchain::NoLongerOffered& /*barrier*/)
+std::string reasonText([[maybe_unused]] const Toolchain::NoLongerOffered& barrier)
 {
     return "no longer provided";
 }

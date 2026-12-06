@@ -24,12 +24,12 @@ std::string pathHint(const std::string_view command)
     return text;
 }
 
-std::string render(const EmptyPathArgument& /*empty*/, const std::string_view command)
+std::string render([[maybe_unused]] const EmptyPathArgument& empty, const std::string_view command)
 {
     return renderEmptyPathArgumentError() + pathHint(command);
 }
 
-std::string render(const Project::ProjectError& error, const std::string_view /*command*/)
+std::string render(const Project::ProjectError& error, [[maybe_unused]] const std::string_view command)
 {
     return renderProjectError(error);
 }

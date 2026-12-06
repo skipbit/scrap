@@ -43,7 +43,7 @@ void StreamAnalysisReporter::started(const std::filesystem::path& file)
     *_out << alignedVerb("Checking") << ' ' << printablePath(file) << '\n';
 }
 
-void StreamAnalysisReporter::finished(const std::filesystem::path& /*file*/, const std::string_view output)
+void StreamAnalysisReporter::finished([[maybe_unused]] const std::filesystem::path& file, const std::string_view output)
 {
     writeToolOutput(*_out, output, _keepColor);
 }

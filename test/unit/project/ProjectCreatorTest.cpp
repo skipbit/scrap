@@ -53,22 +53,22 @@ public:
         return std::filesystem::path{ "/absolute" } / path.filename();
     }
 
-    [[nodiscard]] std::error_code createDirectory(const std::filesystem::path&) override
+    [[nodiscard]] std::error_code createDirectory([[maybe_unused]] const std::filesystem::path& directory) override
     {
         return createDirectoryError;
     }
 
-    [[nodiscard]] std::error_code createDirectories(const std::filesystem::path&) override
+    [[nodiscard]] std::error_code createDirectories([[maybe_unused]] const std::filesystem::path& directory) override
     {
         return createDirectoriesError;
     }
 
-    [[nodiscard]] std::error_code writeNewFile(const std::filesystem::path&, std::string_view) override
+    [[nodiscard]] std::error_code writeNewFile([[maybe_unused]] const std::filesystem::path& file, [[maybe_unused]] std::string_view content) override
     {
         return writeError;
     }
 
-    [[nodiscard]] std::error_code removeAll(const std::filesystem::path&) override
+    [[nodiscard]] std::error_code removeAll([[maybe_unused]] const std::filesystem::path& directory) override
     {
         ++removeCalls;
         return removeError;

@@ -62,22 +62,22 @@ std::string render(const Toolchain::CannotWriteConfig& failure)
     return "error: cannot write '" + printablePath(failure.path) + "': " + failure.code.message() + "\n" + std::string{ PermissionHint };
 }
 
-std::string render(std::string_view, const ToolchainNamedIn namedIn, const Toolchain::NoToolchainForHost&)
+std::string render([[maybe_unused]] const std::string_view specifier, const ToolchainNamedIn namedIn, [[maybe_unused]] const Toolchain::NoToolchainForHost& fault)
 {
     return renderNoToolchainForHost(namedIn);
 }
 
-std::string render(const std::string_view specifier, ToolchainNamedIn, const Toolchain::UnusableInstalled& fault)
+std::string render(const std::string_view specifier, [[maybe_unused]] const ToolchainNamedIn namedIn, const Toolchain::UnusableInstalled& fault)
 {
     return renderUnusableInstalled(specifier, fault);
 }
 
-std::string render(const std::string_view specifier, ToolchainNamedIn, const Toolchain::NotInstalled&)
+std::string render(const std::string_view specifier, [[maybe_unused]] const ToolchainNamedIn namedIn, [[maybe_unused]] const Toolchain::NotInstalled& fault)
 {
     return renderNotInstalled(specifier);
 }
 
-std::string render(std::string_view, ToolchainNamedIn, const Toolchain::CannotListToolchains& fault)
+std::string render([[maybe_unused]] const std::string_view specifier, [[maybe_unused]] const ToolchainNamedIn namedIn, const Toolchain::CannotListToolchains& fault)
 {
     return renderCannotListToolchains(fault);
 }

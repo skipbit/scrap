@@ -14,7 +14,7 @@ std::string describe(const UrlRefused& error)
     return "only https is accepted, but got '" + error.url + "'";
 }
 
-std::string describe(const NoCertificateBundle&)
+std::string describe([[maybe_unused]] const NoCertificateBundle& error)
 {
     return "no root certificates were found to verify the host";
 }
