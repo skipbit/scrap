@@ -16,9 +16,10 @@ machine_info() {
   echo "load: $(uptime | sed 's/.*load average[s]*: //')"
 }
 
-# Prints the line of a tool's --version output that names the version.
+# Prints the line of a tool's --version output that names the version, or its
+# first line when none says "version".
 tool_version() {
-  "$1" --version 2>&1 | grep -m 1 -i 'version'
+  "$1" --version 2>&1 | awk 'NR == 1 { first = $0 } tolower($0) ~ /version/ { print; found = 1; exit } END { if (!found) { print first } }'
 }
 
 # Prints the path of a tool, or stops naming the variable that picks another.
@@ -53,17 +54,24 @@ require_time() {
 # Runs a command once with its output discarded and prints
 # "rc elapsed_s user_s sys_s max_rss_kb".
 measure() {
-  local report rc
+  measure_into /dev/null "$@"
+}
+
+# Runs a command once with its output written to the file given first and
+# prints what measure prints.
+measure_into() {
+  local output="$1" report rc
+  shift
   report="$(mktemp)"
   if [ "$(uname -s)" = Darwin ]; then
-    /usr/bin/time -l -o "$report" "$@" >/dev/null 2>&1 && rc=0 || rc=$?
+    /usr/bin/time -l -o "$report" "$@" >"$output" 2>&1 && rc=0 || rc=$?
     awk -v rc="$rc" '
       / real / { elapsed = $1; user = $3; sys = $5 }
       /maximum resident set size/ { rss = int($1 / 1024) }
       END { print rc, elapsed, user, sys, rss }
     ' "$report"
   else
-    /usr/bin/time -f '%e %U %S %M' -o "$report" "$@" >/dev/null 2>&1 && rc=0 || rc=$?
+    /usr/bin/time -f '%e %U %S %M' -o "$report" "$@" >"$output" 2>&1 && rc=0 || rc=$?
     echo "$rc $(tail -n 1 "$report")"
   fi
   rm -f "$report"

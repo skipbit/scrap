@@ -1,0 +1,14 @@
+# What bench/dross-build.sh copies to the root of a dross checkout. It builds
+# the library alone and adds -g3 and -fPIC, which the Debug configuration of
+# dross adds to its target and scrap does not give by itself. That
+# configuration adds -Werror too, which is left out.
+
+[package]
+name = "dross"
+version = "0.1.0"
+
+[[lib]]
+name = "dross"
+# dross reads its internal headers as "thread/...".
+include-dirs = ["src"]
+compile-flags = ["-g3", "-fPIC"]
