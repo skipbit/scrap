@@ -11,6 +11,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -111,8 +112,7 @@ void RecordedStepHistory::succeeded(const BuildStep& step)
     std::error_code ec;
     std::filesystem::create_directories(file->parent_path(), ec);
     if (! ec) {
-        const std::error_code written = File::replaceFile(*file, renderStepRecord(*observed));
-        static_cast<void>(written);
+        std::ignore = File::replaceFile(*file, renderStepRecord(*observed));
     }
 }
 

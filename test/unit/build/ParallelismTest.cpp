@@ -4,6 +4,7 @@
 
 #if defined(__linux__)
 #include <sched.h>
+#include <tuple>
 #endif
 
 using namespace scrap::Build;
@@ -46,7 +47,7 @@ public:
     ~RestrictedAffinity()
     {
         if (_restricted) {
-            (void)sched_setaffinity(0, sizeof(_previous), &_previous);
+            std::ignore = sched_setaffinity(0, sizeof(_previous), &_previous);
         }
     }
 

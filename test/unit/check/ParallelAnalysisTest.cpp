@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -302,6 +303,6 @@ TEST(ParallelAnalysisTest, PassesOnWhatAnAnalysisThrows)
     };
     RecordingReporter reporter{ timeline };
 
-    EXPECT_THROW((void)analyzeFiles({ "src/a.cpp", "src/b.cpp" }, analyzer.analyzer(), reporter, 1), std::runtime_error);
+    EXPECT_THROW(std::ignore = analyzeFiles({ "src/a.cpp", "src/b.cpp" }, analyzer.analyzer(), reporter, 1), std::runtime_error);
     EXPECT_EQ(timeline.eventsStartingWith({ "run " }), (std::vector<std::string>{ "run src/a.cpp" }));
 }

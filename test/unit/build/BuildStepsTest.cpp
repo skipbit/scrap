@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -473,7 +474,7 @@ TEST(BuildStepsTest, PassesOnWhatAStepThrows)
     RecordingReporter reporter{ timeline };
     ScriptedHistory history;
 
-    EXPECT_THROW((void)runSteps({ stepFor("src/a.cpp"), stepFor("src/b.cpp") }, runner, history, reporter, 1), std::runtime_error);
+    EXPECT_THROW(std::ignore = runSteps({ stepFor("src/a.cpp"), stepFor("src/b.cpp") }, runner, history, reporter, 1), std::runtime_error);
     EXPECT_EQ(timeline.eventsStartingWith("run "), (std::vector<std::string>{ "run src/a.cpp" }));
 }
 
