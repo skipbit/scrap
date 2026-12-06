@@ -119,4 +119,24 @@ CompilerIdentity identifyCCompiler(const std::filesystem::path& compiler)
     return identifyAs(compiler, "c");
 }
 
+std::optional<std::string> identityText(const CompilerIdentity& identity)
+{
+    std::string family;
+    switch (identity.family) {
+    case CompilerFamily::Gcc:
+        family = "gcc";
+        break;
+    case CompilerFamily::Clang:
+        family = "clang";
+        break;
+    case CompilerFamily::AppleClang:
+        family = "apple-clang";
+        break;
+    case CompilerFamily::Unknown:
+        return std::nullopt;
+    }
+    const CompilerVersion& version = identity.version;
+    return family + ' ' + std::to_string(version.major) + '.' + std::to_string(version.minor) + '.' + std::to_string(version.patch);
+}
+
 }  // namespace scrap::Toolchain

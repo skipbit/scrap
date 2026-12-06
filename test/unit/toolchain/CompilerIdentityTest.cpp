@@ -174,3 +174,15 @@ TEST(CompilerIdentityTest, LeavesACompilerThatCannotBeRunUnknown)
 
     EXPECT_EQ(identifyCompiler(temp.path() / "absent").family, CompilerFamily::Unknown);
 }
+
+/**
+ * A known compiler is told by its family and full version; an unknown one
+ * has no text.
+ */
+TEST(CompilerIdentityTest, TellsAKnownCompilerAsText)
+{
+    EXPECT_EQ(identityText({ .family = CompilerFamily::Gcc, .version = { .major = 14, .minor = 2, .patch = 0 } }), "gcc 14.2.0");
+    EXPECT_EQ(identityText({ .family = CompilerFamily::Clang, .version = { .major = 18, .minor = 1, .patch = 3 } }), "clang 18.1.3");
+    EXPECT_EQ(identityText({ .family = CompilerFamily::AppleClang, .version = { .major = 16, .minor = 0, .patch = 0 } }), "apple-clang 16.0.0");
+    EXPECT_EQ(identityText({}), std::nullopt);
+}
