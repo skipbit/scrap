@@ -45,4 +45,12 @@ struct SdkNotFound { };
  */
 [[nodiscard]] std::expected<std::vector<std::string>, SdkNotFound> sdkArguments(bool findsSdkItself, std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
 
+/**
+ * @brief The version the macOS SDK at @p sdk states of itself, as the
+ *        Version of its SDKSettings.json, such as 15.2.
+ *
+ * @return The version, or nothing when it cannot be read.
+ */
+[[nodiscard]] std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk);
+
 }  // namespace scrap::Toolchain
