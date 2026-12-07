@@ -6186,7 +6186,8 @@ TEST_F(CliE2ETest, BuildWarnsOnceOfAnEnvironmentThatChanged)
     const std::filesystem::path record = "work/hello/build/environment/debug.toml";
     const std::string recorded = readFile(record);
     const std::string_view item = recorded.contains("glibc = ") ? "glibc" : "macos-sdk";
-    ASSERT_TRUE(recorded.contains(std::string{ item } + " = ")) << recorded;
+    ASSERT_TRUE(recorded.contains(std::string{ item } + " = ")) << "neither the version of glibc nor that of the macOS SDK can be told here, so no change of them is warned of; recorded:\n"
+                                                                << recorded;
     writeFile(record, withRecordedValue(recorded, item, "0.1"));
 
     auto changed = runScrap({ "build" }, { realCompiler() }, project, BuildTimeout);
