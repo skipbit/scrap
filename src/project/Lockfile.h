@@ -44,7 +44,7 @@ struct LockedUrl {
  * @brief A dependency in a directory of this machine, which is never fixed.
  */
 struct LockedPath {
-    std::filesystem::path path;  ///< As the manifest writes it.
+    std::filesystem::path path;  ///< Where it is: relative to the project root, or absolute.
 
     friend bool operator==(const LockedPath&, const LockedPath&) = default;
 };

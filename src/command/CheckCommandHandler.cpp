@@ -36,7 +36,8 @@ constexpr std::string_view CommandName = "check";
 
 /**
  * The sources of @p targets, each compiled with the commands for @p profile
- * that are written to compile_commands.json first. A project that states it
+ * that are written to compile_commands.json first. The sources of
+ * dependencies are compiled for the build but not checked. A project that states it
  * builds nothing has none, and its database is emptied, as a build empties
  * it, without asking the system for a compiler.
  */
@@ -58,7 +59,9 @@ std::expected<std::vector<std::filesystem::path>, int> sourcesToCheck(const Runt
     }
     std::vector<std::filesystem::path> sources;
     for (const Project::TargetSources& target : compiles->sources) {
-        sources.insert(sources.end(), target.sources.begin(), target.sources.end());
+        if (! target.dependency.has_value()) {
+            sources.insert(sources.end(), target.sources.begin(), target.sources.end());
+        }
     }
     return sources;
 }

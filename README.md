@@ -216,6 +216,7 @@ scrap is in early alpha development.
 - **C sources** - `.c` sources are compiled as C and linked with the C++ sources
 - **Static libraries** - with a `[[lib]]` in `scrap.toml`, the sources below `src/` become a static library that each executable links
 - **Settings per target** - include directories, defines and flags, as shown in [Simple Configuration](#-simple-configuration)
+- **Path dependencies** - `mylib = { path = "../mylib" }` under `[dependencies]` builds the scrap project at that path as a static library of the same build, below `build/<profile>/deps/mylib/`, and `scrap.lock` records where it is. Its `include/` and its `[lib.public]` settings reach every target of the project; those of its own dependencies reach them only when it declares them with `public = true`. Dependencies from git or a URL, and those built with CMake or from a definition, are read and reported as not built yet
 - **Running** - `scrap run` builds the executable and starts it with the arguments after `--`, and exits with its exit code. `--bin <name>` chooses the executable when there is more than one, and `-j <n>` sets how many steps of the build run at once
 - **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS and the compilers of the system it built with, and warns once of each that is not what it was when last recorded, with what that means
 - **Cleaning** - `scrap clean` removes `build/`
@@ -225,7 +226,7 @@ scrap is in early alpha development.
 - **External commands** - an executable named `scrap-<name>` on `PATH` runs as `scrap <name>` and is listed in `scrap --help`
 
 📅 **Planned**
-- Package management: reading `[dependencies]` in `scrap.toml`, dependency resolution, a package registry, and `scrap add`, `scrap search` and `scrap update`. `[dependencies]` is accepted today and not yet read.
+- Package management: dependencies from git and URLs, those built with CMake or from a definition, a package registry, and `scrap add`, `scrap search` and `scrap update`
 - Binary package distribution and package publishing tools
 - Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
 - Cross-compilation

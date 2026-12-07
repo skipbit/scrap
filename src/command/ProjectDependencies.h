@@ -1,0 +1,30 @@
+#pragma once
+
+#include "project/ProjectLoader.h"
+#include "project/SourceCollector.h"
+
+#include <expected>  // IWYU pragma: keep
+#include <vector>
+
+namespace scrap::Command {
+
+/**
+ * @brief The targets of a project with those its dependencies add, reporting
+ *        on standard error what keeps the dependencies from being built.
+ *
+ * Reads scrap.lock, so one this version cannot read stops the build, and
+ * resolves the graph of dependencies. Each target of the project then uses
+ * the libraries whose public settings reach it, and each executable links
+ * every library of the graph. The library of each dependency follows the
+ * targets of the project, built from its own sources at its own place.
+ * scrap.lock is then written with where each dependency is.
+ *
+ * @param project The project being built.
+ * @param targets The targets of the project with their sources.
+ * @return The targets of the build, or the exit code of the failure it
+ *         reported (1).
+ */
+[[nodiscard]] std::expected<std::vector<Project::TargetSources>, int> withDependencies(const Project::LoadedProject& project,
+                                                                                       std::vector<Project::TargetSources> targets);
+
+}  // namespace scrap::Command

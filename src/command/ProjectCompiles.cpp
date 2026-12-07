@@ -1,6 +1,7 @@
 #include "command/ProjectCompiles.h"
 
 #include "command/CompilerChoice.h"
+#include "command/ProjectDependencies.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "compile/BuildProfile.h"
@@ -223,7 +224,11 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
                                                         const Compile::BuildProfile profile,
                                                         const std::vector<Project::Target>& targets)
 {
-    auto sources = sourcesToBuild(project, targets);
+    auto projectSources = sourcesToBuild(project, targets);
+    if (! projectSources.has_value()) {
+        return std::unexpected(projectSources.error());
+    }
+    auto sources = withDependencies(project, std::move(*projectSources));
     if (! sources.has_value()) {
         return std::unexpected(sources.error());
     }

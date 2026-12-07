@@ -138,7 +138,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const std
         return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
     }
 
-    const std::filesystem::path directory = resolution.projectRoot / request.path;
+    const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
     std::error_code ec;
     const std::filesystem::path location = std::filesystem::weakly_canonical(directory, ec);
     if (ec) {
