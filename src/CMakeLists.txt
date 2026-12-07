@@ -111,6 +111,7 @@ add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DefaultTemplate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyGraph.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyUse.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DirectoryWalk.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FileSelection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FormattedFiles.cpp
