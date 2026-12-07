@@ -79,6 +79,13 @@ struct BuildSettings {
  * the object file come last. Each command also holds the directories it
  * names for headers: include/, then those of the settings, in their order.
  *
+ * The target of a dependency is placed by where the dependency is: its
+ * sources, its include/ and the directories of its settings are taken
+ * against its root, it is compiled at the standards its project states, and
+ * what it builds is written below deps/<name>/ in the build directory. What
+ * uses a library of another project also searches the include/ of that
+ * project, before the directories of its public settings.
+ *
  * @param settings What the commands of the build share.
  * @param targets Each target with its sources, as collectSources() returned them.
  * @return One command per source of each target, targets in the order given.
@@ -107,8 +114,9 @@ struct BuildSettings {
 /**
  * @brief Decide the command that archives each library.
  *
- * A library is written to lib/lib<target>.a in the build directory, from the
- * object files planCompileCommands() gives its sources, in the same order.
+ * A library is written to lib/lib<target>.a in the build directory, or below
+ * deps/<name>/ there for a dependency, from the object files
+ * planCompileCommands() gives its sources, in the same order.
  * The command also holds those object files as its inputs.
  *
  * @param settings What the commands of the build share.

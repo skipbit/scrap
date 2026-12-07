@@ -1,11 +1,13 @@
 #pragma once
 
 #include "project/DirectoryWalk.h"
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -27,13 +29,25 @@ enum class SourceLanguage : std::uint8_t {
 [[nodiscard]] SourceLanguage languageOf(const std::filesystem::path& source);
 
 /**
+ * @brief Where the target of a dependency is, and the standards its project
+ *        states.
+ */
+struct DependencyPlacement {
+    std::string name;            ///< The name of the dependency.
+    std::filesystem::path root;  ///< Where it is, relative to the project root or absolute.
+    LanguageStandard standard = LanguageStandard::Cxx23;
+    CStandard cStandard = CStandard::C17;
+};
+
+/**
  * @brief A target and the sources a build compiles for it.
  */
 struct TargetSources {
     Target target;
-    std::vector<std::filesystem::path> sources;  ///< Relative to the project root, normalized and sorted.
-    std::vector<std::string> uses;               ///< The libraries among the targets of the build whose public settings reach it, in order.
-    std::vector<std::string> links;              ///< The libraries among the targets of the build an executable is linked with, in order.
+    std::vector<std::filesystem::path> sources;     ///< Relative to the root of its project, normalized and sorted.
+    std::vector<std::string> uses;                  ///< The libraries among the targets of the build whose public settings reach it, in order.
+    std::vector<std::string> links;                 ///< The libraries among the targets of the build an executable is linked with, in order.
+    std::optional<DependencyPlacement> dependency;  ///< Where it is when it is the target of a dependency.
 };
 
 /**

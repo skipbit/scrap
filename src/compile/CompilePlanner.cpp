@@ -32,6 +32,9 @@ constexpr std::string_view ExecutableDirectory = "bin";
 /// Directory below the build directory that holds static libraries.
 constexpr std::string_view LibraryDirectory = "lib";
 
+/// Directory below the build directory that holds what each dependency builds.
+constexpr std::string_view DependencyDirectory = "deps";
+
 /// Directory the default layout keeps public headers in.
 constexpr std::string_view HeaderDirectory = "include";
 
@@ -58,13 +61,41 @@ std::span<const std::string_view> profileOptions(const BuildProfile profile)
 }
 
 /**
- * Where @p source is compiled to for @p target.
+ * Where the sources and settings of @p entry are, relative to the project
+ * root: its root when it is the target of a dependency, the project root
+ * otherwise.
  */
-std::filesystem::path objectFile(const BuildSettings& settings, const std::string& target, const std::filesystem::path& source)
+std::filesystem::path rootOf(const Project::TargetSources& entry)
 {
-    std::filesystem::path output = settings.buildDirectory / ObjectDirectory / target / source;
+    return entry.dependency.has_value() ? entry.dependency->root : std::filesystem::path{};
+}
+
+/**
+ * Where what @p entry builds is written: below deps/<name>/ in the build
+ * directory when it is the target of a dependency, the build directory
+ * otherwise.
+ */
+std::filesystem::path outputDirectoryOf(const BuildSettings& settings, const Project::TargetSources& entry)
+{
+    return entry.dependency.has_value() ? settings.buildDirectory / DependencyDirectory / entry.dependency->name : settings.buildDirectory;
+}
+
+/**
+ * Where @p source of @p entry is compiled to.
+ */
+std::filesystem::path objectFile(const BuildSettings& settings, const Project::TargetSources& entry, const std::filesystem::path& source)
+{
+    std::filesystem::path output = outputDirectoryOf(settings, entry) / ObjectDirectory / entry.target.name / source;
     output += ".o";
     return output;
+}
+
+/**
+ * Where the library of @p entry is written.
+ */
+std::filesystem::path libraryFileOf(const BuildSettings& settings, const Project::TargetSources& entry)
+{
+    return libraryFile(outputDirectoryOf(settings, entry), entry.target.name);
 }
 
 /**
@@ -105,6 +136,36 @@ LanguageCompile languageCompile(const LanguageSettings<Standard>& language, cons
 }
 
 /**
+ * What compiles the C++ and the C sources of one target.
+ */
+struct TargetCompile {
+    LanguageCompile cxx;
+    LanguageCompile c;
+};
+
+/**
+ * What compiles the sources of @p entry: at the standards of its project,
+ * and the C sources as the C++ ones without C settings.
+ */
+TargetCompile targetCompile(const BuildSettings& settings, const Project::TargetSources& entry)
+{
+    CxxCompileSettings cxx = settings.cxx;
+    std::optional<CCompileSettings> c = settings.c;
+    if (entry.dependency.has_value()) {
+        cxx.standard = entry.dependency->standard;
+        if (c.has_value()) {
+            c->standard = entry.dependency->cStandard;
+        }
+    }
+    LanguageCompile cxxCompile = languageCompile(cxx, settings.profile);
+    LanguageCompile cCompile = c.transform([&settings](const CCompileSettings& given) {
+        return languageCompile(given, settings.profile);
+    })
+                                   .value_or(cxxCompile);
+    return TargetCompile{ .cxx = std::move(cxxCompile), .c = std::move(cCompile) };
+}
+
+/**
  * The libraries among @p targets that @p names names, in its order.
  */
 std::vector<const Project::TargetSources*> librariesNamed(const std::vector<std::string>& names, const std::vector<Project::TargetSources>& targets)
@@ -122,32 +183,47 @@ std::vector<const Project::TargetSources*> librariesNamed(const std::vector<std:
 }
 
 /**
+ * Settings that reach a command, with where the project that states them is.
+ */
+struct AppliedSettings {
+    const Project::TargetSettings* settings;
+    std::filesystem::path root;  ///< As rootOf() gives it.
+};
+
+/**
  * The settings that reach the commands of @p entry, in the order they go on
  * the command line: its own, its public ones, then the public ones of each
  * library among @p targets that @p libraries names.
  */
-std::vector<const Project::TargetSettings*> appliedSettings(const Project::TargetSources& entry,
-                                                            const std::vector<std::string>& libraries,
-                                                            const std::vector<Project::TargetSources>& targets)
+std::vector<AppliedSettings> appliedSettings(const Project::TargetSources& entry,
+                                             const std::vector<std::string>& libraries,
+                                             const std::vector<Project::TargetSources>& targets)
 {
-    std::vector<const Project::TargetSettings*> applied{ &entry.target.settings, &entry.target.publicSettings };
+    std::vector<AppliedSettings> applied{ AppliedSettings{ .settings = &entry.target.settings, .root = rootOf(entry) },
+                                          AppliedSettings{ .settings = &entry.target.publicSettings, .root = rootOf(entry) } };
     for (const Project::TargetSources* library : librariesNamed(libraries, targets)) {
-        applied.push_back(&library->target.publicSettings);
+        applied.push_back(AppliedSettings{ .settings = &library->target.publicSettings, .root = rootOf(*library) });
     }
     return applied;
 }
 
 /**
- * The directories a compilation with @p applied names for headers, in the
- * order and the form its command names them: the default one, then those of
- * @p applied in its order.
+ * The directories a compilation of @p entry with @p applied names for
+ * headers, in the order and the form its command names them: the default
+ * one of its project, then those of @p applied in its order, each taken
+ * against the root of the project that states it. The default directory of
+ * another project comes before the first of its settings, as it holds the
+ * public headers of that project.
  */
-std::vector<std::filesystem::path> includeDirectories(const std::vector<const Project::TargetSettings*>& applied)
+std::vector<std::filesystem::path> includeDirectories(const Project::TargetSources& entry, const std::vector<AppliedSettings>& applied)
 {
-    std::vector<std::filesystem::path> directories{ std::filesystem::path{ HeaderDirectory } };
-    for (const Project::TargetSettings* settings : applied) {
-        for (const std::filesystem::path& directory : settings->includeDirectories) {
-            directories.push_back(Toolchain::pathAsArgument(directory));
+    std::vector<std::filesystem::path> directories{ Toolchain::pathAsArgument(rootOf(entry) / HeaderDirectory) };
+    for (const AppliedSettings& each : applied) {
+        if (const std::filesystem::path headers = Toolchain::pathAsArgument(each.root / HeaderDirectory); ! std::ranges::contains(directories, headers)) {
+            directories.push_back(headers);
+        }
+        for (const std::filesystem::path& directory : each.settings->includeDirectories) {
+            directories.push_back(Toolchain::pathAsArgument(each.root / directory));
         }
     }
     return directories;
@@ -171,20 +247,19 @@ const std::vector<std::string>& languageCompileFlags(const Project::TargetSettin
  * What a compilation adds after the shared arguments: @p includes, then the
  * defines, then the compile flags of @p applied, each kind in its order.
  */
-std::vector<std::string> settingsCompileArguments(const std::vector<std::filesystem::path>& includes,
-                                                  const std::vector<const Project::TargetSettings*>& applied)
+std::vector<std::string> settingsCompileArguments(const std::vector<std::filesystem::path>& includes, const std::vector<AppliedSettings>& applied)
 {
     std::vector<std::string> arguments;
     for (const std::filesystem::path& directory : includes) {
         arguments.insert(arguments.end(), { "-I", directory.string() });
     }
-    for (const Project::TargetSettings* settings : applied) {
-        for (const std::string& define : settings->defines) {
+    for (const AppliedSettings& each : applied) {
+        for (const std::string& define : each.settings->defines) {
             arguments.push_back("-D" + define);
         }
     }
-    for (const Project::TargetSettings* settings : applied) {
-        arguments.insert(arguments.end(), settings->compileFlags.begin(), settings->compileFlags.end());
+    for (const AppliedSettings& each : applied) {
+        arguments.insert(arguments.end(), each.settings->compileFlags.begin(), each.settings->compileFlags.end());
     }
     return arguments;
 }
@@ -192,11 +267,11 @@ std::vector<std::string> settingsCompileArguments(const std::vector<std::filesys
 /**
  * The compile flags for @p language alone of @p applied, in its order.
  */
-std::vector<std::string> languageCompileArguments(const std::vector<const Project::TargetSettings*>& applied, const Project::SourceLanguage language)
+std::vector<std::string> languageCompileArguments(const std::vector<AppliedSettings>& applied, const Project::SourceLanguage language)
 {
     std::vector<std::string> arguments;
-    for (const Project::TargetSettings* settings : applied) {
-        const std::vector<std::string>& flags = languageCompileFlags(*settings, language);
+    for (const AppliedSettings& each : applied) {
+        const std::vector<std::string>& flags = languageCompileFlags(*each.settings, language);
         arguments.insert(arguments.end(), flags.begin(), flags.end());
     }
     return arguments;
@@ -205,11 +280,11 @@ std::vector<std::string> languageCompileArguments(const std::vector<const Projec
 /**
  * What @p applied adds to a link, in the order of @p applied.
  */
-std::vector<std::string> settingsLinkArguments(const std::vector<const Project::TargetSettings*>& applied)
+std::vector<std::string> settingsLinkArguments(const std::vector<AppliedSettings>& applied)
 {
     std::vector<std::string> arguments;
-    for (const Project::TargetSettings* settings : applied) {
-        arguments.insert(arguments.end(), settings->linkFlags.begin(), settings->linkFlags.end());
+    for (const AppliedSettings& each : applied) {
+        arguments.insert(arguments.end(), each.settings->linkFlags.begin(), each.settings->linkFlags.end());
     }
     return arguments;
 }
@@ -223,7 +298,7 @@ std::vector<std::string> objectFiles(const BuildSettings& settings, const Projec
     std::vector<std::string> objects;
     objects.reserve(entry.sources.size());
     for (const std::filesystem::path& source : entry.sources) {
-        objects.push_back(objectFile(settings, entry.target.name, source).string());
+        objects.push_back(objectFile(settings, entry, source).string());
     }
     return objects;
 }
@@ -232,24 +307,18 @@ std::vector<std::string> objectFiles(const BuildSettings& settings, const Projec
 
 std::vector<CompileCommand> planCompileCommands(const BuildSettings& settings, const std::vector<Project::TargetSources>& targets)
 {
-    const LanguageCompile cxx = languageCompile(settings.cxx, settings.profile);
-    const LanguageCompile c = settings.c
-                                  .transform([&settings](const CCompileSettings& given) {
-        return languageCompile(given, settings.profile);
-    })
-                                  .value_or(cxx);
-
     std::vector<CompileCommand> commands;
     for (const Project::TargetSources& entry : targets) {
-        const std::vector<const Project::TargetSettings*> applied = appliedSettings(entry, entry.uses, targets);
-        const std::vector<std::filesystem::path> searched = includeDirectories(applied);
+        const TargetCompile compile = targetCompile(settings, entry);
+        const std::vector<AppliedSettings> applied = appliedSettings(entry, entry.uses, targets);
+        const std::vector<std::filesystem::path> searched = includeDirectories(entry, applied);
         const std::vector<std::string> added = settingsCompileArguments(searched, applied);
         for (const std::filesystem::path& source : entry.sources) {
-            const std::filesystem::path output = objectFile(settings, entry.target.name, source);
-            const std::filesystem::path file = Toolchain::pathAsArgument(source);
+            const std::filesystem::path output = objectFile(settings, entry, source);
+            const std::filesystem::path file = Toolchain::pathAsArgument(rootOf(entry) / source);
 
             const Project::SourceLanguage sourceLanguage = Project::languageOf(source);
-            const LanguageCompile& language = (sourceLanguage == Project::SourceLanguage::C) ? c : cxx;
+            const LanguageCompile& language = (sourceLanguage == Project::SourceLanguage::C) ? compile.c : compile.cxx;
             std::vector<std::string> arguments = language.shared;
             arguments.insert(arguments.end(), added.begin(), added.end());
             const std::vector<std::string> languageAdded = languageCompileArguments(applied, sourceLanguage);
@@ -288,7 +357,7 @@ std::vector<ArchiveCommand> planArchiveCommands(const BuildSettings& settings,
         if (entry.target.kind != Project::TargetKind::Library) {
             continue;
         }
-        const std::filesystem::path output = libraryFile(settings.buildDirectory, entry.target.name);
+        const std::filesystem::path output = libraryFileOf(settings, entry);
 
         std::vector<std::string> arguments{ archiver.string(), "rcs", output.string() };
         const std::vector<std::string> objects = objectFiles(settings, entry);
@@ -324,7 +393,7 @@ std::vector<LinkCommand> planLinkCommands(const BuildSettings& settings, const s
             inputs.emplace_back(object);
         }
         for (const Project::TargetSources* library : librariesNamed(entry.links, targets)) {
-            inputs.push_back(libraryFile(settings.buildDirectory, library->target.name));
+            inputs.push_back(libraryFileOf(settings, *library));
         }
         for (const std::filesystem::path& input : inputs) {
             arguments.push_back(input.string());
