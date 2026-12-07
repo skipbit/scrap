@@ -1,6 +1,7 @@
 #include "project/ManifestParser.h"
 
 #include "file/WholeFile.h"
+#include "project/DependencyParser.h"
 #include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
@@ -421,6 +422,12 @@ std::expected<Manifest, ManifestError> parseManifest(std::string_view text, cons
     if (! libraries.has_value()) {
         return std::unexpected(libraries.error());
     }
+    auto dependencies = parseDependencies(file, parsed.table());
+    if (! dependencies.has_value()) {
+        return std::unexpected(dependencies.error());
+    }
+    manifest.dependencies = std::move(*dependencies);
+
     auto toolchain = parseToolchain(file, parsed.table());
     if (! toolchain.has_value()) {
         return std::unexpected(toolchain.error());
