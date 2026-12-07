@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <string>
 #include <system_error>
 #include <variant>
 #include <vector>
@@ -528,6 +529,32 @@ TEST(SourceCollectorTest, GivesTheSourcesBesideALibraryToTheLibrary)
     EXPECT_EQ(collected->targets[0].sources, (std::vector<std::filesystem::path>{ "src/main.cpp" }));
     EXPECT_EQ(collected->targets[1].sources, (std::vector<std::filesystem::path>{ "src/tool.cpp" }));
     EXPECT_EQ(collected->targets[2].sources, (std::vector<std::filesystem::path>{ "src/core.cpp", "src/detail.cpp" }));
+}
+
+/**
+ * Each executable of a project with a library uses the library and links
+ * it; the library uses nothing, and neither does an executable of a project
+ * without one.
+ */
+TEST(SourceCollectorTest, HasEachExecutableUseTheLibrary)
+{
+    const TempDirectory temp;
+    temp.writeFile("src/main.cpp", SourceText);
+    temp.writeFile("src/core.cpp", SourceText);
+
+    const auto withLibrary = collectSources(temp.path(), { executableNamed("app", "src/main.cpp"), libraryNamed("core", "") });
+    const auto alone = collectSources(temp.path(), { executableNamed("app", "src/main.cpp") });
+
+    ASSERT_TRUE(withLibrary.has_value());
+    ASSERT_EQ(withLibrary->targets.size(), 2);
+    EXPECT_EQ(withLibrary->targets[0].uses, (std::vector<std::string>{ "core" }));
+    EXPECT_EQ(withLibrary->targets[0].links, (std::vector<std::string>{ "core" }));
+    EXPECT_TRUE(withLibrary->targets[1].uses.empty());
+    EXPECT_TRUE(withLibrary->targets[1].links.empty());
+    ASSERT_TRUE(alone.has_value());
+    ASSERT_EQ(alone->targets.size(), 1);
+    EXPECT_TRUE(alone->targets[0].uses.empty());
+    EXPECT_TRUE(alone->targets[0].links.empty());
 }
 
 /**

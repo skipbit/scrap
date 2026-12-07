@@ -193,7 +193,8 @@ std::expected<CollectedSources, SourceCollectionError> collectSources(const std:
         return std::unexpected(scanned.error());
     }
 
-    const bool hasLibrary = std::ranges::contains(targets, TargetKind::Library, &Target::kind);
+    const auto found = std::ranges::find(targets, TargetKind::Library, &Target::kind);
+    const std::optional<std::string> library = (found != targets.end()) ? std::optional<std::string>{ found->name } : std::nullopt;
     const std::vector<std::filesystem::path> entryPoints = entryPointsOf(targets);
     CollectedSources collected;
     collected.targets.reserve(targets.size());
@@ -203,7 +204,7 @@ std::expected<CollectedSources, SourceCollectionError> collectSources(const std:
             return std::unexpected(SourceNamedTwice{ .declared = named, .found = *found });
         }
         std::vector<std::filesystem::path> sources;
-        if (hasLibrary && (target.kind == TargetKind::Executable)) {
+        if (library.has_value() && (target.kind == TargetKind::Executable)) {
             sources.push_back(named);
         } else {
             sources = sourcesExcept(scanned->sources, entryPoints, named);
@@ -212,7 +213,11 @@ std::expected<CollectedSources, SourceCollectionError> collectSources(const std:
         std::erase_if(scanned->leftOut, [&](const LeftOutEntry& entry) {
             return entry.path == named;
         });
-        collected.targets.push_back(TargetSources{ .target = target, .sources = std::move(sources) });
+        std::vector<std::string> libraries;
+        if (library.has_value() && (target.kind == TargetKind::Executable)) {
+            libraries.push_back(*library);
+        }
+        collected.targets.push_back(TargetSources{ .target = target, .sources = std::move(sources), .uses = libraries, .links = libraries });
     }
     collected.leftOut = std::move(scanned->leftOut);
     return collected;

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -31,6 +32,8 @@ enum class SourceLanguage : std::uint8_t {
 struct TargetSources {
     Target target;
     std::vector<std::filesystem::path> sources;  ///< Relative to the project root, normalized and sorted.
+    std::vector<std::string> uses;               ///< The libraries among the targets of the build whose public settings reach it, in order.
+    std::vector<std::string> links;              ///< The libraries among the targets of the build an executable is linked with, in order.
 };
 
 /**
@@ -112,8 +115,8 @@ struct CollectedSources {
  *
  * A project with a library gives the sources below src/ to the library, except
  * the entry points of the executables, and adds the file the library names,
- * if any. Each executable is then built from its entry point alone and links
- * the library.
+ * if any. Each executable is then built from its entry point alone, uses the
+ * library and links it.
  *
  * @param projectRoot Directory the manifest was read from.
  * @param targets Targets to build, as resolveTargets() returned them.

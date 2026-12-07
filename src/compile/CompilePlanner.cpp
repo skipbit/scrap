@@ -9,6 +9,7 @@
 #include "project/SourceCollector.h"
 #include "toolchain/CommandArgument.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -104,31 +105,33 @@ LanguageCompile languageCompile(const LanguageSettings<Standard>& language, cons
 }
 
 /**
- * The libraries among @p targets that @p target uses: an executable uses
- * every library of its project without naming it, a library uses none.
+ * The libraries among @p targets that @p names names, in its order.
  */
-std::vector<const Project::TargetSources*> librariesUsedBy(const Project::Target& target, const std::vector<Project::TargetSources>& targets)
+std::vector<const Project::TargetSources*> librariesNamed(const std::vector<std::string>& names, const std::vector<Project::TargetSources>& targets)
 {
     std::vector<const Project::TargetSources*> libraries;
-    if (target.kind == Project::TargetKind::Executable) {
-        for (const Project::TargetSources& entry : targets) {
-            if (entry.target.kind == Project::TargetKind::Library) {
-                libraries.push_back(&entry);
-            }
+    for (const std::string& name : names) {
+        const auto found = std::ranges::find_if(targets, [&name](const Project::TargetSources& entry) {
+            return (entry.target.kind == Project::TargetKind::Library) && (entry.target.name == name);
+        });
+        if (found != targets.end()) {
+            libraries.push_back(&*found);
         }
     }
     return libraries;
 }
 
 /**
- * The settings that reach the commands of @p target, in the order they go
- * on the command line: its own, its public ones, then the public ones of
- * each library among @p targets that it uses.
+ * The settings that reach the commands of @p entry, in the order they go on
+ * the command line: its own, its public ones, then the public ones of each
+ * library among @p targets that @p libraries names.
  */
-std::vector<const Project::TargetSettings*> appliedSettings(const Project::Target& target, const std::vector<Project::TargetSources>& targets)
+std::vector<const Project::TargetSettings*> appliedSettings(const Project::TargetSources& entry,
+                                                            const std::vector<std::string>& libraries,
+                                                            const std::vector<Project::TargetSources>& targets)
 {
-    std::vector<const Project::TargetSettings*> applied{ &target.settings, &target.publicSettings };
-    for (const Project::TargetSources* library : librariesUsedBy(target, targets)) {
+    std::vector<const Project::TargetSettings*> applied{ &entry.target.settings, &entry.target.publicSettings };
+    for (const Project::TargetSources* library : librariesNamed(libraries, targets)) {
         applied.push_back(&library->target.publicSettings);
     }
     return applied;
@@ -238,7 +241,7 @@ std::vector<CompileCommand> planCompileCommands(const BuildSettings& settings, c
 
     std::vector<CompileCommand> commands;
     for (const Project::TargetSources& entry : targets) {
-        const std::vector<const Project::TargetSettings*> applied = appliedSettings(entry.target, targets);
+        const std::vector<const Project::TargetSettings*> applied = appliedSettings(entry, entry.uses, targets);
         const std::vector<std::filesystem::path> searched = includeDirectories(applied);
         const std::vector<std::string> added = settingsCompileArguments(searched, applied);
         for (const std::filesystem::path& source : entry.sources) {
@@ -320,13 +323,13 @@ std::vector<LinkCommand> planLinkCommands(const BuildSettings& settings, const s
         for (const std::string& object : objectFiles(settings, entry)) {
             inputs.emplace_back(object);
         }
-        for (const Project::TargetSources* library : librariesUsedBy(entry.target, targets)) {
+        for (const Project::TargetSources* library : librariesNamed(entry.links, targets)) {
             inputs.push_back(libraryFile(settings.buildDirectory, library->target.name));
         }
         for (const std::filesystem::path& input : inputs) {
             arguments.push_back(input.string());
         }
-        const std::vector<std::string> added = settingsLinkArguments(appliedSettings(entry.target, targets));
+        const std::vector<std::string> added = settingsLinkArguments(appliedSettings(entry, entry.links, targets));
         arguments.insert(arguments.end(), added.begin(), added.end());
         arguments.insert(arguments.end(), { "-o", output.string() });
         commands.push_back(LinkCommand{

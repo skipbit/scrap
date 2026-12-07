@@ -47,7 +47,7 @@ BuildSettings settingsFor(const CompilerIdentity& identity,
 
 TargetSources targetWithSources(TargetKind kind, const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
 {
-    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources) };
+    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources), .uses = {}, .links = {} };
 }
 
 TargetSources executableWithSources(const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
@@ -56,12 +56,24 @@ TargetSources executableWithSources(const char* name, const char* entryPoint, st
 }
 
 /**
+ * An executable built from its entry point alone that uses the library
+ * @p library and links it.
+ */
+TargetSources executableUsing(const char* name, const char* entryPoint, const char* library)
+{
+    TargetSources executable = executableWithSources(name, entryPoint, { entryPoint });
+    executable.uses = { library };
+    executable.links = { library };
+    return executable;
+}
+
+/**
  * A library whose own settings and public ones each hold one of every kind,
  * told apart by name, beside an executable that has settings of its own.
  */
 std::vector<TargetSources> executableAndLibraryWithSettings()
 {
-    TargetSources app = executableWithSources("app", "src/main.cpp", { "src/main.cpp" });
+    TargetSources app = executableUsing("app", "src/main.cpp", "core");
     app.target.settings = TargetSettings{
         .includeDirectories = { "app-inc" }, .defines = { "APP" }, .compileFlags = { "-app" }, .cCompileFlags = {}, .cxxCompileFlags = {}, .linkFlags = { "-lapp" }
     };
@@ -476,7 +488,7 @@ TEST(CompilePlannerTest, EmbedsTheRuntimeLibraryDirectoriesInAnExecutable)
     settings.runtimeLibraryDirectories = { "/home/me/.scrap/gcc/lib64", "/home/me/.scrap/a,b" };
 
     const auto commands = planLinkCommands(settings,
-                                           { executableWithSources("hello", "src/main.cpp", { "src/main.cpp" }),
+                                           { executableUsing("hello", "src/main.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 1);
@@ -512,7 +524,7 @@ TEST(CompilePlannerTest, LinksWithTheArgumentsTheToolchainNeeds)
     settings.linkArguments = { "-stdlib=libc++", "-fuse-ld=lld" };
 
     const auto commands = planLinkCommands(settings,
-                                           { executableWithSources("hello", "src/main.cpp", { "src/main.cpp" }),
+                                           { executableUsing("hello", "src/main.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 1);
@@ -570,8 +582,8 @@ TEST(CompilePlannerTest, LinksEachExecutableFromItsOwnObjectFiles)
 TEST(CompilePlannerTest, LinksTheLibraryIntoEachExecutable)
 {
     const auto commands = planLinkCommands(settingsFor(CompilerIdentity{}),
-                                           { executableWithSources("app", "src/main.cpp", { "src/main.cpp" }),
-                                             executableWithSources("tool", "src/tool.cpp", { "src/tool.cpp" }),
+                                           { executableUsing("app", "src/main.cpp", "core"),
+                                             executableUsing("tool", "src/tool.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 2);

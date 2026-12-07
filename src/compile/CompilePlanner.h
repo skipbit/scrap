@@ -70,8 +70,9 @@ struct BuildSettings {
  *
  * The settings of the target follow: its include directories, then its
  * defines, then its compile flags. Within each kind come the target's own,
- * then its public ones, then the public ones of the library an executable
- * uses. A define is joined to -D, and a flag goes on as written.
+ * then its public ones, then the public ones of each library it uses, in
+ * the order of its uses. A define is joined to -D, and a flag goes on as
+ * written.
  *
  * Where the driver knows how, the compiler is then asked to list what the
  * compilation read in the object file's path with .d added. The source and
@@ -128,11 +129,11 @@ struct BuildSettings {
  * linker whole, so a comma in one does not split it. The link arguments of
  * the settings follow as written. It is linked from the object files
  * planCompileCommands() gives its sources, in the same order,
- * followed by the library among @p targets, if any: an executable uses the
- * library of its project without naming it. The link flags of the
- * executable come next, then the public ones of that library, after every
- * archive so a -l among them resolves what the archive needs. The command
- * also holds the object files and the library as its inputs.
+ * followed by the libraries among @p targets it links, in the order of its
+ * links. The link flags of the executable come next, then the public ones of
+ * those libraries, after every archive so a -l among them resolves what an
+ * archive needs. The command also holds the object files and the libraries
+ * as its inputs.
  *
  * @param settings What the commands of the build share.
  * @param targets Each target with its sources, as collectSources() returned them.
