@@ -1,0 +1,146 @@
+#pragma once
+
+#include "project/Manifest.h"
+#include "project/ManifestError.h"
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace scrap::Project {
+
+/**
+ * @brief A dependency of the graph of a project, read as the scrap project
+ *        it is.
+ */
+struct ResolvedDependency {
+    std::string name;
+    /// Where it is, as the commands of the build name it: relative to the
+    /// project root and lexically normal, or absolute.
+    std::filesystem::path root;
+    Manifest manifest;
+};
+
+/**
+ * @brief The dependencies of a project and of its dependencies, each after
+ *        those it uses.
+ */
+struct DependencyGraph {
+    std::vector<ResolvedDependency> dependencies;
+};
+
+/**
+ * @brief A dependency, and the project that asks for it.
+ */
+struct DependencyRequest {
+    std::string name;
+    std::string requiredBy;      ///< The package name of the project whose manifest declares it.
+    std::filesystem::path path;  ///< Where it was looked for, as ResolvedDependency::root names it.
+};
+
+/**
+ * @brief The directory a path dependency names cannot be read as a project.
+ */
+struct DependencyUnreadable {
+    DependencyRequest request;
+    std::string reason;
+};
+
+/**
+ * @brief The manifest of a dependency cannot be read.
+ */
+struct DependencyManifestInvalid {
+    DependencyRequest request;
+    ManifestError error;
+};
+
+/**
+ * @brief Nothing says how a dependency is built: it has no scrap.toml,
+ *        CMakeLists.txt or definition.
+ */
+struct DependencyWithoutBuild {
+    DependencyRequest request;
+};
+
+/**
+ * @brief A dependency is a project of another name.
+ */
+struct DependencyNamedOtherwise {
+    DependencyRequest request;
+    std::string packageName;
+};
+
+/**
+ * @brief A dependency is a project that builds no library.
+ */
+struct DependencyWithoutLibrary {
+    DependencyRequest request;
+};
+
+/**
+ * @brief One name is asked for from two places.
+ */
+struct DependencyConflict {
+    DependencyRequest first;
+    DependencyRequest second;
+};
+
+/**
+ * @brief A dependency uses, through its dependencies, the project that uses
+ *        it.
+ */
+struct DependencyCycle {
+    std::vector<std::string> names;  ///< From the first project of the cycle back to it.
+};
+
+/**
+ * @brief How a dependency is to be built that this version cannot build yet.
+ */
+enum class UnbuiltKind : std::uint8_t {
+    Git,
+    Url,
+    Cmake,
+    Definition,
+};
+
+/**
+ * @brief A dependency this version does not build yet.
+ */
+struct DependencyNotBuiltYet {
+    DependencyRequest request;
+    UnbuiltKind kind = UnbuiltKind::Git;
+};
+
+/**
+ * @brief Why the graph of dependencies could not be resolved.
+ */
+using DependencyGraphError = std::variant<DependencyUnreadable,
+                                          DependencyManifestInvalid,
+                                          DependencyWithoutBuild,
+                                          DependencyNamedOtherwise,
+                                          DependencyWithoutLibrary,
+                                          DependencyConflict,
+                                          DependencyCycle,
+                                          DependencyNotBuiltYet>;
+
+/**
+ * @brief Read the dependencies of a project, and theirs, from the
+ *        directories they name.
+ *
+ * A path is taken against the root of the project that declares it. Each
+ * dependency is a scrap project whose package name is the name it is asked
+ * for by and that builds a library. One name names one project in the whole
+ * graph, the project itself among them, compared by where the file system
+ * resolves it.
+ *
+ * @param projectRoot The root of the project, absolute.
+ * @param manifest Its manifest.
+ * @return The dependencies, each after those it uses, or the first reason
+ *         the graph cannot be resolved.
+ */
+[[nodiscard]] std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot, const Manifest& manifest);
+
+}  // namespace scrap::Project

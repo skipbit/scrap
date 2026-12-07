@@ -178,6 +178,7 @@ scrap_add_unit_test(install SOURCES
 )
 
 scrap_add_unit_test(project SOURCES
+    unit/project/DependencyGraphTest.cpp
     unit/project/DependencyParserTest.cpp
     unit/project/DirectoryWalkTest.cpp
     unit/project/DiskProjectFileSystemTest.cpp

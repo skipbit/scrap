@@ -1,0 +1,243 @@
+#include "project/DependencyGraph.h"
+
+#include "project/Manifest.h"
+#include "project/ManifestError.h"
+#include "project/ManifestParser.h"
+#include "support/TempDirectory.h"
+
+#include <gtest/gtest.h>
+
+#include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+using namespace scrap::Project;
+using scrap::TestSupport::TempDirectory;
+
+namespace {
+
+/**
+ * Write, at @p directory below @p workspace, a project named @p name that
+ * builds a library and declares @p dependencies.
+ */
+void writeLibrary(const TempDirectory& workspace, const std::string& directory, const std::string& name, const std::string& dependencies = {})
+{
+    std::string manifest = "[package]\nname = \"";
+    manifest += name;
+    manifest += "\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"";
+    manifest += name;
+    manifest += "\"\n\n";
+    manifest += dependencies;
+    workspace.writeFile(directory + "/scrap.toml", manifest);
+}
+
+/**
+ * The graph of the project at @p directory below @p workspace.
+ */
+std::expected<DependencyGraph, DependencyGraphError> graphOf(const TempDirectory& workspace, const std::string& directory)
+{
+    const std::filesystem::path root = workspace.path() / directory;
+    const auto manifest = loadManifest(root / "scrap.toml");
+    EXPECT_TRUE(manifest.has_value()) << describe(manifest.error());
+    return resolveDependencyGraph(root, *manifest);
+}
+
+/**
+ * The names of the dependencies of @p graph, in its order.
+ */
+std::vector<std::string> namesOf(const DependencyGraph& graph)
+{
+    std::vector<std::string> names;
+    names.reserve(graph.dependencies.size());
+    for (const ResolvedDependency& dependency : graph.dependencies) {
+        names.push_back(dependency.name);
+    }
+    return names;
+}
+
+}  // namespace
+
+/**
+ * Each dependency comes after those it uses, once however many use it, and
+ * its root is where it is from the project root.
+ */
+TEST(DependencyGraphTest, ListsEachDependencyAfterThoseItUses)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../a\" }\nb = { path = \"../b\" }\n");
+    writeLibrary(workspace, "a", "a", "[dependencies]\nb = { path = \"../b\" }\n");
+    writeLibrary(workspace, "b", "b");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "b", "a" }));
+    EXPECT_EQ(graph->dependencies[0].root, std::filesystem::path{ "../b" });
+    EXPECT_EQ(graph->dependencies[1].root, std::filesystem::path{ "../a" });
+    EXPECT_EQ(graph->dependencies[1].manifest.package.name, "a");
+}
+
+/**
+ * A path is taken against the project that declares it, and an absolute
+ * one as it is.
+ */
+TEST(DependencyGraphTest, TakesAPathAgainstTheProjectThatDeclaresIt)
+{
+    const TempDirectory workspace;
+    const std::filesystem::path absolute = workspace.path() / "libs" / "core";
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../libs/a\" }\n");
+    writeLibrary(workspace, "libs/a", "a", "[dependencies]\ncore = { path = \"" + absolute.generic_string() + "\" }\n");
+    writeLibrary(workspace, "libs/core", "core");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "core", "a" }));
+    EXPECT_EQ(graph->dependencies[0].root, absolute);
+    EXPECT_EQ(graph->dependencies[1].root, std::filesystem::path{ "../libs/a" });
+}
+
+/**
+ * A project without dependencies has an empty graph.
+ */
+TEST(DependencyGraphTest, ResolvesNoDependencyOfAProjectWithoutAny)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    EXPECT_TRUE(graph->dependencies.empty());
+}
+
+/**
+ * A dependency whose package name is not the name it is asked for by is
+ * reported with both names.
+ */
+TEST(DependencyGraphTest, ReportsADependencyNamedOtherwise)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nmylib2 = { path = \"../mylib\" }\n");
+    writeLibrary(workspace, "mylib", "mylib");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* named = std::get_if<DependencyNamedOtherwise>(&graph.error());
+    ASSERT_NE(named, nullptr);
+    EXPECT_EQ(named->request.name, "mylib2");
+    EXPECT_EQ(named->request.requiredBy, "app");
+    EXPECT_EQ(named->request.path, std::filesystem::path{ "../mylib" });
+    EXPECT_EQ(named->packageName, "mylib");
+}
+
+/**
+ * One name asked for at two places is reported with both requests.
+ */
+TEST(DependencyGraphTest, ReportsANameAskedForAtTwoPlaces)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nx = { path = \"../x\" }\ny = { path = \"../y\" }\n");
+    writeLibrary(workspace, "x", "x", "[dependencies]\nz = { path = \"../z1\" }\n");
+    writeLibrary(workspace, "y", "y", "[dependencies]\nz = { path = \"../z2\" }\n");
+    writeLibrary(workspace, "z1", "z");
+    writeLibrary(workspace, "z2", "z");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* conflict = std::get_if<DependencyConflict>(&graph.error());
+    ASSERT_NE(conflict, nullptr);
+    EXPECT_EQ(conflict->first.requiredBy, "x");
+    EXPECT_EQ(conflict->first.path, std::filesystem::path{ "../z1" });
+    EXPECT_EQ(conflict->second.requiredBy, "y");
+    EXPECT_EQ(conflict->second.path, std::filesystem::path{ "../z2" });
+}
+
+/**
+ * A dependency that leads back to a project that uses it is reported with
+ * the projects of the cycle, the project itself among them.
+ */
+TEST(DependencyGraphTest, ReportsACycle)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../a\" }\n");
+    writeLibrary(workspace, "a", "a", "[dependencies]\nb = { path = \"../b\" }\n");
+    writeLibrary(workspace, "b", "b", "[dependencies]\na = { path = \"../a\" }\n");
+    writeLibrary(workspace, "self", "self", "[dependencies]\nc = { path = \"../c\" }\n");
+    writeLibrary(workspace, "c", "c", "[dependencies]\nself = { path = \"../self\" }\n");
+
+    const auto between = graphOf(workspace, "app");
+    ASSERT_FALSE(between.has_value());
+    const auto* cycle = std::get_if<DependencyCycle>(&between.error());
+    ASSERT_NE(cycle, nullptr);
+    EXPECT_EQ(cycle->names, (std::vector<std::string>{ "a", "b", "a" }));
+
+    const auto back = graphOf(workspace, "self");
+    ASSERT_FALSE(back.has_value());
+    const auto* toItself = std::get_if<DependencyCycle>(&back.error());
+    ASSERT_NE(toItself, nullptr);
+    EXPECT_EQ(toItself->names, (std::vector<std::string>{ "self", "c", "self" }));
+}
+
+/**
+ * A directory that is not there, one without anything that says how to
+ * build it, and a project that builds no library are each reported.
+ */
+TEST(DependencyGraphTest, ReportsADependencyItCannotBuild)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nmissing = { path = \"../missing\" }\n");
+    writeLibrary(workspace, "bare", "bare", "[dependencies]\nheaders = { path = \"../headers\" }\n");
+    workspace.writeFile("headers/include/headers.h", "");
+    writeLibrary(workspace, "tool", "tool", "[dependencies]\nrunner = { path = \"../runner\" }\n");
+    workspace.writeFile("runner/scrap.toml", "[package]\nname = \"runner\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"runner\"\nsrc = \"src/main.cpp\"\n");
+    writeLibrary(workspace, "broken", "broken", "[dependencies]\nbad = { path = \"../bad\" }\n");
+    workspace.writeFile("bad/scrap.toml", "[package]\nname = \"bad\"\n");
+
+    const auto missing = graphOf(workspace, "app");
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_TRUE(std::holds_alternative<DependencyUnreadable>(missing.error()));
+
+    const auto bare = graphOf(workspace, "bare");
+    ASSERT_FALSE(bare.has_value());
+    EXPECT_TRUE(std::holds_alternative<DependencyWithoutBuild>(bare.error()));
+
+    const auto tool = graphOf(workspace, "tool");
+    ASSERT_FALSE(tool.has_value());
+    EXPECT_TRUE(std::holds_alternative<DependencyWithoutLibrary>(tool.error()));
+
+    const auto broken = graphOf(workspace, "broken");
+    ASSERT_FALSE(broken.has_value());
+    const auto* invalid = std::get_if<DependencyManifestInvalid>(&broken.error());
+    ASSERT_NE(invalid, nullptr);
+    EXPECT_EQ(invalid->error.key, "package.version");
+}
+
+/**
+ * A dependency this version cannot build yet is reported with how it was to
+ * be built.
+ */
+TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
+{
+    const TempDirectory workspace;
+    const auto kindOf = [&](const std::string& dependency) {
+        writeLibrary(workspace, "app", "app", "[dependencies]\n" + dependency);
+        const auto graph = graphOf(workspace, "app");
+        const auto* unbuilt = graph.has_value() ? nullptr : std::get_if<DependencyNotBuiltYet>(&graph.error());
+        EXPECT_NE(unbuilt, nullptr) << dependency;
+        return (unbuilt != nullptr) ? unbuilt->kind : UnbuiltKind::Git;
+    };
+    workspace.writeFile("cmake/CMakeLists.txt", "");
+    writeLibrary(workspace, "lib", "lib");
+
+    EXPECT_EQ(kindOf("a = { git = \"https://example.org/a.git\" }\n"), UnbuiltKind::Git);
+    EXPECT_EQ(kindOf("a = { url = \"https://example.org/a.tar.gz\" }\n"), UnbuiltKind::Url);
+    EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
+    EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
+    EXPECT_EQ(kindOf("[dependencies.lib]\npath = \"../lib\"\n[dependencies.lib.lib]\nsrc = [\"x.cc\"]\n"), UnbuiltKind::Definition);
+}
