@@ -63,4 +63,13 @@ std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk)
     return (version != nullptr) ? std::optional<std::string>{ *version } : std::nullopt;
 }
 
+std::optional<std::string> sdkVersion(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query)
+{
+    if (platform != "darwin") {
+        return std::nullopt;
+    }
+    const std::optional<std::filesystem::path> sdk = sdkRoot.empty() ? query() : std::filesystem::path{ sdkRoot };
+    return sdk.and_then(sdkVersionAt);
+}
+
 }  // namespace scrap::Toolchain

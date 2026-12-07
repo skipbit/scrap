@@ -53,4 +53,14 @@ struct SdkNotFound { };
  */
 [[nodiscard]] std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk);
 
+/**
+ * @brief The version of the macOS SDK a compiler on @p platform compiles
+ *        against: the one @p sdkRoot names, or else the one @p query tells.
+ *
+ * @return The version as sdkVersionAt() tells it, or nothing off darwin,
+ *   when no SDK is found or its version cannot be read. @p query is asked
+ *   only when @p sdkRoot is empty.
+ */
+[[nodiscard]] std::optional<std::string> sdkVersion(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
+
 }  // namespace scrap::Toolchain

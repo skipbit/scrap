@@ -49,16 +49,6 @@ void addIfKnown(std::vector<Environment::RecordedItem>& items, const std::string
 }
 
 /**
- * The version of the macOS SDK a build compiles against: the one SDKROOT
- * names, or else the one xcrun names, as a compiler finds it.
- */
-std::optional<std::string> macSdkVersion(const RuntimeEnvironment& env)
-{
-    const std::optional<std::filesystem::path> sdk = env.sdkRoot.empty() ? Toolchain::askXcrunForSdkPath() : std::filesystem::path{ env.sdkRoot };
-    return sdk.and_then(Toolchain::sdkVersionAt);
-}
-
-/**
  * The parts of the environment a build with @p settings runs in, as
  * noteBuildEnvironment() tells them.
  */
@@ -69,9 +59,8 @@ std::vector<Environment::RecordedItem> buildEnvironment(const RuntimeEnvironment
         return version.text();
     }));
     const std::optional<Toolchain::HostEnvironment> host = Toolchain::hostEnvironment();
-    if (host.has_value() && (host->platform == "darwin")) {
-        addIfKnown(items, MacSdkItem, macSdkVersion(env));
-    }
+    const std::string_view platform = host.has_value() ? host->platform : std::string_view{};
+    addIfKnown(items, MacSdkItem, Toolchain::sdkVersion(platform, env.sdkRoot, Toolchain::askXcrunForSdkPath));
     if (systemCompilers) {
         addIfKnown(items, SystemCxxCompilerItem, Toolchain::identityText(settings.cxx.driver.identity()));
         if (settings.c.has_value()) {
