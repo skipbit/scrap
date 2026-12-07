@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <optional>
 #include <system_error>
-#include <tuple>
 #include <vector>
 
 namespace scrap::Environment {
@@ -54,19 +53,19 @@ std::vector<RecordedItem> keptWith(const std::vector<RecordedItem>& recorded, co
 
 }  // anonymous namespace
 
-std::vector<EnvironmentChange> updateEnvironmentRecord(const std::filesystem::path& file, const std::vector<RecordedItem>& current)
+EnvironmentUpdate updateEnvironmentRecord(const std::filesystem::path& file, const std::vector<RecordedItem>& current)
 {
     const std::optional<std::vector<RecordedItem>> recorded = recordAt(file);
     const std::vector<RecordedItem> kept = recorded.has_value() ? keptWith(*recorded, current) : current;
     if (recorded.has_value() && holdsTheSame(*recorded, kept)) {
         return {};
     }
-    std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
-    if (! ec) {
-        std::ignore = File::replaceFile(file, renderEnvironmentRecord(kept));
+    EnvironmentUpdate update{ .changes = recorded.has_value() ? changesSince(*recorded, current) : std::vector<EnvironmentChange>{}, .writeError = {} };
+    std::filesystem::create_directories(file.parent_path(), update.writeError);
+    if (! update.writeError) {
+        update.writeError = File::replaceFile(file, renderEnvironmentRecord(kept));
     }
-    return recorded.has_value() ? changesSince(*recorded, current) : std::vector<EnvironmentChange>{};
+    return update;
 }
 
 }  // namespace scrap::Environment

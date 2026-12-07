@@ -2,10 +2,13 @@
 
 #include "command/EnvironmentItems.h"
 #include "command/PrintableText.h"
+#include "command/WriteFailureHint.h"
 #include "environment/EnvironmentRecord.h"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace scrap::Command {
 
@@ -79,6 +82,14 @@ std::string renderFormatToolChange(const Environment::EnvironmentChange& change)
 std::string renderCheckToolChange(const Environment::EnvironmentChange& change)
 {
     return toolChange(change, "check", "what it reports may differ");
+}
+
+std::string renderUnwrittenEnvironmentRecord(const std::filesystem::path& record, const std::error_code& code)
+{
+    std::string text = "warning: cannot record the environment in '" + printablePath(record) + "': " + code.message() + '\n';
+    text += "hint: until it is recorded, a change is told again on every run\n";
+    text += sharedWriteHint(code).value_or("hint: check that the project directory can be written\n");
+    return text;
 }
 
 }  // namespace scrap::Command

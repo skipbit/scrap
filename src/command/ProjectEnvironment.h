@@ -17,7 +17,8 @@ struct RuntimeEnvironment;
  * The parts are the version of glibc on Linux, the version of the macOS SDK
  * on darwin, and the C++ and C compilers of @p compiles when they are those
  * of the system; the version of an installed toolchain is fixed by its
- * name. A part that cannot be told keeps its last recorded value.
+ * name. A part that cannot be told keeps its last recorded value. A record
+ * that cannot be written is warned of, as its changes are told again.
  */
 void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const Project::LoadedProject& project,

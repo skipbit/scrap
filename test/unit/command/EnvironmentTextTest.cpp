@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <system_error>
 
 using namespace scrap::Command;
 using scrap::Environment::EnvironmentChange;
@@ -61,4 +62,19 @@ TEST(EnvironmentTextTest, TellsWhatANewToolMayChangeAndHowToKeepAnother)
               "warning: clang-tidy is 22.1.8, but was 18.1.3 when 'scrap check' last ran here\n"
               "hint: what it reports may differ\n"
               "hint: scrap runs the first clang-tidy on PATH; to keep using another, put it first on PATH\n");
+}
+
+/**
+ * A record that cannot be written is named with the reason, that a change
+ * is told again, and what to look at.
+ */
+TEST(EnvironmentTextTest, TellsARecordThatCannotBeWritten)
+{
+    const std::string again = "hint: until it is recorded, a change is told again on every run\n";
+    const std::error_code denied = std::make_error_code(std::errc::permission_denied);
+    EXPECT_EQ(renderUnwrittenEnvironmentRecord("build/environment/debug.toml", denied),
+              "warning: cannot record the environment in 'build/environment/debug.toml': " + denied.message() + '\n' + again + "hint: check the permissions of the path\n");
+    const std::error_code failed = std::make_error_code(std::errc::io_error);
+    EXPECT_EQ(renderUnwrittenEnvironmentRecord("build/environment/format.toml", failed),
+              "warning: cannot record the environment in 'build/environment/format.toml': " + failed.message() + '\n' + again + "hint: check that the project directory can be written\n");
 }

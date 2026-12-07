@@ -2,7 +2,9 @@
 
 #include "environment/EnvironmentRecord.h"
 
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace scrap::Command {
 
@@ -31,5 +33,16 @@ namespace scrap::Command {
  *        scrap check last ran in the project, as for renderFormatToolChange().
  */
 [[nodiscard]] std::string renderCheckToolChange(const Environment::EnvironmentChange& change);
+
+/**
+ * @brief Describe @p record, a record of the environment that could not be
+ *        written for @p code.
+ *
+ * @return Text for standard error: a "warning: ..." line naming the record
+ *         and the reason, then "hint: ..." lines telling that a change is
+ *         told again until it is recorded and what to look at, each ending
+ *         in a newline.
+ */
+[[nodiscard]] std::string renderUnwrittenEnvironmentRecord(const std::filesystem::path& record, const std::error_code& code);
 
 }  // namespace scrap::Command

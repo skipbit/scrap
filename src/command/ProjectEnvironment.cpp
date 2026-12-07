@@ -32,11 +32,31 @@ namespace {
 constexpr std::string_view RecordDirectory = "environment";
 
 /**
- * The record named @p name of @p project.
+ * The record named @p name, from the root of a project.
  */
-std::filesystem::path recordFile(const Project::LoadedProject& project, const std::string_view name)
+std::filesystem::path recordPath(const std::string_view name)
 {
-    return project.root / Build::OutputDirectory / RecordDirectory / (std::string{ name } + ".toml");
+    return std::filesystem::path{ Build::OutputDirectory } / RecordDirectory / (std::string{ name } + ".toml");
+}
+
+/**
+ * Leave @p items recorded under @p name of @p project, and warn on standard
+ * error of each change since, as @p render describes it, and of a record
+ * that cannot be written.
+ */
+void noteRecord(const Project::LoadedProject& project,
+                const std::string_view name,
+                const std::vector<Environment::RecordedItem>& items,
+                std::string (&render)(const Environment::EnvironmentChange&))
+{
+    const std::filesystem::path record = recordPath(name);
+    const Environment::EnvironmentUpdate update = Environment::updateEnvironmentRecord(project.root / record, items);
+    for (const Environment::EnvironmentChange& change : update.changes) {
+        std::cerr << render(change);
+    }
+    if (update.writeError) {
+        std::cerr << renderUnwrittenEnvironmentRecord(record, update.writeError);
+    }
 }
 
 /**
@@ -72,13 +92,11 @@ std::vector<Environment::RecordedItem> buildEnvironment(const RuntimeEnvironment
 }
 
 /**
- * Record the version of @p tool under @p name of @p project, and return
- * what changed since.
+ * The version of @p tool, as an item to record.
  */
-std::vector<Environment::EnvironmentChange> updateToolRecord(const Project::LoadedProject& project, const std::string_view name, const Tool::ExternalTool& tool)
+std::vector<Environment::RecordedItem> toolItems(const Tool::ExternalTool& tool)
 {
-    const std::vector<Environment::RecordedItem> items{ { .name = tool.name, .value = tool.version } };
-    return Environment::updateEnvironmentRecord(recordFile(project, name), items);
+    return { { .name = tool.name, .value = tool.version } };
 }
 
 }  // anonymous namespace
@@ -88,23 +106,17 @@ void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const ProjectCompiles& compiles)
 {
     const std::string name = std::filesystem::path{ Compile::buildDirectoryOf(compiles.settings.profile) }.filename().string();
-    for (const Environment::EnvironmentChange& change : Environment::updateEnvironmentRecord(recordFile(project, name), buildEnvironment(env, compiles.settings, compiles.systemCompilers))) {
-        std::cerr << renderBuildEnvironmentChange(change);
-    }
+    noteRecord(project, name, buildEnvironment(env, compiles.settings, compiles.systemCompilers), renderBuildEnvironmentChange);
 }
 
 void noteFormatTool(const Project::LoadedProject& project, const Tool::ExternalTool& tool)
 {
-    for (const Environment::EnvironmentChange& change : updateToolRecord(project, "format", tool)) {
-        std::cerr << renderFormatToolChange(change);
-    }
+    noteRecord(project, "format", toolItems(tool), renderFormatToolChange);
 }
 
 void noteCheckTool(const Project::LoadedProject& project, const Tool::ExternalTool& tool)
 {
-    for (const Environment::EnvironmentChange& change : updateToolRecord(project, "check", tool)) {
-        std::cerr << renderCheckToolChange(change);
-    }
+    noteRecord(project, "check", toolItems(tool), renderCheckToolChange);
 }
 
 }  // namespace scrap::Command
