@@ -295,6 +295,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectBuild.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectCompiles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectEnvironment.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/EnvironmentText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectDiagnostic.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectPaths.cpp

@@ -8,6 +8,7 @@
 #include "command/ParsedOptions.h"
 #include "command/ProjectCompiles.h"
 #include "command/ProjectDiagnostic.h"
+#include "command/ProjectEnvironment.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolOutput.h"
 #include "compile/ArchiveCommand.h"
@@ -230,6 +231,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }
+    noteBuildEnvironment(env, project, profile, compiles->settings, compiles->systemCompilers);
 
     // The database covers every target, so it does not change with the one
     // asked for; only the targets chosen are compiled and linked.
