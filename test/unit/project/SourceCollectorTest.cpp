@@ -547,8 +547,9 @@ TEST(SourceCollectorTest, HasEachExecutableUseTheLibrary)
 
     ASSERT_TRUE(withLibrary.has_value());
     ASSERT_EQ(withLibrary->targets.size(), 2);
-    EXPECT_EQ(withLibrary->targets[0].uses, (std::vector<std::string>{ "core" }));
-    EXPECT_EQ(withLibrary->targets[0].links, (std::vector<std::string>{ "core" }));
+    const std::vector<LibraryName> core{ LibraryName{ .dependency = {}, .target = "core" } };
+    EXPECT_EQ(withLibrary->targets[0].uses, core);
+    EXPECT_EQ(withLibrary->targets[0].links, core);
     EXPECT_TRUE(withLibrary->targets[1].uses.empty());
     EXPECT_TRUE(withLibrary->targets[1].links.empty());
     ASSERT_TRUE(alone.has_value());

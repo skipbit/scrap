@@ -213,9 +213,9 @@ std::expected<CollectedSources, SourceCollectionError> collectSources(const std:
         std::erase_if(scanned->leftOut, [&](const LeftOutEntry& entry) {
             return entry.path == named;
         });
-        std::vector<std::string> libraries;
+        std::vector<LibraryName> libraries;
         if (library.has_value() && (target.kind == TargetKind::Executable)) {
-            libraries.push_back(*library);
+            libraries.push_back(LibraryName{ .dependency = {}, .target = *library });
         }
         collected.targets.push_back(TargetSources{ .target = target, .sources = std::move(sources), .uses = libraries, .links = libraries, .dependency = std::nullopt });
     }

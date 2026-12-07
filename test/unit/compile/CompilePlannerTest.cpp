@@ -20,6 +20,7 @@ using namespace scrap::Compile;
 using scrap::Project::CStandard;
 using scrap::Project::DependencyPlacement;
 using scrap::Project::LanguageStandard;
+using scrap::Project::LibraryName;
 using scrap::Project::Target;
 using scrap::Project::TargetKind;
 using scrap::Project::TargetSettings;
@@ -63,8 +64,8 @@ TargetSources executableWithSources(const char* name, const char* entryPoint, st
 TargetSources executableUsing(const char* name, const char* entryPoint, const char* library)
 {
     TargetSources executable = executableWithSources(name, entryPoint, { entryPoint });
-    executable.uses = { library };
-    executable.links = { library };
+    executable.uses = { LibraryName{ .dependency = {}, .target = library } };
+    executable.links = executable.uses;
     return executable;
 }
 
@@ -768,7 +769,10 @@ std::vector<TargetSources> executableUsingADependency()
     mylib.target.publicSettings.includeDirectories = { "public" };
     mylib.target.publicSettings.linkFlags = { "-lm" };
     mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11 };
-    return { executableUsing("app", "src/main.cpp", "mylib"), std::move(mylib) };
+    TargetSources app = executableUsing("app", "src/main.cpp", "mylib");
+    app.uses = { LibraryName{ .dependency = "mylib", .target = "mylib" } };
+    app.links = app.uses;
+    return { std::move(app), std::move(mylib) };
 }
 
 }  // namespace
@@ -827,4 +831,27 @@ TEST(CompilePlannerTest, ArchivesAndLinksTheLibraryOfADependency)
     EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o", "build/debug/deps/mylib/lib/libmylib.a" }));
     const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
     EXPECT_EQ(tail, (std::vector<std::string>{ "-lm", "-o", "build/debug/bin/app" }));
+}
+
+/**
+ * A library of a dependency is told apart from the library of the project
+ * that has the same name: each is linked from where it is written, and only
+ * the one named passes on its public settings.
+ */
+TEST(CompilePlannerTest, TellsTheLibraryOfADependencyFromOneOfTheSameName)
+{
+    TargetSources own = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
+    own.target.publicSettings.linkFlags = { "-lown" };
+    TargetSources theirs = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
+    theirs.target.publicSettings.linkFlags = { "-ltheirs" };
+    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17 };
+    TargetSources app = executableUsing("app", "src/main.cpp", "core");
+    app.links = { LibraryName{ .dependency = "core", .target = "core" } };
+
+    const auto links = planLinkCommands(settingsFor(Gcc13), { app, own, theirs });
+
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o", "build/debug/deps/core/lib/libcore.a" }));
+    const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
+    EXPECT_EQ(tail, (std::vector<std::string>{ "-ltheirs", "-o", "build/debug/bin/app" }));
 }
