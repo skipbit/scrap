@@ -3,6 +3,7 @@
 #include "build/BuildOutput.h"
 #include "command/EnvironmentItems.h"
 #include "command/EnvironmentText.h"
+#include "command/ProjectCompiles.h"
 #include "command/RuntimeEnvironment.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompilePlanner.h"
@@ -84,12 +85,10 @@ std::vector<Environment::EnvironmentChange> updateToolRecord(const Project::Load
 
 void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const Project::LoadedProject& project,
-                          const Compile::BuildProfile profile,
-                          const Compile::BuildSettings& settings,
-                          const bool systemCompilers)
+                          const ProjectCompiles& compiles)
 {
-    const std::string name = std::filesystem::path{ Compile::buildDirectoryOf(profile) }.filename().string();
-    for (const Environment::EnvironmentChange& change : Environment::updateEnvironmentRecord(recordFile(project, name), buildEnvironment(env, settings, systemCompilers))) {
+    const std::string name = std::filesystem::path{ Compile::buildDirectoryOf(compiles.settings.profile) }.filename().string();
+    for (const Environment::EnvironmentChange& change : Environment::updateEnvironmentRecord(recordFile(project, name), buildEnvironment(env, compiles.settings, compiles.systemCompilers))) {
         std::cerr << renderBuildEnvironmentChange(change);
     }
 }

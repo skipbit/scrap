@@ -231,7 +231,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }
-    noteBuildEnvironment(env, project, profile, compiles->settings, compiles->systemCompilers);
+    noteBuildEnvironment(env, project, *compiles);
 
     // The database covers every target, so it does not change with the one
     // asked for; only the targets chosen are compiled and linked.
