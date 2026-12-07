@@ -31,10 +31,10 @@ TEST(EnvironmentTextTest, TellsWhatTheBuildCompilesAgain)
               "warning: the macOS SDK is 15.2, but was 14.5 when this project was last built\n"
               "hint: the sources that read its headers are compiled again\n");
     EXPECT_EQ(renderBuildEnvironmentChange({ .name = std::string{ SystemCxxCompilerItem }, .before = "gcc 13.3.0", .after = "gcc 14.2.0" }),
-              "warning: the compiler of the system is gcc 14.2.0, but was gcc 13.3.0 when this project was last built\n"
+              "warning: the compiler of the system is gcc 14.2.0, but was gcc 13.3.0 when the compilers of the system last built this project\n"
               "hint: the sources are compiled again with it\n");
     EXPECT_EQ(renderBuildEnvironmentChange({ .name = std::string{ SystemCCompilerItem }, .before = "gcc 13.3.0", .after = "gcc 14.2.0" }),
-              "warning: the C compiler of the system is gcc 14.2.0, but was gcc 13.3.0 when this project was last built\n"
+              "warning: the C compiler of the system is gcc 14.2.0, but was gcc 13.3.0 when the compilers of the system last built this project\n"
               "hint: the C sources are compiled again with it\n");
 }
 

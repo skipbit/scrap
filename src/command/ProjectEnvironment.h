@@ -11,12 +11,13 @@ struct RuntimeEnvironment;
 /**
  * @brief Record the environment a build of @p project as planned in
  *        @p compiles runs in, and warn on standard error of each part that
- *        changed since the last build for the profile of @p compiles.
+ *        changed since it was last recorded for the profile of
+ *        @p compiles.
  *
  * The parts are the version of glibc on Linux, the version of the macOS SDK
  * on darwin, and the C++ and C compilers of @p compiles when they are those
  * of the system; the version of an installed toolchain is fixed by its
- * name. A part that cannot be told is not recorded.
+ * name. A part that cannot be told keeps its last recorded value.
  */
 void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const Project::LoadedProject& project,

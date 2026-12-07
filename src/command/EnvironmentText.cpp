@@ -34,6 +34,9 @@ std::string changedLine(const Environment::EnvironmentChange& change, const std:
 /// When a build record was written.
 constexpr std::string_view LastBuilt = "when this project was last built";
 
+/// When a compiler of the system was recorded, which a build with an installed toolchain leaves as it is.
+constexpr std::string_view LastBuiltBySystem = "when the compilers of the system last built this project";
+
 /**
  * The warning and hints of @p change, a version of the tool it names that
  * scrap @p command last ran in the project, with @p difference telling what
@@ -60,10 +63,10 @@ std::string renderBuildEnvironmentChange(const Environment::EnvironmentChange& c
         return changedLine(change, "the macOS SDK", {}, LastBuilt) + "hint: the sources that read its headers are compiled again\n";
     }
     if (change.name == SystemCxxCompilerItem) {
-        return changedLine(change, "the compiler of the system", {}, LastBuilt) + "hint: the sources are compiled again with it\n";
+        return changedLine(change, "the compiler of the system", {}, LastBuiltBySystem) + "hint: the sources are compiled again with it\n";
     }
     if (change.name == SystemCCompilerItem) {
-        return changedLine(change, "the C compiler of the system", {}, LastBuilt) + "hint: the C sources are compiled again with it\n";
+        return changedLine(change, "the C compiler of the system", {}, LastBuiltBySystem) + "hint: the C sources are compiled again with it\n";
     }
     return changedLine(change, printableText(change.name), {}, LastBuilt);
 }

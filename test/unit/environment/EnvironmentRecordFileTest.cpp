@@ -59,3 +59,22 @@ TEST(EnvironmentRecordFileTest, ReplacesARecordItCannotRead)
     EXPECT_TRUE(updateEnvironmentRecord(file, After).empty());
     EXPECT_EQ(parseEnvironmentRecord(temp.readFile(file)), After);
 }
+
+/**
+ * An item a run does not tell stays recorded, and a later run that tells it
+ * again is compared with its last value.
+ */
+TEST(EnvironmentRecordFileTest, KeepsAnItemARunDoesNotTell)
+{
+    const TempDirectory temp;
+    const std::filesystem::path file = temp.path() / "record.toml";
+    const std::vector<RecordedItem> withCompiler{ { .name = "glibc", .value = "2.39" }, { .name = "cxx-compiler", .value = "gcc 13.3.0" } };
+    std::ignore = updateEnvironmentRecord(file, withCompiler);
+
+    EXPECT_TRUE(updateEnvironmentRecord(file, After).empty());
+    EXPECT_EQ(parseEnvironmentRecord(temp.readFile(file)), parseEnvironmentRecord(renderEnvironmentRecord(withCompiler)));
+
+    const std::vector<RecordedItem> upgraded{ { .name = "glibc", .value = "2.39" }, { .name = "cxx-compiler", .value = "gcc 14.2.0" } };
+    const std::vector<EnvironmentChange> expected{ { .name = "cxx-compiler", .before = "gcc 13.3.0", .after = "gcc 14.2.0" } };
+    EXPECT_EQ(updateEnvironmentRecord(file, upgraded), expected);
+}
