@@ -177,6 +177,8 @@ style = "llvm"
 
 `tool` names the formatter, and `"clang-format"`, the default, is the only one. When clang-format fails on a file, the file and what clang-format wrote are shown, the other files are still formatted, and `scrap format` exits with 1.
 
+The version of clang-format is remembered below `build/`. When it is not the one `scrap format` last ran with in the project, a warning says so once, with what may differ and how to keep using another clang-format.
+
 ### 🔍 Static Analysis
 
 `scrap check` analyzes the sources of a project with the `clang-tidy` found on `PATH`, and names the one it uses and its version before it starts. It covers the sources the targets compile. The commands `scrap build` would compile them with are written to `compile_commands.json` below `build/` and passed to clang-tidy, and nothing is compiled. A source that more than one target compiles is analyzed with the command of each. Files and directories named after the command narrow that down, as they do for `scrap format`, and a named header is left out with a warning.
@@ -201,7 +203,7 @@ Without checks in `scrap.toml`, clang-tidy enables the checks of the `.clang-tid
 checks = "readability-*,modernize-use-nullptr"
 ```
 
-`tool` names the analyzer, and `"clang-tidy"`, the default, is the only one.
+`tool` names the analyzer, and `"clang-tidy"`, the default, is the only one. The version of clang-tidy is remembered and its change told as for `scrap format`.
 
 ## 📋 Project Status
 
@@ -215,6 +217,7 @@ scrap is in early alpha development.
 - **Static libraries** - with a `[[lib]]` in `scrap.toml`, the sources below `src/` become a static library that each executable links
 - **Settings per target** - include directories, defines and flags, as shown in [Simple Configuration](#-simple-configuration)
 - **Running** - `scrap run` builds the executable and starts it with the arguments after `--`, and exits with its exit code. `--bin <name>` chooses the executable when there is more than one, and `-j <n>` sets how many steps of the build run at once
+- **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS and the compilers of the system it built with, and warns once of each that is not what it was when last recorded, with what that means
 - **Cleaning** - `scrap clean` removes `build/`
 - **Formatting** - `scrap format` formats the sources with the `clang-format` on `PATH`, and `--check` reports the files it would change, as shown in [Formatting](#-formatting)
 - **Static analysis** - `scrap check` analyzes the sources with the `clang-tidy` on `PATH` and the commands a build would compile them with, as shown in [Static Analysis](#-static-analysis)
@@ -349,6 +352,7 @@ cmake --workflow --preset release
 - `test/unit/digest/` - Unit tests for SHA-256 digests
 - `test/unit/tar/` - Unit tests for reading and extracting tar archives
 - `test/unit/json/` - Unit tests for the JSON parser
+- `test/unit/environment/` - Unit tests for recording the environment a command ran in
 - `test/unit/xz/` - Unit tests for reading xz-compressed files
 - `test/unit/fetch/` - Unit tests for fetching a URL
 - `test/unit/registry/` - Unit tests for fetching toolchains from a container registry

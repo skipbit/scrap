@@ -37,6 +37,7 @@
 #include <sys/wait.h>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -6148,4 +6149,115 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 1);
     EXPECT_TRUE(result.stderrText.ends_with("hint: enable checks in a .clang-tidy, or with 'checks' in the [check] table of scrap.toml\n")) << result.stderrText;
+}
+
+// --- the environment a command ran in ------------------------------------------
+
+/**
+ * @p record, the text of an environment record, with the value of @p name
+ * put to @p value.
+ */
+[[nodiscard]] static std::string withRecordedValue(const std::string& record, const std::string_view name, const std::string_view value)
+{
+    std::istringstream lines{ record };
+    std::string changed;
+    for (std::string line; std::getline(lines, line);) {
+        if (line.starts_with(std::string{ name } + " = ")) {
+            line = std::string{ name } + " = '" + std::string{ value } + "'";
+        }
+        changed += line + '\n';
+    }
+    return changed;
+}
+
+/**
+ * A build in an environment that is not the one the last build of the
+ * profile ran in tells what changed and what it means, once.
+ */
+TEST_F(CliE2ETest, BuildWarnsOnceOfAnEnvironmentThatChanged)
+{
+    std::filesystem::create_directories(_root / "work");
+    auto created = runScrap({ "new", "hello" }, {}, _root / "work");
+    ASSERT_EQ(created.exitCode, 0) << created.stderrText;
+    const std::filesystem::path project = _root / "work" / "hello";
+    auto first = runScrap({ "build" }, { realCompiler() }, project, BuildTimeout);
+    ASSERT_EQ(first.exitCode, 0) << first.stderrText;
+    EXPECT_EQ(first.stderrText.find("warning:"), std::string::npos) << first.stderrText;
+    const std::filesystem::path record = "work/hello/build/environment/debug.toml";
+    const std::string recorded = readFile(record);
+    const std::string_view item = recorded.contains("glibc = ") ? "glibc" : "macos-sdk";
+    ASSERT_TRUE(recorded.contains(std::string{ item } + " = ")) << "neither the version of glibc nor that of the macOS SDK can be told here, so no change of them is warned of; recorded:\n"
+                                                                << recorded;
+    writeFile(record, withRecordedValue(recorded, item, "0.1"));
+
+    auto changed = runScrap({ "build" }, { realCompiler() }, project, BuildTimeout);
+
+    ASSERT_TRUE(changed.exitedNormally) << changed.stderrText;
+    EXPECT_EQ(changed.exitCode, 0) << changed.stderrText;
+    EXPECT_NE(changed.stderrText.find("0.1 when this project was last built\nhint: "), std::string::npos) << changed.stderrText;
+    EXPECT_EQ(readFile(record), recorded);
+
+    auto again = runScrap({ "build" }, { realCompiler() }, project, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.exitCode, 0) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("warning:"), std::string::npos) << again.stderrText;
+}
+
+/**
+ * A clang-format of another version than the one scrap format last ran
+ * with is told, with what may differ and how to keep another, once.
+ */
+TEST_F(CliE2ETest, FormatWarnsOnceOfAClangFormatThatChanged)
+{
+    makeDummy("clang-format", stubClangFormat(_root));
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", UnformattedSource);
+    const std::vector<std::string> env{ "PATH=" + (_root / "bin").string() + ":/usr/bin:/bin" };
+    std::ignore = runScrap({ "format", "--check" }, env, _root);
+    EXPECT_EQ(readFile("build/environment/format.toml"), "clang-format = '18.1.3'\n");
+    writeFile("build/environment/format.toml", "clang-format = '17.0.6'\n");
+
+    auto changed = runScrap({ "format", "--check" }, env, _root);
+
+    ASSERT_TRUE(changed.exitedNormally) << changed.stderrText;
+    EXPECT_NE(changed.stderrText.find("warning: clang-format is 18.1.3, but was 17.0.6 when 'scrap format' last ran here\n"
+                                      "hint: files may be formatted differently; review what it changes\n"
+                                      "hint: scrap runs the first clang-format on PATH; to keep using another, put it first on PATH\n"),
+              std::string::npos)
+        << changed.stderrText;
+
+    auto again = runScrap({ "format", "--check" }, env, _root);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("warning: clang-format"), std::string::npos) << again.stderrText;
+}
+
+/**
+ * A clang-tidy of another version than the one scrap check last ran with
+ * is told as a clang-format is.
+ */
+TEST_F(CliE2ETest, CheckWarnsOnceOfAClangTidyThatChanged)
+{
+    makeDummy("clang-tidy", stubClangTidy(_root));
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    const std::vector<std::string> env{ "PATH=" + (_root / "bin").string() + ":/usr/bin:/bin", realCompiler() };
+    std::ignore = runScrap({ "check" }, env, _root);
+    EXPECT_EQ(readFile("build/environment/check.toml"), "clang-tidy = '18.1.3'\n");
+    writeFile("build/environment/check.toml", "clang-tidy = '17.0.6'\n");
+
+    auto changed = runScrap({ "check" }, env, _root);
+
+    ASSERT_TRUE(changed.exitedNormally) << changed.stderrText;
+    EXPECT_NE(changed.stderrText.find("warning: clang-tidy is 18.1.3, but was 17.0.6 when 'scrap check' last ran here\n"
+                                      "hint: what it reports may differ\n"
+                                      "hint: scrap runs the first clang-tidy on PATH; to keep using another, put it first on PATH\n"),
+              std::string::npos)
+        << changed.stderrText;
+
+    auto again = runScrap({ "check" }, env, _root);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("warning: clang-tidy"), std::string::npos) << again.stderrText;
 }

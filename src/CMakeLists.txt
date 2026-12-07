@@ -74,6 +74,15 @@ add_library(scrap_json STATIC
 target_include_directories(scrap_json PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 scrap_apply_compile_settings(scrap_json WARNINGS_AS_ERRORS)
 
+# Recording the environment a command ran in and telling what changed since
+add_library(scrap_environment STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment/EnvironmentRecord.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment/EnvironmentRecordFile.cpp
+)
+target_include_directories(scrap_environment PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_environment PRIVATE scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
+scrap_apply_compile_settings(scrap_environment WARNINGS_AS_ERRORS)
+
 # Fetching URLs into files
 add_library(scrap_fetch STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/fetch/CertificateBundle.cpp
@@ -181,7 +190,7 @@ add_library(scrap_toolchain STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/driver/TomlText.cpp
 )
 target_include_directories(scrap_toolchain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scrap_toolchain PRIVATE scrap_digest scrap_file scrap_process tomlplusplus::tomlplusplus)
+target_link_libraries(scrap_toolchain PRIVATE scrap_digest scrap_file scrap_json scrap_process tomlplusplus::tomlplusplus)
 scrap_apply_compile_settings(scrap_toolchain WARNINGS_AS_ERRORS)
 
 # Installing toolchains: obtaining the index, and fetching, checking and placing
@@ -286,6 +295,8 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectBuild.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectCompiles.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectEnvironment.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/EnvironmentText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectDiagnostic.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectPaths.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectPathsText.cpp
@@ -315,7 +326,7 @@ target_include_directories(scrap_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # only headers used within the command library may name them.
 target_link_libraries(scrap_command
     PUBLIC scrap_project scrap_compile scrap_build
-    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_format scrap_check scrap_tool CLI11::CLI11
+    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_format scrap_check scrap_tool scrap_environment CLI11::CLI11
 )
 add_dependencies(scrap_command scrap_version_source)
 scrap_apply_compile_settings(scrap_command WARNINGS_AS_ERRORS)

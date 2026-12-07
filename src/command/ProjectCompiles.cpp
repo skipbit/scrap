@@ -134,38 +134,32 @@ Compile::CCompileSettings cSettingsFor(const Project::LoadedProject& project, co
 }
 
 /**
- * The settings to build @p project with: the compilers it uses, named on
- * standard error with where they came from, and what they are given. The C
- * compiler is looked for only for a build with @p cSources. The macOS SDK
- * is asked for before the compilers are identified.
+ * The settings to build @p project with @p compiler: what the compilers are
+ * given. The macOS SDK is asked for before the compilers are identified.
  */
 std::expected<Compile::BuildSettings, int> settingsFor(const RuntimeEnvironment& env,
                                                        const Project::LoadedProject& project,
                                                        const Compile::BuildProfile profile,
                                                        const std::filesystem::path& buildDirectory,
-                                                       const CSources cSources)
+                                                       const ChosenCompiler& compiler)
 {
-    const auto compiler = findCompiler(env, project, cSources);
-    if (! compiler.has_value()) {
-        return std::unexpected(compiler.error());
-    }
-    const auto sdk = sdkArgumentsFor(env, *compiler);
+    const auto sdk = sdkArgumentsFor(env, compiler);
     if (! sdk.has_value()) {
         return std::unexpected(sdk.error());
     }
-    auto cSettings = compiler->cCompiler.transform([&project, &sdk](const std::filesystem::path& cCompiler) {
+    auto cSettings = compiler.cCompiler.transform([&project, &sdk](const std::filesystem::path& cCompiler) {
         return cSettingsFor(project, cCompiler, *sdk);
     });
     return Compile::BuildSettings{
         .projectRoot = project.root,
         .buildDirectory = buildDirectory,
-        .cxx = Compile::CxxCompileSettings{ .compiler = compiler->compiler,
-                                            .driver = Compile::CompilerDriver{ Toolchain::identifyCompiler(compiler->compiler) },
+        .cxx = Compile::CxxCompileSettings{ .compiler = compiler.compiler,
+                                            .driver = Compile::CompilerDriver{ Toolchain::identifyCompiler(compiler.compiler) },
                                             .standard = project.manifest.package.standard,
-                                            .arguments = withSdk(compiler->arguments.compile, *sdk) },
+                                            .arguments = withSdk(compiler.arguments.compile, *sdk) },
         .profile = profile,
-        .runtimeLibraryDirectories = compiler->runtimeLibraryDirectories,
-        .linkArguments = withSdk(compiler->arguments.link, *sdk),
+        .runtimeLibraryDirectories = compiler.runtimeLibraryDirectories,
+        .linkArguments = withSdk(compiler.arguments.link, *sdk),
         .c = std::move(cSettings)
     };
 }
@@ -233,8 +227,12 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! sources.has_value()) {
         return std::unexpected(sources.error());
     }
+    const auto compiler = findCompiler(env, project, cSourcesAmong(*sources));
+    if (! compiler.has_value()) {
+        return std::unexpected(compiler.error());
+    }
     const std::filesystem::path buildDirectory{ Compile::buildDirectoryOf(profile) };
-    auto settings = settingsFor(env, project, profile, buildDirectory, cSourcesAmong(*sources));
+    auto settings = settingsFor(env, project, profile, buildDirectory, *compiler);
     if (! settings.has_value()) {
         return std::unexpected(settings.error());
     }
@@ -246,7 +244,7 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! supportsTheStandards(*settings)) {
         return std::unexpected(1);
     }
-    return ProjectCompiles{ .settings = std::move(*settings), .sources = std::move(*sources), .commands = std::move(commands) };
+    return ProjectCompiles{ .settings = std::move(*settings), .systemCompilers = ! compiler->installed, .sources = std::move(*sources), .commands = std::move(commands) };
 }
 
 }  // namespace scrap::Command

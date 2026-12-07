@@ -4,6 +4,7 @@
 #include "command/InvocationContext.h"
 #include "command/ParsedOptions.h"
 #include "command/ProjectDiagnostic.h"
+#include "command/ProjectEnvironment.h"
 #include "command/ProjectPaths.h"
 #include "command/ProjectPathsText.h"
 #include "command/ToolLookup.h"
@@ -108,6 +109,7 @@ int FormatCommandHandler::execute(const InvocationContext& ctx)
     if (! tool.has_value()) {
         return tool.error();
     }
+    noteFormatTool(project, *tool);
 
     if (isGiven(ctx.options, CheckOption)) {
         return checkFiles(*tool, project, files);

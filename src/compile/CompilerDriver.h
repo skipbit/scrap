@@ -56,6 +56,11 @@ public:
      */
     [[nodiscard]] std::optional<std::vector<std::string>> dependencyFileOptions(const std::filesystem::path& file) const;
 
+    /**
+     * @brief Which compiler it drives, and which version.
+     */
+    [[nodiscard]] const Toolchain::CompilerIdentity& identity() const;
+
 private:
     Toolchain::CompilerIdentity _identity;
 };

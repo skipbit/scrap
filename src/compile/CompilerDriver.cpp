@@ -153,6 +153,11 @@ CompilerDriver::CompilerDriver(Toolchain::CompilerIdentity identity)
 {
 }
 
+const Toolchain::CompilerIdentity& CompilerDriver::identity() const
+{
+    return _identity;
+}
+
 std::optional<std::string> CompilerDriver::standardOption(const LanguageStandard standard) const
 {
     return standardOptionFrom<LanguageStandard>(GccSpellings, ClangSpellings, AppleClangSpellings, standard, _identity);

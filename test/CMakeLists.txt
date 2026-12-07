@@ -54,6 +54,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/CLI11ParserAdapterTest.cpp
     unit/command/DefaultHelpRendererTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
+    unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
@@ -115,6 +116,11 @@ scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/ToolchainNameTest.cpp
     unit/toolchain/ToolchainSpecifierTest.cpp
     unit/toolchain/ToolchainVersionTest.cpp
+)
+
+scrap_add_unit_test(environment SOURCES
+    unit/environment/EnvironmentRecordFileTest.cpp
+    unit/environment/EnvironmentRecordTest.cpp
 )
 
 scrap_add_unit_test(file SOURCES

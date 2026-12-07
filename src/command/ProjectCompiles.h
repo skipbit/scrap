@@ -19,6 +19,7 @@ struct RuntimeEnvironment;
  */
 struct ProjectCompiles {
     Compile::BuildSettings settings;
+    bool systemCompilers;  ///< Whether the compilers are those of the system rather than of an installed toolchain.
     std::vector<Project::TargetSources> sources;
     std::vector<Compile::CompileCommand> commands;
 };

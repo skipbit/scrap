@@ -7,6 +7,7 @@
 #include "command/InvocationContext.h"
 #include "command/ProjectBuild.h"
 #include "command/ProjectCompiles.h"
+#include "command/ProjectEnvironment.h"
 #include "command/ProjectPaths.h"
 #include "command/ProjectPathsText.h"
 #include "command/RuntimeEnvironment.h"
@@ -130,6 +131,7 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (! tool.has_value()) {
         return tool.error();
     }
+    noteCheckTool(project, *tool);
     return checkFiles(*tool, project, profile, files, requestedJobs(ctx.options).value_or(Build::availableParallelism()));
 }
 

@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace scrap::Toolchain {
@@ -66,5 +68,14 @@ struct CompilerIdentity {
  * still answers.
  */
 [[nodiscard]] CompilerIdentity identifyCCompiler(const std::filesystem::path& compiler);
+
+/**
+ * @brief @p identity as its family and version, such as "gcc 14.2.0".
+ *
+ * The family is gcc, clang or apple-clang.
+ *
+ * @return The text, or nothing for a compiler whose family is unknown.
+ */
+[[nodiscard]] std::optional<std::string> identityText(const CompilerIdentity& identity);
 
 }  // namespace scrap::Toolchain

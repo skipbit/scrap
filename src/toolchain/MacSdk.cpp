@@ -1,5 +1,8 @@
 #include "toolchain/MacSdk.h"
 
+#include "file/WholeFile.h"
+#include "json/JsonParser.h"
+#include "json/JsonValue.h"
 #include "process/Subprocess.h"
 #include "toolchain/ProgramAnswer.h"
 
@@ -44,6 +47,29 @@ std::expected<std::vector<std::string>, SdkNotFound> sdkArguments(bool findsSdkI
         return std::unexpected(SdkNotFound{});
     }
     return std::vector<std::string>{ "-isysroot", sdk->string() };
+}
+
+std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk)
+{
+    const auto text = File::readWholeFile(sdk / "SDKSettings.json");
+    if (! text.has_value()) {
+        return std::nullopt;
+    }
+    const auto settings = Json::parse(*text);
+    if (! settings.has_value()) {
+        return std::nullopt;
+    }
+    const std::string* const version = settings->stringMember("Version");
+    return (version != nullptr) ? std::optional<std::string>{ *version } : std::nullopt;
+}
+
+std::optional<std::string> sdkVersion(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query)
+{
+    if (platform != "darwin") {
+        return std::nullopt;
+    }
+    const std::optional<std::filesystem::path> sdk = sdkRoot.empty() ? query() : std::filesystem::path{ sdkRoot };
+    return sdk.and_then(sdkVersionAt);
 }
 
 }  // namespace scrap::Toolchain

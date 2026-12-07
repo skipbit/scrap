@@ -1,5 +1,7 @@
 #include "toolchain/MacSdk.h"
 
+#include "support/TempDirectory.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -8,6 +10,7 @@
 #include <vector>
 
 using namespace scrap::Toolchain;
+using scrap::TestSupport::TempDirectory;
 
 namespace {
 
@@ -81,6 +84,62 @@ TEST(MacSdkTest, ReportsAnSdkThatCannotBeFound)
     EXPECT_FALSE(sdkArguments(false, "darwin", "", answering(std::nullopt, asked)).has_value());
 }
 
+/**
+ * The version of an SDK is what its SDKSettings.json states; one without
+ * the file, or without a Version string in it, has none to tell.
+ */
+TEST(MacSdkTest, ReadsTheVersionTheSdkStates)
+{
+    const TempDirectory temp;
+    temp.writeFile("stated/SDKSettings.json", R"({"CanonicalName": "macosx15.2", "Version": "15.2"})");
+    temp.writeFile("unstated/SDKSettings.json", R"({"Version": 15})");
+    temp.writeFile("broken/SDKSettings.json", R"({"Version": )");
+
+    EXPECT_EQ(sdkVersionAt(temp.path() / "stated"), "15.2");
+    EXPECT_EQ(sdkVersionAt(temp.path() / "unstated"), std::nullopt);
+    EXPECT_EQ(sdkVersionAt(temp.path() / "broken"), std::nullopt);
+    EXPECT_EQ(sdkVersionAt(temp.path() / "missing"), std::nullopt);
+}
+
+TEST(MacSdkTest, ReadsNoVersionElsewhere)
+{
+    const TempDirectory temp;
+    temp.writeFile("sdk/SDKSettings.json", R"({"Version": "15.2"})");
+    int asked = 0;
+
+    EXPECT_EQ(sdkVersion("linux", (temp.path() / "sdk").string(), answering(temp.path() / "sdk", asked)), std::nullopt);
+    EXPECT_EQ(asked, 0);
+}
+
+TEST(MacSdkTest, ReadsTheVersionOfTheSdkTheEnvironmentNames)
+{
+    const TempDirectory temp;
+    temp.writeFile("named/SDKSettings.json", R"({"Version": "15.2"})");
+    temp.writeFile("asked/SDKSettings.json", R"({"Version": "14.5"})");
+    int asked = 0;
+
+    EXPECT_EQ(sdkVersion("darwin", (temp.path() / "named").string(), answering(temp.path() / "asked", asked)), "15.2");
+    EXPECT_EQ(asked, 0);
+}
+
+TEST(MacSdkTest, ReadsTheVersionOfTheSdkTheQueryNames)
+{
+    const TempDirectory temp;
+    temp.writeFile("asked/SDKSettings.json", R"({"Version": "14.5"})");
+    int asked = 0;
+
+    EXPECT_EQ(sdkVersion("darwin", "", answering(temp.path() / "asked", asked)), "14.5");
+    EXPECT_EQ(asked, 1);
+}
+
+TEST(MacSdkTest, ReadsNoVersionWhenNoSdkIsFound)
+{
+    int asked = 0;
+
+    EXPECT_EQ(sdkVersion("darwin", "", answering(std::nullopt, asked)), std::nullopt);
+    EXPECT_EQ(asked, 1);
+}
+
 #if defined(__APPLE__)
 /**
  * xcrun names a directory on a Mac with the Command Line Tools, as every
@@ -92,5 +151,15 @@ TEST(MacSdkTest, AsksXcrunForTheSdk)
 
     ASSERT_TRUE(sdk.has_value());
     EXPECT_TRUE(std::filesystem::is_directory(*sdk)) << sdk->string();
+}
+
+/**
+ * The SDK xcrun names states its version.
+ */
+TEST(MacSdkTest, ReadsTheVersionOfTheSdkXcrunNames)
+{
+    const auto sdk = askXcrunForSdkPath();
+    ASSERT_TRUE(sdk.has_value());
+    EXPECT_NE(sdkVersionAt(*sdk), std::nullopt) << sdk->string();
 }
 #endif
