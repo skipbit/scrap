@@ -1,0 +1,117 @@
+#include "command/DependencyDiagnostic.h"
+
+#include "project/DependencyGraph.h"
+#include "project/ManifestError.h"
+
+#include <gtest/gtest.h>
+
+#include <cerrno>
+#include <string>
+#include <system_error>
+
+using namespace scrap::Project;
+using scrap::Command::renderDependencyGraphError;
+using scrap::Command::renderLockfileError;
+using scrap::Command::renderLockfileWriteFailure;
+
+namespace {
+
+/**
+ * The request of the project app for mylib at ../mylib.
+ */
+DependencyRequest mylibOfApp()
+{
+    return DependencyRequest{ .name = "mylib", .requiredBy = "app", .path = "../mylib" };
+}
+
+}  // namespace
+
+/**
+ * A dependency that names another project says which project it is, and
+ * how to make the two agree.
+ */
+TEST(DependencyDiagnosticTest, RendersADependencyNamedOtherwise)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyNamedOtherwise{ .request = mylibOfApp(), .packageName = "mylib2" }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is the project 'mylib2'\n"
+              "hint: name the dependency 'mylib2', or point path at the project 'mylib'\n");
+}
+
+/**
+ * A dependency with nothing that says how to build it points at a
+ * definition.
+ */
+TEST(DependencyDiagnosticTest, RendersADependencyWithoutABuild)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyWithoutBuild{ .request = mylibOfApp() }),
+              "error: nothing says how to build the dependency 'mylib' of 'app' at '../mylib': it has no scrap.toml or CMakeLists.txt\n"
+              "hint: define how to build it in [dependencies.mylib.lib], or point path at a scrap project\n");
+}
+
+/**
+ * A conflict with the project itself names the project rather than a
+ * dependency of nothing.
+ */
+TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
+{
+    const DependencyRequest project{ .name = "app", .requiredBy = {}, .path = "." };
+    const DependencyRequest other{ .name = "app", .requiredBy = "mylib", .path = "../app" };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyConflict{ .first = project, .second = other }),
+              "error: the name 'app' names two projects: the project 'app' itself, and the dependency 'app' of 'mylib' at '../app'\n"
+              "hint: point every dependency of that name at one project\n");
+}
+
+/**
+ * A cycle is shown from its first project back to it.
+ */
+TEST(DependencyDiagnosticTest, RendersACycle)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyCycle{ .names = { "a", "b", "a" } }),
+              "error: the dependencies form a cycle: a -> b -> a\n"
+              "hint: remove one of the dependencies of the cycle\n");
+}
+
+/**
+ * A dependency this version cannot build says so, by how it is written.
+ */
+TEST(DependencyDiagnosticTest, RendersADependencyNotBuiltYet)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyNotBuiltYet{ .request = mylibOfApp(), .kind = UnbuiltKind::Cmake }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is built with CMake, which this version of scrap does not build yet\n"
+              "hint: use a path dependency on a scrap project instead\n");
+}
+
+/**
+ * The manifest of a dependency that cannot be read is shown as a manifest
+ * is, with the dependency it belongs to.
+ */
+TEST(DependencyDiagnosticTest, RendersTheManifestOfADependency)
+{
+    const ManifestError invalid{ .file = "../mylib/scrap.toml", .position = std::nullopt, .key = "package.name", .message = "required key is missing", .kind = ManifestErrorKind::Invalid };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyManifestInvalid{ .request = mylibOfApp(), .error = invalid }),
+              describe(invalid) + "\nnote: scrap.toml of the dependency 'mylib' of 'app' at '../mylib'\n"
+                                  "hint: correct the scrap.toml of the dependency and run the command again\n");
+}
+
+/**
+ * A lockfile that cannot be read as one points at correcting it, or at
+ * having it written again.
+ */
+TEST(DependencyDiagnosticTest, RendersALockfileThatCannotBeRead)
+{
+    const ManifestError invalid{ .file = "scrap.lock", .position = std::nullopt, .key = "version", .message = "is format 2, which this version of scrap does not read; update scrap", .kind = ManifestErrorKind::Invalid };
+
+    EXPECT_EQ(renderLockfileError(invalid), describe(invalid) + "\nhint: correct scrap.lock, or remove it to have the build write it again\n");
+}
+
+/**
+ * A lockfile that cannot be written names the reason the system gave.
+ */
+TEST(DependencyDiagnosticTest, RendersALockfileThatCannotBeWritten)
+{
+    const std::error_code code{ EROFS, std::generic_category() };
+
+    EXPECT_EQ(renderLockfileWriteFailure(code), "error: cannot write scrap.lock: " + code.message() + "\nhint: check that the project directory can be written\n");
+}

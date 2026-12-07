@@ -1,0 +1,202 @@
+#include "command/DependencyDiagnostic.h"
+
+#include "command/PrintableText.h"
+#include "command/WriteFailureHint.h"
+#include "project/DependencyGraph.h"
+#include "project/Lockfile.h"
+#include "project/ManifestError.h"
+#include "project/ProjectLocator.h"
+
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+
+namespace scrap::Command {
+
+namespace {
+
+/**
+ * "the dependency '<name>' of '<project>' at '<path>'", naming the
+ * dependency @p request asks for.
+ */
+std::string describeRequest(const Project::DependencyRequest& request)
+{
+    std::string text = "the dependency '";
+    text += printableName(request.name);
+    text += "' of '";
+    text += printableName(request.requiredBy);
+    text += "' at '";
+    text += printablePath(request.path);
+    text += '\'';
+    return text;
+}
+
+/**
+ * Where @p request names a project: the project itself when nothing asked
+ * for it, or as describeRequest() names it.
+ */
+std::string describeProject(const Project::DependencyRequest& request)
+{
+    if (request.requiredBy.empty()) {
+        std::string text = "the project '";
+        text += printableName(request.name);
+        text += "' itself";
+        return text;
+    }
+    return describeRequest(request);
+}
+
+std::string render(const Project::DependencyUnreadable& error)
+{
+    std::string text = "error: cannot read ";
+    text += describeRequest(error.request);
+    text += ": ";
+    text += error.reason;
+    text += "\nhint: point path at the directory of the dependency\n";
+    return text;
+}
+
+std::string render(const Project::DependencyManifestInvalid& error)
+{
+    std::string text = printableText(Project::describe(error.error));
+    text += "\nnote: ";
+    text += Project::ManifestFileName;
+    text += " of ";
+    text += describeRequest(error.request);
+    text += "\nhint: correct the ";
+    text += Project::ManifestFileName;
+    text += " of the dependency and run the command again\n";
+    return text;
+}
+
+std::string render(const Project::DependencyWithoutBuild& error)
+{
+    std::string text = "error: nothing says how to build ";
+    text += describeRequest(error.request);
+    text += ": it has no ";
+    text += Project::ManifestFileName;
+    text += " or CMakeLists.txt\nhint: define how to build it in [dependencies.";
+    text += printableName(error.request.name);
+    text += ".lib], or point path at a scrap project\n";
+    return text;
+}
+
+std::string render(const Project::DependencyNamedOtherwise& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " is the project '";
+    text += printableName(error.packageName);
+    text += "'\nhint: name the dependency '";
+    text += printableName(error.packageName);
+    text += "', or point path at the project '";
+    text += printableName(error.request.name);
+    text += "'\n";
+    return text;
+}
+
+std::string render(const Project::DependencyWithoutLibrary& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " builds no library\nhint: add a [[lib]] section to the ";
+    text += Project::ManifestFileName;
+    text += " of the dependency\n";
+    return text;
+}
+
+std::string render(const Project::DependencyConflict& error)
+{
+    std::string text = "error: the name '";
+    text += printableName(error.second.name);
+    text += "' names two projects: ";
+    text += describeProject(error.first);
+    text += ", and ";
+    text += describeRequest(error.second);
+    text += "\nhint: point every dependency of that name at one project\n";
+    return text;
+}
+
+std::string render(const Project::DependencyCycle& error)
+{
+    std::string text = "error: the dependencies form a cycle: ";
+    for (const std::string& name : error.names) {
+        if (&name != &error.names.front()) {
+            text += " -> ";
+        }
+        text += printableName(name);
+    }
+    text += "\nhint: remove one of the dependencies of the cycle\n";
+    return text;
+}
+
+/**
+ * How @p kind asks a dependency to be built, in the words of the manifest.
+ */
+std::string_view describeKind(const Project::UnbuiltKind kind)
+{
+    switch (kind) {
+    case Project::UnbuiltKind::Git:
+        return "is written with git";
+    case Project::UnbuiltKind::Url:
+        return "is written with url";
+    case Project::UnbuiltKind::Cmake:
+        return "is built with CMake";
+    case Project::UnbuiltKind::Definition:
+        return "is built from its definition in lib";
+    }
+    std::unreachable();
+}
+
+// Temporary: stands in for the build of each kind until scrap builds it.
+std::string render(const Project::DependencyNotBuiltYet& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += ' ';
+    text += describeKind(error.kind);
+    text += ", which this version of scrap does not build yet\n";
+    text += "hint: use a path dependency on a scrap project instead\n";
+    return text;
+}
+
+}  // anonymous namespace
+
+std::string renderDependencyGraphError(const Project::DependencyGraphError& error)
+{
+    return std::visit(
+        [](const auto& each) {
+        return render(each);
+    },
+        error);
+}
+
+std::string renderLockfileError(const Project::ManifestError& error)
+{
+    std::string text = printableText(Project::describe(error));
+    if (error.kind == Project::ManifestErrorKind::Unreadable) {
+        text += "\nhint: check that ";
+        text += Project::LockfileName;
+        text += " is a readable file\n";
+    } else {
+        text += "\nhint: correct ";
+        text += Project::LockfileName;
+        text += ", or remove it to have the build write it again\n";
+    }
+    return text;
+}
+
+std::string renderLockfileWriteFailure(const std::error_code& code)
+{
+    std::string text = "error: cannot write ";
+    text += Project::LockfileName;
+    text += ": ";
+    text += code.message();
+    text += '\n';
+    text += sharedWriteHint(code).value_or("hint: check that the project directory can be written\n");
+    return text;
+}
+
+}  // namespace scrap::Command
