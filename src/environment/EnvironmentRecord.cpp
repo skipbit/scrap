@@ -1,10 +1,11 @@
 #include "environment/EnvironmentRecord.h"
 
+#include "toolchain/driver/TomlText.h"
+
 #include <toml++/toml.hpp>
 
 #include <algorithm>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,13 +34,7 @@ std::string renderEnvironmentRecord(const std::vector<RecordedItem>& items)
     for (const RecordedItem& item : items) {
         table.insert_or_assign(item.name, item.value);
     }
-    std::ostringstream written;
-    written << table;
-    std::string text = written.str();
-    if (! text.empty()) {
-        text += '\n';
-    }
-    return text;
+    return Toolchain::tomlText(table);
 }
 
 std::vector<EnvironmentChange> changesSince(const std::vector<RecordedItem>& recorded, const std::vector<RecordedItem>& current)

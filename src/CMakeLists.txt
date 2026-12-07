@@ -80,7 +80,7 @@ add_library(scrap_environment STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/environment/EnvironmentRecordFile.cpp
 )
 target_include_directories(scrap_environment PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scrap_environment PRIVATE scrap_file tomlplusplus::tomlplusplus)
+target_link_libraries(scrap_environment PRIVATE scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
 scrap_apply_compile_settings(scrap_environment WARNINGS_AS_ERRORS)
 
 # Fetching URLs into files
