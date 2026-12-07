@@ -100,11 +100,12 @@ std::expected<Manifest, DependencyGraphError> readDependency(const DependencyReq
     if (manifest->package.name != request.name) {
         return std::unexpected(DependencyNamedOtherwise{ .request = request, .packageName = manifest->package.name });
     }
-    const bool buildsALibrary = std::ranges::any_of(manifest->targets, [](const Target& target) {
-        return target.kind == TargetKind::Library;
-    });
-    if (! buildsALibrary) {
+    const auto libraries = std::ranges::count(manifest->targets, TargetKind::Library, &Target::kind);
+    if (libraries == 0) {
         return std::unexpected(DependencyWithoutLibrary{ .request = request });
+    }
+    if (libraries > 1) {
+        return std::unexpected(DependencyWithSeveralLibraries{ .request = request });
     }
     return std::move(*manifest);
 }

@@ -186,7 +186,8 @@ TEST(DependencyGraphTest, ReportsACycle)
 
 /**
  * A directory that is not there, one without anything that says how to
- * build it, and a project that builds no library are each reported.
+ * build it, and a project that builds no library or more than one are each
+ * reported.
  */
 TEST(DependencyGraphTest, ReportsADependencyItCannotBuild)
 {
@@ -197,6 +198,8 @@ TEST(DependencyGraphTest, ReportsADependencyItCannotBuild)
     writeLibrary(workspace, "tool", "tool", "[dependencies]\nrunner = { path = \"../runner\" }\n");
     workspace.writeFile("runner/scrap.toml", "[package]\nname = \"runner\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"runner\"\nsrc = \"src/main.cpp\"\n");
     writeLibrary(workspace, "broken", "broken", "[dependencies]\nbad = { path = \"../bad\" }\n");
+    writeLibrary(workspace, "pair", "pair", "[dependencies]\ntwo = { path = \"../two\" }\n");
+    workspace.writeFile("two/scrap.toml", "[package]\nname = \"two\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"one\"\n\n[[lib]]\nname = \"other\"\n");
     workspace.writeFile("bad/scrap.toml", "[package]\nname = \"bad\"\n");
 
     const auto missing = graphOf(workspace, "app");
@@ -210,6 +213,10 @@ TEST(DependencyGraphTest, ReportsADependencyItCannotBuild)
     const auto tool = graphOf(workspace, "tool");
     ASSERT_FALSE(tool.has_value());
     EXPECT_TRUE(std::holds_alternative<DependencyWithoutLibrary>(tool.error()));
+
+    const auto pair = graphOf(workspace, "pair");
+    ASSERT_FALSE(pair.has_value());
+    EXPECT_TRUE(std::holds_alternative<DependencyWithSeveralLibraries>(pair.error()));
 
     const auto broken = graphOf(workspace, "broken");
     ASSERT_FALSE(broken.has_value());

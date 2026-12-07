@@ -107,6 +107,14 @@ std::string render(const Project::DependencyWithoutLibrary& error)
     return text;
 }
 
+std::string render(const Project::DependencyWithSeveralLibraries& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " builds more than one library\nhint: build the other libraries of the dependency as projects of their own\n";
+    return text;
+}
+
 std::string render(const Project::DependencyConflict& error)
 {
     std::string text = "error: the name '";

@@ -81,6 +81,13 @@ struct DependencyWithoutLibrary {
 };
 
 /**
+ * @brief A dependency is a project that builds more than one library.
+ */
+struct DependencyWithSeveralLibraries {
+    DependencyRequest request;
+};
+
+/**
  * @brief One name is asked for from two places.
  */
 struct DependencyConflict {
@@ -122,6 +129,7 @@ using DependencyGraphError = std::variant<DependencyUnreadable,
                                           DependencyWithoutBuild,
                                           DependencyNamedOtherwise,
                                           DependencyWithoutLibrary,
+                                          DependencyWithSeveralLibraries,
                                           DependencyConflict,
                                           DependencyCycle,
                                           DependencyNotBuiltYet>;
@@ -132,7 +140,7 @@ using DependencyGraphError = std::variant<DependencyUnreadable,
  *
  * A path is taken against the root of the project that declares it. Each
  * dependency is a scrap project whose package name is the name it is asked
- * for by and that builds a library. One name names one project in the whole
+ * for by and that builds one library. One name names one project in the whole
  * graph, the project itself among them, compared by where the file system
  * resolves it.
  *
