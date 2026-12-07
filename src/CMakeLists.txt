@@ -114,6 +114,7 @@ add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FileSelection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FormattedFiles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/LanguageStandard.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/Lockfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestError.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestFields.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestParser.cpp

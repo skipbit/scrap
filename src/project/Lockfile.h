@@ -1,0 +1,109 @@
+#pragma once
+
+#include "project/ManifestError.h"
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <variant>
+#include <vector>
+
+namespace scrap::Project {
+
+/// The name of the lockfile in the project root.
+inline constexpr std::string_view LockfileName = "scrap.lock";
+
+/// The format of the lockfile this version reads and writes.
+inline constexpr std::int64_t LockfileVersion = 1;
+
+/**
+ * @brief A git dependency fixed at the commit it resolved to.
+ */
+struct LockedGit {
+    std::string repository;
+    std::string commit;
+
+    friend bool operator==(const LockedGit&, const LockedGit&) = default;
+};
+
+/**
+ * @brief A URL dependency fixed by the hash of its archive.
+ */
+struct LockedUrl {
+    std::string url;
+    std::string hash;  ///< sha256:<64 hexadecimal digits>.
+
+    friend bool operator==(const LockedUrl&, const LockedUrl&) = default;
+};
+
+/**
+ * @brief A dependency in a directory of this machine, which is never fixed.
+ */
+struct LockedPath {
+    std::filesystem::path path;  ///< As the manifest writes it.
+
+    friend bool operator==(const LockedPath&, const LockedPath&) = default;
+};
+
+/**
+ * @brief One dependency as the lockfile fixes it.
+ */
+struct LockedDependency {
+    std::string name;
+    std::variant<LockedGit, LockedUrl, LockedPath> source;
+
+    friend bool operator==(const LockedDependency&, const LockedDependency&) = default;
+};
+
+/**
+ * @brief What scrap.lock holds.
+ */
+struct Lockfile {
+    std::vector<LockedDependency> dependencies;  ///< In the order of their names.
+
+    friend bool operator==(const Lockfile&, const Lockfile&) = default;
+};
+
+/**
+ * @brief Read lockfile text.
+ *
+ * A version this scrap does not read is reported with the advice to update
+ * scrap, before anything else of the file is read.
+ *
+ * @param text TOML text of the lockfile.
+ * @param file Path reported in errors. Not read from.
+ * @return What the lockfile holds, or the first error found.
+ */
+[[nodiscard]] std::expected<Lockfile, ManifestError> parseLockfile(std::string_view text, const std::filesystem::path& file);
+
+/**
+ * @brief @p lockfile as the text of scrap.lock: the version, then each
+ *        dependency in the order of their names.
+ */
+[[nodiscard]] std::string renderLockfile(const Lockfile& lockfile);
+
+/**
+ * @brief Read the lockfile of the project at @p projectRoot.
+ *
+ * @return What it holds, nothing when the project has no lockfile, or why
+ *         it could not be read.
+ */
+[[nodiscard]] std::expected<std::optional<Lockfile>, ManifestError> loadLockfile(const std::filesystem::path& projectRoot);
+
+/**
+ * @brief Write @p lockfile as the lockfile of the project at @p projectRoot.
+ *
+ * A lockfile that fixes nothing is not written, and one already there is
+ * removed, so a project without dependencies has none. A file that already
+ * holds the same text is left as it is.
+ *
+ * @return Why the lockfile could not be written or removed; nothing when it
+ *         was.
+ */
+[[nodiscard]] std::error_code storeLockfile(const std::filesystem::path& projectRoot, const Lockfile& lockfile);
+
+}  // namespace scrap::Project
