@@ -1,5 +1,6 @@
 #include "command/EnvironmentText.h"
 
+#include "command/EnvironmentItems.h"
 #include "environment/EnvironmentRecord.h"
 
 #include <gtest/gtest.h>

@@ -1,5 +1,6 @@
 #include "command/EnvironmentText.h"
 
+#include "command/EnvironmentItems.h"
 #include "command/PrintableText.h"
 #include "environment/EnvironmentRecord.h"
 

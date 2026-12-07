@@ -3,21 +3,8 @@
 #include "environment/EnvironmentRecord.h"
 
 #include <string>
-#include <string_view>
 
 namespace scrap::Command {
-
-/// The version of glibc a build ran on.
-inline constexpr std::string_view GlibcItem = "glibc";
-
-/// The version of the macOS SDK a build compiled against.
-inline constexpr std::string_view MacSdkItem = "macos-sdk";
-
-/// The C++ compiler of the system a build used, as Toolchain::identityText() tells it.
-inline constexpr std::string_view SystemCxxCompilerItem = "cxx-compiler";
-
-/// The C compiler of the system a build used, told as the C++ one.
-inline constexpr std::string_view SystemCCompilerItem = "c-compiler";
 
 /**
  * @brief Describe @p change, a part of the environment that is not what it

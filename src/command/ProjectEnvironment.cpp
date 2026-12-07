@@ -1,6 +1,7 @@
 #include "command/ProjectEnvironment.h"
 
 #include "build/BuildOutput.h"
+#include "command/EnvironmentItems.h"
 #include "command/EnvironmentText.h"
 #include "command/RuntimeEnvironment.h"
 #include "compile/BuildProfile.h"
