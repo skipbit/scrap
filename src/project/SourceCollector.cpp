@@ -181,6 +181,11 @@ std::optional<std::filesystem::path> sameFileAmong(const std::filesystem::path& 
 
 }  // anonymous namespace
 
+LibraryName libraryNameOf(const TargetSources& entry)
+{
+    return LibraryName{ .dependency = entry.dependency.has_value() ? entry.dependency->name : std::string{}, .target = entry.target.name };
+}
+
 SourceLanguage languageOf(const std::filesystem::path& source)
 {
     return std::ranges::contains(CSourceExtensions, source.extension().string()) ? SourceLanguage::C : SourceLanguage::Cxx;

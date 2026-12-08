@@ -62,6 +62,11 @@ struct TargetSources {
 };
 
 /**
+ * @brief The name @p entry is known by among the libraries of a build.
+ */
+[[nodiscard]] LibraryName libraryNameOf(const TargetSources& entry);
+
+/**
  * @brief A declared file is a source below src/ reached under another path.
  *
  * A spelling that differs only in case, on a file system that ignores case,

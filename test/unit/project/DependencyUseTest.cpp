@@ -176,3 +176,17 @@ TEST(DependencyUseTest, LocksEachDependencyByItsPathInTheOrderOfItsName)
               (Lockfile{ .dependencies = { LockedDependency{ .name = "a", .source = LockedPath{ .path = "../a" } },
                                            LockedDependency{ .name = "b", .source = LockedPath{ .path = "../b" } } } }));
 }
+
+/**
+ * The library a dependency is finished as is known by the name that uses of
+ * the dependency give it.
+ */
+TEST(DependencyUseTest, NamesTheFinishedLibraryAsTheDependencyDoes)
+{
+    const ResolvedDependency dependency = resolved("a");
+    const DependencyGraph graph{ .dependencies = { dependency } };
+
+    const TargetSources entry = finishLibraryTarget(dependency, graph, targetOf("liba", TargetKind::Library));
+
+    EXPECT_EQ(libraryNameOf(entry), libraryOf(dependency));
+}

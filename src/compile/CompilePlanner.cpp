@@ -166,14 +166,6 @@ TargetCompile targetCompile(const BuildSettings& settings, const Project::Target
 }
 
 /**
- * The name @p entry is known by among the libraries of a build.
- */
-Project::LibraryName libraryNameOf(const Project::TargetSources& entry)
-{
-    return Project::LibraryName{ .dependency = entry.dependency.has_value() ? entry.dependency->name : std::string{}, .target = entry.target.name };
-}
-
-/**
  * The libraries among @p targets that @p names names, in its order.
  */
 std::vector<const Project::TargetSources*> librariesNamed(const std::vector<Project::LibraryName>& names, const std::vector<Project::TargetSources>& targets)
@@ -181,7 +173,7 @@ std::vector<const Project::TargetSources*> librariesNamed(const std::vector<Proj
     std::vector<const Project::TargetSources*> libraries;
     for (const Project::LibraryName& name : names) {
         const auto found = std::ranges::find_if(targets, [&name](const Project::TargetSources& entry) {
-            return (entry.target.kind == Project::TargetKind::Library) && (libraryNameOf(entry) == name);
+            return (entry.target.kind == Project::TargetKind::Library) && (Project::libraryNameOf(entry) == name);
         });
         if (found != targets.end()) {
             libraries.push_back(&*found);
