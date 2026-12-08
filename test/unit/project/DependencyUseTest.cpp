@@ -1,12 +1,16 @@
 #include "project/DependencyUse.h"
 
 #include "project/DependencyGraph.h"
+#include "project/LanguageStandard.h"
+#include "project/Lockfile.h"
 #include "project/Manifest.h"
 #include "project/SourceCollector.h"
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace scrap::Project;
@@ -51,6 +55,17 @@ ResolvedDependency resolved(const std::string& name, std::vector<Dependency> dep
 LibraryName libraryNamed(const std::string& name)
 {
     return LibraryName{ .dependency = name, .target = "lib" + name };
+}
+
+/**
+ * A target of @p kind named @p name, with nothing used or linked yet.
+ */
+TargetSources targetOf(const std::string& name, const TargetKind kind)
+{
+    TargetSources entry;
+    entry.target.name = name;
+    entry.target.kind = kind;
+    return entry;
 }
 
 }  // namespace
@@ -100,4 +115,64 @@ TEST(DependencyUseTest, LinksEveryLibraryBeforeThoseItUses)
     const DependencyGraph graph{ .dependencies = { resolved("c"), resolved("b", { dependencyOn("c") }), resolved("a", { dependencyOn("b") }) } };
 
     EXPECT_EQ(librariesLinked(graph), (std::vector<LibraryName>{ libraryNamed("a"), libraryNamed("b"), libraryNamed("c") }));
+}
+
+/**
+ * Every target uses the libraries reaching the project, after what it used,
+ * and only executables link the libraries of the graph.
+ */
+TEST(DependencyUseTest, AppendsLibrariesToTheTargetsOfTheProject)
+{
+    const DependencyGraph graph{ .dependencies = { resolved("b"), resolved("a", { dependencyOn("b", true) }) } };
+    TargetSources library = targetOf("app", TargetKind::Library);
+    library.uses = { libraryNamed("own") };
+    const TargetSources executable = targetOf("tool", TargetKind::Executable);
+
+    const auto targets = withLibrariesOfDependencies({ library, executable }, { dependencyOn("a") }, graph);
+
+    ASSERT_EQ(targets.size(), 2U);
+    EXPECT_EQ(targets[0].uses, (std::vector<LibraryName>{ libraryNamed("own"), libraryNamed("a"), libraryNamed("b") }));
+    EXPECT_TRUE(targets[0].links.empty());
+    EXPECT_EQ(targets[1].uses, (std::vector<LibraryName>{ libraryNamed("a"), libraryNamed("b") }));
+    EXPECT_EQ(targets[1].links, (std::vector<LibraryName>{ libraryNamed("a"), libraryNamed("b") }));
+}
+
+/**
+ * The library of a dependency is placed where the dependency is, and uses
+ * the libraries its own dependencies reach.
+ */
+TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
+{
+    ResolvedDependency dependency = resolved("a", { dependencyOn("b", true) });
+    dependency.manifest.package.standard = LanguageStandard::Cxx20;
+    dependency.manifest.package.cStandard = CStandard::C11;
+    const DependencyGraph graph{ .dependencies = { resolved("b"), dependency } };
+    TargetSources collected = targetOf("liba", TargetKind::Library);
+    collected.sources = { "src/a.cpp" };
+
+    const TargetSources entry = finishLibraryTarget(dependency, graph, std::move(collected));
+
+    EXPECT_EQ(entry.target.name, "liba");
+    EXPECT_EQ(entry.sources, (std::vector<std::filesystem::path>{ "src/a.cpp" }));
+    EXPECT_EQ(entry.uses, (std::vector<LibraryName>{ libraryNamed("b") }));
+    ASSERT_TRUE(entry.dependency.has_value());
+    EXPECT_EQ(entry.dependency->name, "a");
+    EXPECT_EQ(entry.dependency->root, std::filesystem::path{ "../a" });
+    EXPECT_EQ(entry.dependency->standard, LanguageStandard::Cxx20);
+    EXPECT_EQ(entry.dependency->cStandard, CStandard::C11);
+}
+
+/**
+ * The lockfile fixes each dependency by the directory it is in, in the order
+ * of their names.
+ */
+TEST(DependencyUseTest, LocksEachDependencyByItsPathInTheOrderOfItsName)
+{
+    const DependencyGraph graph{ .dependencies = { resolved("b"), resolved("a") } };
+
+    const Lockfile lockfile = lockfileOf(graph);
+
+    EXPECT_EQ(lockfile,
+              (Lockfile{ .dependencies = { LockedDependency{ .name = "a", .source = LockedPath{ .path = "../a" } },
+                                           LockedDependency{ .name = "b", .source = LockedPath{ .path = "../b" } } } }));
 }

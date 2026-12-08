@@ -9,7 +9,6 @@
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
 
-#include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <iostream>
 #include <system_error>
@@ -39,26 +38,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
         std::cerr << renderLibraryWithoutSources(entry.target.name);
         return std::unexpected(1);
     }
-    entry.uses = Project::librariesReaching(dependency.manifest.dependencies, graph);
-    entry.dependency = Project::DependencyPlacement{ .name = dependency.name,
-                                                     .root = dependency.root,
-                                                     .standard = dependency.manifest.package.standard,
-                                                     .cStandard = dependency.manifest.package.cStandard };
-    return entry;
-}
-
-/**
- * What scrap.lock holds for @p graph: where each dependency is, in the
- * order of their names.
- */
-Project::Lockfile lockfileOf(const Project::DependencyGraph& graph)
-{
-    Project::Lockfile lockfile;
-    for (const Project::ResolvedDependency& dependency : graph.dependencies) {
-        lockfile.dependencies.push_back(Project::LockedDependency{ .name = dependency.name, .source = Project::LockedPath{ .path = dependency.root } });
-    }
-    std::ranges::sort(lockfile.dependencies, {}, &Project::LockedDependency::name);
-    return lockfile;
+    return Project::finishLibraryTarget(dependency, graph, std::move(entry));
 }
 
 }  // anonymous namespace
@@ -75,14 +55,7 @@ std::expected<std::vector<Project::TargetSources>, int> withDependencies(const P
         return std::unexpected(1);
     }
 
-    const std::vector<Project::LibraryName> reaching = Project::librariesReaching(project.manifest.dependencies, *graph);
-    const std::vector<Project::LibraryName> linked = Project::librariesLinked(*graph);
-    for (Project::TargetSources& entry : targets) {
-        entry.uses.insert(entry.uses.end(), reaching.begin(), reaching.end());
-        if (entry.target.kind == Project::TargetKind::Executable) {
-            entry.links.insert(entry.links.end(), linked.begin(), linked.end());
-        }
-    }
+    targets = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, *graph);
     for (const Project::ResolvedDependency& dependency : graph->dependencies) {
         auto library = libraryTargetOf(project, dependency, *graph);
         if (! library.has_value()) {
@@ -91,7 +64,7 @@ std::expected<std::vector<Project::TargetSources>, int> withDependencies(const P
         targets.push_back(std::move(*library));
     }
 
-    if (const std::error_code stored = Project::storeLockfile(project.root, lockfileOf(*graph)); stored) {
+    if (const std::error_code stored = Project::storeLockfile(project.root, Project::lockfileOf(*graph)); stored) {
         std::cerr << renderLockfileWriteFailure(stored);
         return std::unexpected(1);
     }

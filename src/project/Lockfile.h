@@ -1,5 +1,6 @@
 #pragma once
 
+#include "project/DependencyGraph.h"
 #include "project/ManifestError.h"
 
 #include <cstdint>
@@ -67,6 +68,12 @@ struct Lockfile {
 
     friend bool operator==(const Lockfile&, const Lockfile&) = default;
 };
+
+/**
+ * @brief What scrap.lock holds for @p graph: where each dependency is, in
+ *        the order of their names.
+ */
+[[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
 
 /**
  * @brief Read lockfile text.

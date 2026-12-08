@@ -1,6 +1,7 @@
 #include "project/Lockfile.h"
 
 #include "file/WholeFile.h"
+#include "project/DependencyGraph.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
 #include "toolchain/driver/TomlText.h"
@@ -176,6 +177,16 @@ std::expected<Lockfile, ManifestError> parseLockfile(const std::string_view text
         return std::unexpected(dependencies.error());
     }
     return Lockfile{ .dependencies = std::move(*dependencies) };
+}
+
+Lockfile lockfileOf(const DependencyGraph& graph)
+{
+    Lockfile lockfile;
+    for (const ResolvedDependency& dependency : graph.dependencies) {
+        lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } });
+    }
+    std::ranges::sort(lockfile.dependencies, {}, &LockedDependency::name);
+    return lockfile;
 }
 
 std::string renderLockfile(const Lockfile& lockfile)

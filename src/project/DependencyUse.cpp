@@ -63,4 +63,27 @@ std::vector<LibraryName> librariesLinked(const DependencyGraph& graph)
     return linked;
 }
 
+std::vector<TargetSources> withLibrariesOfDependencies(std::vector<TargetSources> targets, const std::vector<Dependency>& dependencies, const DependencyGraph& graph)
+{
+    const std::vector<LibraryName> reaching = librariesReaching(dependencies, graph);
+    const std::vector<LibraryName> linked = librariesLinked(graph);
+    for (TargetSources& entry : targets) {
+        entry.uses.insert(entry.uses.end(), reaching.begin(), reaching.end());
+        if (entry.target.kind == TargetKind::Executable) {
+            entry.links.insert(entry.links.end(), linked.begin(), linked.end());
+        }
+    }
+    return targets;
+}
+
+TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const DependencyGraph& graph, TargetSources collected)
+{
+    collected.uses = librariesReaching(dependency.manifest.dependencies, graph);
+    collected.dependency = DependencyPlacement{ .name = dependency.name,
+                                                .root = dependency.root,
+                                                .standard = dependency.manifest.package.standard,
+                                                .cStandard = dependency.manifest.package.cStandard };
+    return collected;
+}
+
 }  // namespace scrap::Project
