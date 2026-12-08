@@ -6325,6 +6325,31 @@ TEST_F(CliE2ETest, BuildsAScrapProjectAtAPathAsADependency)
 }
 
 /**
+ * The library of a dependency leaves out the entry points of its own
+ * executables, as the library of a project does.
+ */
+TEST_F(CliE2ETest, LeavesTheEntryPointOfAnExecutableOfADependencyOutOfItsLibrary)
+{
+    writeFile("mylib/scrap.toml", std::string{ MylibManifest } + "\n[[bin]]\nname = \"mytool\"\nsrc = \"src/main.cpp\"\n");
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 42; } }\n");
+    writeFile("mylib/src/main.cpp", "int main() { return 3; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Compiling mylib (../mylib/src/answer.cpp)\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../mylib/src/main.cpp"), std::string::npos) << result.stderrText;
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
  * The public settings of a dependency of a dependency reach the project only
  * when the dependency in between declares it with public = true.
  */

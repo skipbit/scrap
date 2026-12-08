@@ -9,6 +9,7 @@
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
 
+#include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <iostream>
 #include <system_error>
@@ -28,12 +29,17 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
                                                            const Project::ResolvedDependency& dependency,
                                                            const Project::DependencyGraph& graph)
 {
-    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), { dependency.library });
+    // Every target is collected, so the library leaves out the entry points
+    // of the executables of the dependency.
+    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), dependency.manifest.targets);
     if (! collected.has_value()) {
         std::cerr << renderSourceCollectionError(collected.error());
         return std::unexpected(1);
     }
-    Project::TargetSources entry = std::move(collected->targets.front());
+    const auto library = std::ranges::find(collected->targets, Project::TargetKind::Library, [](const Project::TargetSources& each) {
+        return each.target.kind;
+    });
+    Project::TargetSources entry = std::move(*library);
     if (entry.sources.empty()) {
         std::cerr << renderLibraryWithoutSources(entry.target.name);
         return std::unexpected(1);
