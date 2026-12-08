@@ -81,6 +81,23 @@ TEST(DependencyGraphTest, ListsEachDependencyAfterThoseItUses)
 }
 
 /**
+ * A dependency carries the one library its project builds.
+ */
+TEST(DependencyGraphTest, CarriesTheLibraryOfEachDependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../a\" }\n");
+    writeLibrary(workspace, "a", "a");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(graph->dependencies.size(), 1U);
+    EXPECT_EQ(graph->dependencies[0].library.kind, TargetKind::Library);
+    EXPECT_EQ(graph->dependencies[0].library.name, "a");
+}
+
+/**
  * A path is taken against the project that declares it, and an absolute
  * one as it is.
  */

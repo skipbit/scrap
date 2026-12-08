@@ -29,9 +29,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
                                                            const Project::ResolvedDependency& dependency,
                                                            const Project::DependencyGraph& graph)
 {
-    const auto& targets = dependency.manifest.targets;
-    const auto library = std::ranges::find(targets, Project::TargetKind::Library, &Project::Target::kind);
-    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), { *library });
+    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), { dependency.library });
     if (! collected.has_value()) {
         std::cerr << renderSourceCollectionError(collected.error());
         return std::unexpected(1);

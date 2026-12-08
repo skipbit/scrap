@@ -26,8 +26,7 @@ const ResolvedDependency* dependencyNamed(const DependencyGraph& graph, const st
 
 LibraryName libraryOf(const ResolvedDependency& dependency)
 {
-    const auto library = std::ranges::find(dependency.manifest.targets, TargetKind::Library, &Target::kind);
-    return LibraryName{ .dependency = dependency.name, .target = (library != dependency.manifest.targets.end()) ? library->name : std::string{} };
+    return LibraryName{ .dependency = dependency.name, .target = dependency.library.name };
 }
 
 std::vector<LibraryName> librariesReaching(const std::vector<Dependency>& dependencies, const DependencyGraph& graph)

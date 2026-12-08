@@ -40,6 +40,7 @@ ResolvedDependency resolved(const std::string& name, std::vector<Dependency> dep
     library.kind = TargetKind::Library;
     library.name = "lib" + name;
     dependency.manifest.targets = { library };
+    dependency.library = library;
     dependency.manifest.dependencies = std::move(dependencies);
     return dependency;
 }

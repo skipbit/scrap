@@ -22,6 +22,7 @@ struct ResolvedDependency {
     /// project root and lexically normal, or absolute.
     std::filesystem::path root;
     Manifest manifest;
+    Target library;  ///< The one library it builds.
 };
 
 /**

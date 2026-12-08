@@ -32,6 +32,7 @@ struct Visit {
     std::string name;
     std::filesystem::path root;  ///< As ResolvedDependency::root names it; empty for the project itself.
     Manifest manifest;
+    Target library;        ///< The library of a dependency; empty for the project itself.
     std::size_t next = 0;  ///< The index of the next of its dependencies to read.
 };
 
@@ -77,10 +78,18 @@ std::optional<UnbuiltKind> unbuiltKindOf(const Dependency& dependency)
 }
 
 /**
+ * The manifest of a dependency and the one library it builds.
+ */
+struct ReadDependency {
+    Manifest manifest;
+    Target library;
+};
+
+/**
  * Read the manifest of the dependency @p request names, whose directory the
  * file system resolves at @p directory.
  */
-std::expected<Manifest, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+std::expected<ReadDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
 {
     std::error_code ec;
     if (! std::filesystem::is_directory(directory, ec)) {
@@ -107,7 +116,8 @@ std::expected<Manifest, DependencyGraphError> readDependency(const DependencyReq
     if (libraries > 1) {
         return std::unexpected(DependencyWithSeveralLibraries{ .request = request });
     }
-    return std::move(*manifest);
+    Target library = *std::ranges::find(manifest->targets, TargetKind::Library, &Target::kind);
+    return ReadDependency{ .manifest = std::move(*manifest), .library = std::move(library) };
 }
 
 /**
@@ -160,7 +170,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const std
     }
     resolution.requests.emplace(dependency.name, request);
     resolution.locations.emplace(dependency.name, location);
-    resolution.visits.push_back(Visit{ .name = dependency.name, .root = request.path, .manifest = std::move(*read), .next = 0 });
+    resolution.visits.push_back(Visit{ .name = dependency.name, .root = request.path, .manifest = std::move(read->manifest), .library = std::move(read->library), .next = 0 });
     return {};
 }
 
@@ -173,7 +183,7 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
     std::error_code ec;
     resolution.requests.emplace(name, DependencyRequest{ .name = name, .requiredBy = {}, .path = "." });
     resolution.locations.emplace(name, std::filesystem::weakly_canonical(projectRoot, ec));
-    resolution.visits.push_back(Visit{ .name = name, .root = {}, .manifest = manifest, .next = 0 });
+    resolution.visits.push_back(Visit{ .name = name, .root = {}, .manifest = manifest, .library = {}, .next = 0 });
 
     // Each project is added once every dependency it declares has been, so
     // the graph lists each after those it uses.
@@ -181,7 +191,7 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
         Visit& visit = resolution.visits.back();
         if (visit.next == visit.manifest.dependencies.size()) {
             if (resolution.visits.size() > 1) {
-                resolution.graph.dependencies.push_back(ResolvedDependency{ .name = std::move(visit.name), .root = std::move(visit.root), .manifest = std::move(visit.manifest) });
+                resolution.graph.dependencies.push_back(ResolvedDependency{ .name = std::move(visit.name), .root = std::move(visit.root), .manifest = std::move(visit.manifest), .library = std::move(visit.library) });
             }
             resolution.visits.pop_back();
             continue;
