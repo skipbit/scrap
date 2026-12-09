@@ -1,8 +1,11 @@
 #pragma once
 
 #include "project/DependencyGraph.h"
+#include "project/LanguageStandard.h"
 #include "project/ManifestError.h"
+#include "project/SourceCollector.h"
 
+#include <filesystem>
 #include <string>
 #include <system_error>
 
@@ -38,5 +41,31 @@ namespace scrap::Command {
  * @return Text for standard error, each line ending in a newline.
  */
 [[nodiscard]] std::string renderLockfileWriteFailure(const std::error_code& code);
+
+/**
+ * @brief Describe a standard the project of a dependency states that the
+ *        compiler in use cannot build, and what to do next.
+ *
+ * @param compiler The compiler that was asked for, absolute.
+ * @param standard The standard the manifest of the dependency states.
+ * @param dependency The dependency whose target is compiled at it.
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderUnsupportedStandard(const std::filesystem::path& compiler,
+                                                    Project::LanguageStandard standard,
+                                                    const Project::DependencyPlacement& dependency);
+
+/**
+ * @brief Describe a C standard the project of a dependency states that the
+ *        C compiler in use cannot build, as the C++ one is described.
+ *
+ * @param compiler The C compiler that was asked for, absolute.
+ * @param standard The C standard the manifest of the dependency states.
+ * @param dependency The dependency whose target is compiled at it.
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderUnsupportedStandard(const std::filesystem::path& compiler,
+                                                    Project::CStandard standard,
+                                                    const Project::DependencyPlacement& dependency);
 
 }  // namespace scrap::Command

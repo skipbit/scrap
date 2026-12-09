@@ -1,7 +1,9 @@
 #include "command/DependencyDiagnostic.h"
 
 #include "project/DependencyGraph.h"
+#include "project/LanguageStandard.h"
 #include "project/ManifestError.h"
+#include "project/SourceCollector.h"
 
 #include <gtest/gtest.h>
 
@@ -13,6 +15,7 @@ using namespace scrap::Project;
 using scrap::Command::renderDependencyGraphError;
 using scrap::Command::renderLockfileError;
 using scrap::Command::renderLockfileWriteFailure;
+using scrap::Command::renderUnsupportedStandard;
 
 namespace {
 
@@ -114,4 +117,30 @@ TEST(DependencyDiagnosticTest, RendersALockfileThatCannotBeWritten)
     const std::error_code code{ EROFS, std::generic_category() };
 
     EXPECT_EQ(renderLockfileWriteFailure(code), "error: cannot write scrap.lock: " + code.message() + "\nhint: check that the project directory can be written\n");
+}
+
+/**
+ * A standard the project of a dependency states that the compiler cannot
+ * build names the dependency, and points at its manifest to lower it.
+ */
+TEST(DependencyDiagnosticTest, RendersAStandardOfADependencyTheCompilerCannotBuild)
+{
+    const DependencyPlacement mylib{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx26, .cStandard = CStandard::C23 };
+
+    EXPECT_EQ(renderUnsupportedStandard("/usr/bin/g++", LanguageStandard::Cxx26, mylib),
+              "error: '/usr/bin/g++' does not support C++26, which the dependency 'mylib' states\n"
+              "hint: use a newer compiler, or set std in ../mylib/scrap.toml to an older standard\n");
+}
+
+/**
+ * A C standard of a dependency the C compiler cannot build points at c-std,
+ * not std.
+ */
+TEST(DependencyDiagnosticTest, RendersACStandardOfADependencyTheCCompilerCannotBuild)
+{
+    const DependencyPlacement mylib{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx26, .cStandard = CStandard::C23 };
+
+    EXPECT_EQ(renderUnsupportedStandard("/usr/bin/gcc", CStandard::C23, mylib),
+              "error: '/usr/bin/gcc' does not support C23, which the dependency 'mylib' states\n"
+              "hint: use a newer compiler, or set c-std in ../mylib/scrap.toml to an older standard\n");
 }

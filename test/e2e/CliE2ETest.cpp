@@ -6350,6 +6350,34 @@ TEST_F(CliE2ETest, LeavesTheEntryPointOfAnExecutableOfADependencyOutOfItsLibrary
 }
 
 /**
+ * A standard the project of a dependency states that the compiler cannot
+ * build is reported before anything is compiled, naming the dependency and
+ * its manifest, while the standard of the project passes.
+ */
+TEST_F(CliE2ETest, BuildReportsAStandardOfADependencyTheCompilerCannotBuild)
+{
+    // The compiler answers as gcc 13, which builds C++23 but has no C++26.
+    writeFile("mylib/scrap.toml", "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"mylib\"\n");
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MainSource);
+    makeDummy("gcc13-c++",
+              "case \"$*\" in *-dM*) printf '#define __GNUC__ 13\\n#define __GNUC_MINOR__ 3\\n';; esac\n"
+              "exit 0");
+    const std::string compiler = (std::filesystem::canonical(_root) / "bin" / "gcc13-c++").string();
+    const std::filesystem::path app = _root / "app";
+
+    const std::string report = "error: '" + compiler + "' does not support C++26, which the dependency 'mylib' states\n"
+                                                       "hint: use a newer compiler, or set std in ../mylib/scrap.toml to an older standard\n";
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler }, app);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(result.stderrText, "Using the system compiler '" + compiler + "' (from CXX)\n" + report);
+}
+
+/**
  * The public settings of a dependency of a dependency reach the project only
  * when the dependency in between declares it with public = true.
  */

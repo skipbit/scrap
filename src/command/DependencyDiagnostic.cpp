@@ -3,10 +3,13 @@
 #include "command/PrintableText.h"
 #include "command/WriteFailureHint.h"
 #include "project/DependencyGraph.h"
+#include "project/LanguageStandard.h"
 #include "project/Lockfile.h"
 #include "project/ManifestError.h"
 #include "project/ProjectLocator.h"
+#include "project/SourceCollector.h"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -170,6 +173,29 @@ std::string render(const Project::DependencyNotBuiltYet& error)
     return text;
 }
 
+/**
+ * That @p compiler cannot build @p standard, which @p dependency states
+ * under @p key, and the two ways out of it.
+ */
+std::string unsupportedStandard(const std::filesystem::path& compiler,
+                                const std::string_view standard,
+                                const std::string_view key,
+                                const Project::DependencyPlacement& dependency)
+{
+    std::string text = "error: '";
+    text += printablePath(compiler);
+    text += "' does not support ";
+    text += standard;
+    text += ", which the dependency '";
+    text += printableName(dependency.name);
+    text += "' states\nhint: use a newer compiler, or set ";
+    text += key;
+    text += " in ";
+    text += printablePath(dependency.root / Project::ManifestFileName);
+    text += " to an older standard\n";
+    return text;
+}
+
 }  // anonymous namespace
 
 std::string renderDependencyGraphError(const Project::DependencyGraphError& error)
@@ -205,6 +231,20 @@ std::string renderLockfileWriteFailure(const std::error_code& code)
     text += '\n';
     text += sharedWriteHint(code).value_or("hint: check that the project directory can be written\n");
     return text;
+}
+
+std::string renderUnsupportedStandard(const std::filesystem::path& compiler,
+                                      const Project::LanguageStandard standard,
+                                      const Project::DependencyPlacement& dependency)
+{
+    return unsupportedStandard(compiler, "C++" + std::string{ Project::standardNumber(standard) }, "std", dependency);
+}
+
+std::string renderUnsupportedStandard(const std::filesystem::path& compiler,
+                                      const Project::CStandard standard,
+                                      const Project::DependencyPlacement& dependency)
+{
+    return unsupportedStandard(compiler, "C" + std::string{ Project::standardNumber(standard) }, "c-std", dependency);
 }
 
 }  // namespace scrap::Command

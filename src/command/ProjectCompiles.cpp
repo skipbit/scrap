@@ -1,6 +1,7 @@
 #include "command/ProjectCompiles.h"
 
 #include "command/CompilerChoice.h"
+#include "command/DependencyDiagnostic.h"
 #include "command/ProjectDependencies.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
@@ -191,6 +192,40 @@ bool supportsTheStandards(const Compile::BuildSettings& settings)
     return cxxSupported && cSupported;
 }
 
+/**
+ * Whether the compiler of @p language can build the standard the project of
+ * @p dependency states. One that cannot is reported with the dependency.
+ */
+template <typename Standard>
+bool supportsTheStandardOf(const Compile::LanguageSettings<Standard>& language, const Project::DependencyPlacement& dependency)
+{
+    if (language.driver.standardOption(language.standard).has_value()) {
+        return true;
+    }
+    std::cerr << renderUnsupportedStandard(language.compiler, language.standard, dependency);
+    return false;
+}
+
+/**
+ * Whether the compilers of @p settings can build the standards the project
+ * of each dependency among @p sources states. Each one that cannot is
+ * reported, so all are known at once.
+ */
+bool supportsTheStandardsOfDependencies(const Compile::BuildSettings& settings, const std::vector<Project::TargetSources>& sources)
+{
+    bool supported = true;
+    for (const Project::TargetSources& entry : sources) {
+        if (! entry.dependency.has_value()) {
+            continue;
+        }
+        const Compile::TargetLanguages languages = Compile::languagesOf(settings, entry);
+        const bool cxxSupported = supportsTheStandardOf(languages.cxx, *entry.dependency);
+        const bool cSupported = ! languages.c.has_value() || supportsTheStandardOf(*languages.c, *entry.dependency);
+        supported = supported && cxxSupported && cSupported;
+    }
+    return supported;
+}
+
 }  // anonymous namespace
 
 std::expected<std::vector<Project::Target>, int> resolveProjectTargets(const Project::LoadedProject& project)
@@ -246,7 +281,8 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! written.has_value()) {
         return std::unexpected(written.error());
     }
-    if (! supportsTheStandards(*settings)) {
+    const bool projectSupported = supportsTheStandards(*settings);
+    if (! supportsTheStandardsOfDependencies(*settings, *sources) || ! projectSupported) {
         return std::unexpected(1);
     }
     return ProjectCompiles{ .settings = std::move(*settings), .systemCompilers = ! compiler->installed, .sources = std::move(*sources), .commands = std::move(commands) };
