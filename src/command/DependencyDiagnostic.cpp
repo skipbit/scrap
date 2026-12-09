@@ -51,6 +51,16 @@ std::string describeProject(const Project::DependencyRequest& request)
     return describeRequest(request);
 }
 
+std::string render(const Project::ProjectUnresolved& error)
+{
+    std::string text = "error: cannot resolve the project directory '";
+    text += printablePath(error.root);
+    text += "': ";
+    text += error.reason;
+    text += "\nhint: check that the project directory and those above it can be read\n";
+    return text;
+}
+
 std::string render(const Project::DependencyUnreadable& error)
 {
     std::string text = "error: cannot read ";

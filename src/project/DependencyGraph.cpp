@@ -189,8 +189,12 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
     const std::string& name = manifest.package.name;
     Resolution resolution{ .projectRoot = projectRoot, .requests = {}, .locations = {}, .visits = {}, .graph = {} };
     std::error_code ec;
+    std::filesystem::path location = std::filesystem::weakly_canonical(projectRoot, ec);
+    if (ec) {
+        return std::unexpected(ProjectUnresolved{ .root = projectRoot, .reason = ec.message() });
+    }
     resolution.requests.emplace(name, DependencyRequest{ .name = name, .requiredBy = {}, .path = "." });
-    resolution.locations.emplace(name, std::filesystem::weakly_canonical(projectRoot, ec));
+    resolution.locations.emplace(name, std::move(location));
     resolution.visits.push_back(Visit{ .name = name, .root = {}, .manifest = manifest, .library = {}, .next = 0 });
 
     // Each project is added once every dependency it declares has been, so

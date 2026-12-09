@@ -43,6 +43,15 @@ struct DependencyRequest {
 };
 
 /**
+ * @brief The directory of the project itself cannot be resolved, so a
+ *        dependency cannot be told apart from it.
+ */
+struct ProjectUnresolved {
+    std::filesystem::path root;  ///< The project root as it was given.
+    std::string reason;
+};
+
+/**
  * @brief The directory a path dependency names cannot be read as a project.
  */
 struct DependencyUnreadable {
@@ -125,7 +134,8 @@ struct DependencyNotBuiltYet {
 /**
  * @brief Why the graph of dependencies could not be resolved.
  */
-using DependencyGraphError = std::variant<DependencyUnreadable,
+using DependencyGraphError = std::variant<ProjectUnresolved,
+                                          DependencyUnreadable,
                                           DependencyManifestInvalid,
                                           DependencyWithoutBuild,
                                           DependencyNamedOtherwise,

@@ -16,7 +16,8 @@ namespace scrap::Command {
  *        and what to do next.
  *
  * The first line states the cause and names the dependency, the project
- * that asks for it, and where it was looked for; a manifest of a dependency
+ * that asks for it, and where it was looked for, or the project directory
+ * when that cannot be resolved; a manifest of a dependency
  * that cannot be read is shown as scrap::Project::describe() renders it. A
  * "hint: ..." line with the next step follows.
  *

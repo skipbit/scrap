@@ -110,6 +110,19 @@ TEST(DependencyDiagnosticTest, RendersALockfileThatCannotBeRead)
 }
 
 /**
+ * A project directory that cannot be resolved is named with the reason the
+ * system gave.
+ */
+TEST(DependencyDiagnosticTest, RendersAProjectThatCannotBeResolved)
+{
+    const ProjectUnresolved error{ .root = "/home/me/app", .reason = "Permission denied" };
+
+    EXPECT_EQ(renderDependencyGraphError(error),
+              "error: cannot resolve the project directory '/home/me/app': Permission denied\n"
+              "hint: check that the project directory and those above it can be read\n");
+}
+
+/**
  * A lockfile that cannot be written names the reason the system gave.
  */
 TEST(DependencyDiagnosticTest, RendersALockfileThatCannotBeWritten)
