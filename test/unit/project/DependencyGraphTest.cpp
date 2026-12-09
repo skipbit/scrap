@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -240,6 +241,33 @@ TEST(DependencyGraphTest, ReportsADependencyItCannotBuild)
     const auto* invalid = std::get_if<DependencyManifestInvalid>(&broken.error());
     ASSERT_NE(invalid, nullptr);
     EXPECT_EQ(invalid->error.key, "package.version");
+}
+
+/**
+ * A scrap.toml or a CMakeLists.txt that cannot be looked at is reported with
+ * the reason the system gave, rather than as a directory without anything
+ * to build.
+ */
+TEST(DependencyGraphTest, ReportsADependencyWhoseBuildFileCannotBeLookedAt)
+{
+    for (const std::string_view file : { "scrap.toml", "CMakeLists.txt" }) {
+        const TempDirectory workspace;
+        writeLibrary(workspace, "app", "app", "[dependencies]\nmylib = { path = \"../mylib\" }\n");
+        const std::filesystem::path looping = workspace.makeDirectory("mylib") / file;
+        std::error_code ec;
+        std::filesystem::create_symlink(looping, looping, ec);
+        if (ec) {
+            GTEST_SKIP() << "the file system cannot hold a symbolic link: " << ec.message();
+        }
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_FALSE(graph.has_value()) << file;
+        const auto* unreadable = std::get_if<DependencyUnreadable>(&graph.error());
+        ASSERT_NE(unreadable, nullptr) << file;
+        EXPECT_EQ(unreadable->request.name, "mylib");
+        EXPECT_FALSE(unreadable->reason.empty()) << file;
+    }
 }
 
 /**

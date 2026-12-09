@@ -96,8 +96,16 @@ std::expected<ReadDependency, DependencyGraphError> readDependency(const Depende
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec ? ec.message() : "it is not a directory" });
     }
     const std::filesystem::path manifestFile = directory / ManifestFileName;
-    if (! std::filesystem::exists(manifestFile, ec)) {
-        if (std::filesystem::exists(directory / CmakeListsName, ec)) {
+    const bool hasManifest = std::filesystem::exists(manifestFile, ec);
+    if (ec) {
+        return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
+    }
+    if (! hasManifest) {
+        const bool hasCmakeLists = std::filesystem::exists(directory / CmakeListsName, ec);
+        if (ec) {
+            return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
+        }
+        if (hasCmakeLists) {
             return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = UnbuiltKind::Cmake });
         }
         return std::unexpected(DependencyWithoutBuild{ .request = request });
