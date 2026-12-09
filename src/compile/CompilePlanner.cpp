@@ -149,16 +149,9 @@ struct TargetCompile {
  */
 TargetCompile targetCompile(const BuildSettings& settings, const Project::TargetSources& entry)
 {
-    CxxCompileSettings cxx = settings.cxx;
-    std::optional<CCompileSettings> c = settings.c;
-    if (entry.dependency.has_value()) {
-        cxx.standard = entry.dependency->standard;
-        if (c.has_value()) {
-            c->standard = entry.dependency->cStandard;
-        }
-    }
-    LanguageCompile cxxCompile = languageCompile(cxx, settings.profile);
-    LanguageCompile cCompile = c.transform([&settings](const CCompileSettings& given) {
+    const TargetLanguages languages = languagesOf(settings, entry);
+    LanguageCompile cxxCompile = languageCompile(languages.cxx, settings.profile);
+    LanguageCompile cCompile = languages.c.transform([&settings](const CCompileSettings& given) {
         return languageCompile(given, settings.profile);
     })
                                    .value_or(cxxCompile);
@@ -304,6 +297,18 @@ std::vector<std::string> objectFiles(const BuildSettings& settings, const Projec
 }
 
 }  // anonymous namespace
+
+TargetLanguages languagesOf(const BuildSettings& settings, const Project::TargetSources& entry)
+{
+    TargetLanguages languages{ .cxx = settings.cxx, .c = settings.c };
+    if (entry.dependency.has_value()) {
+        languages.cxx.standard = entry.dependency->standard;
+        if (languages.c.has_value()) {
+            languages.c->standard = entry.dependency->cStandard;
+        }
+    }
+    return languages;
+}
 
 std::vector<CompileCommand> planCompileCommands(const BuildSettings& settings, const std::vector<Project::TargetSources>& targets)
 {

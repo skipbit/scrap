@@ -816,6 +816,42 @@ TEST(CompilePlannerTest, CompilesWhatUsesADependencyWithItsPublicHeaders)
 }
 
 /**
+ * The target of a dependency takes the languages of the build at the
+ * standards of its project, and a target of the project at those of the
+ * build.
+ */
+TEST(CompilePlannerTest, TakesTheStandardsOfTheProjectOfATarget)
+{
+    BuildSettings settings = settingsFor(Gcc13);
+    settings.c = CCompileSettings{ .compiler = "/usr/bin/cc", .driver = CompilerDriver{ Gcc13 }, .standard = CStandard::C17, .arguments = { "-isysroot", "/sdk" } };
+    const std::vector<TargetSources> targets = executableUsingADependency();
+
+    const TargetLanguages app = languagesOf(settings, targets[0]);
+    const TargetLanguages mylib = languagesOf(settings, targets[1]);
+
+    EXPECT_EQ(app.cxx.standard, LanguageStandard::Cxx23);
+    ASSERT_TRUE(app.c.has_value());
+    EXPECT_EQ(app.c->standard, CStandard::C17);
+    EXPECT_EQ(mylib.cxx.standard, LanguageStandard::Cxx17);
+    EXPECT_EQ(mylib.cxx.compiler, Compiler);
+    ASSERT_TRUE(mylib.c.has_value());
+    EXPECT_EQ(mylib.c->standard, CStandard::C11);
+    EXPECT_EQ(mylib.c->arguments, (std::vector<std::string>{ "-isysroot", "/sdk" }));
+}
+
+/**
+ * Without C settings, the target of a dependency has no C language to take
+ * its C standard.
+ */
+TEST(CompilePlannerTest, LeavesTheCLanguageOfATargetAbsentWithoutCSettings)
+{
+    const TargetLanguages mylib = languagesOf(settingsFor(Gcc13), executableUsingADependency()[1]);
+
+    EXPECT_EQ(mylib.cxx.standard, LanguageStandard::Cxx17);
+    EXPECT_FALSE(mylib.c.has_value());
+}
+
+/**
  * The library of a dependency is archived below deps/<name>/, and linked
  * from there with its public link flags.
  */

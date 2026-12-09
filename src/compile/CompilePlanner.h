@@ -44,6 +44,25 @@ struct BuildSettings {
 };
 
 /**
+ * @brief What compiles the C++ and the C sources of one target.
+ */
+struct TargetLanguages {
+    CxxCompileSettings cxx;
+    std::optional<CCompileSettings> c;  ///< Present when the build has C settings.
+};
+
+/**
+ * @brief Decide what compiles the sources of a target: the languages of the
+ *        build, at the standards of the project of the target.
+ *
+ * @param settings What the commands of the build share.
+ * @param entry The target, as collectSources() returned it.
+ * @return The languages of @p settings, at the standards of the dependency
+ *         when @p entry is the target of one.
+ */
+[[nodiscard]] TargetLanguages languagesOf(const BuildSettings& settings, const Project::TargetSources& entry);
+
+/**
  * @brief Decide the command that compiles each source of each target.
  *
  * Each command runs in the project root and names the source and the object
