@@ -1,17 +1,17 @@
 #include "project/ManifestParser.h"
 
 #include "file/WholeFile.h"
+#include "project/DependencyParser.h"
 #include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
+#include "project/ManifestFields.h"
 #include "toolchain/ToolchainChoice.h"
 
 #include <toml++/toml.hpp>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
@@ -44,9 +44,6 @@ constexpr std::array<std::string_view, 8> KnownExecutableKeys{ "name", "src", "i
 /// link-flags belong under its public table only.
 constexpr std::array<std::string_view, 8> KnownLibraryKeys{ "name", "src", "include-dirs", "defines", "compile-flags", "c-compile-flags", "cpp-compile-flags", "public" };
 
-/// Keys the public table of a [[lib]] entry recognises.
-constexpr std::array<std::string_view, 6> KnownPublicKeys{ "include-dirs", "defines", "compile-flags", "c-compile-flags", "cpp-compile-flags", "link-flags" };
-
 /// Keys the [toolchain] table recognises.
 constexpr std::array<std::string_view, 1> KnownToolchainKeys{ "name" };
 
@@ -64,58 +61,6 @@ constexpr ToolTable FormatTable{ .name = "format", .tool = "clang-format", .sett
 constexpr ToolTable CheckTable{ .name = "check", .tool = "clang-tidy", .setting = "checks" };
 
 /**
- * A string read out of the manifest, kept with the node it came from so a
- * later check can point at where the user wrote it.
- */
-struct StringField {
-    std::string value;
-    const toml::node* node = nullptr;
-};
-
-/**
- * Convert a toml++ source position to the one reported to the user.
- */
-SourcePosition toPosition(const toml::source_position& from)
-{
-    return SourcePosition{ .line = static_cast<std::uint32_t>(from.line), .column = static_cast<std::uint32_t>(from.column) };
-}
-
-/**
- * Join a table name and a key into the dotted form used in diagnostics.
- */
-std::string dotted(std::string_view table, std::string_view key)
-{
-    std::string joined{ table };
-    joined += '.';
-    joined += key;
-    return joined;
-}
-
-/**
- * Build an error pointing at where @p node starts.
- */
-ManifestError errorAt(const std::filesystem::path& file, const toml::node& node, std::string key, std::string message)
-{
-    return ManifestError{
-        .file = file,
-        .position = toPosition(node.source().begin),
-        .key = std::move(key),
-        .message = std::move(message),
-        .kind = ManifestErrorKind::Invalid
-    };
-}
-
-/**
- * Build an error that cannot be tied to a position in the file.
- */
-ManifestError errorWithoutPosition(const std::filesystem::path& file, std::string key, std::string message)
-{
-    return ManifestError{
-        .file = file, .position = std::nullopt, .key = std::move(key), .message = std::move(message), .kind = ManifestErrorKind::Invalid
-    };
-}
-
-/**
  * Build an error for a manifest file that could not be opened or read.
  */
 ManifestError unreadable(const std::filesystem::path& file, std::string message)
@@ -123,36 +68,6 @@ ManifestError unreadable(const std::filesystem::path& file, std::string message)
     return ManifestError{
         .file = file, .position = std::nullopt, .key = {}, .message = std::move(message), .kind = ManifestErrorKind::Unreadable
     };
-}
-
-/**
- * Read @p node as a non-empty string.
- */
-std::expected<StringField, ManifestError> readString(const std::filesystem::path& file, const toml::node& node, std::string key)
-{
-    const auto value = node.value<std::string>();
-    if (! value.has_value()) {
-        return std::unexpected(errorAt(file, node, std::move(key), "must be a string"));
-    }
-    if (value->empty()) {
-        return std::unexpected(errorAt(file, node, std::move(key), "must not be empty"));
-    }
-    return StringField{ .value = *value, .node = &node };
-}
-
-/**
- * Read a string key that must be present.
- */
-std::expected<StringField, ManifestError> requireString(const std::filesystem::path& file,
-                                                        const toml::table& table,
-                                                        std::string_view tableName,
-                                                        std::string_view key)
-{
-    const toml::node* node = table.get(key);
-    if (node == nullptr) {
-        return std::unexpected(errorAt(file, table, dotted(tableName, key), "required key is missing"));
-    }
-    return readString(file, *node, dotted(tableName, key));
 }
 
 /**
@@ -196,95 +111,6 @@ std::expected<Standard, ManifestError> parseStandard(const std::filesystem::path
 }
 
 /**
- * True when @p text holds a character that has no place in a file name.
- */
-bool hasControlCharacter(std::string_view text)
-{
-    return std::ranges::any_of(text, [](const char ch) {
-        return (static_cast<unsigned char>(ch) < 0x20);
-    });
-}
-
-/**
- * Reject a name that cannot stand as an artifact name on disk.
- *
- * A name reaches the filesystem as the last component of an output path, so
- * one carrying a separator or a parent-directory reference would place the
- * artifact outside the directory the caller chose.
- */
-std::expected<void, ManifestError> validateName(const std::filesystem::path& file, const StringField& field, std::string key)
-{
-    if (field.node == nullptr) {
-        return {};
-    }
-    if (field.value == "." || field.value == "..") {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must not be '.' or '..'"));
-    }
-    if ((field.value.find('/') != std::string::npos) || (field.value.find('\\') != std::string::npos)) {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must not contain a path separator"));
-    }
-    if (hasControlCharacter(field.value)) {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must not contain a control character"));
-    }
-    return {};
-}
-
-/**
- * Reject a path that does not stay inside the project.
- */
-std::expected<void, ManifestError> validateProjectPath(const std::filesystem::path& file, const StringField& field, std::string key)
-{
-    const std::filesystem::path path{ field.value };
-    if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must be relative to the project root"));
-    }
-    for (const std::filesystem::path& part : path) {
-        if (part == "..") {
-            return std::unexpected(errorAt(file, *field.node, std::move(key), "must not leave the project root"));
-        }
-    }
-    if (hasControlCharacter(field.value)) {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must not contain a control character"));
-    }
-    return {};
-}
-
-/**
- * Reject a key this version does not recognise.
- *
- * Ignoring it would turn a typo into silence: a manifest that says [[bins]],
- * or that writes bin = [] below the [package] header so the key lands inside
- * that table, would load as though the declaration had never been written and
- * be built from the default layout without a word.
- *
- * @param file Path reported in errors.
- * @param table Table to check.
- * @param prefix Dotted prefix for reported keys; empty at the top level.
- * @param known Keys this version reads or reserves.
- */
-std::expected<void, ManifestError> rejectUnknownKeys(const std::filesystem::path& file,
-                                                     const toml::table& table,
-                                                     std::string_view prefix,
-                                                     std::span<const std::string_view> known)
-{
-    for (const auto& [key, value] : table) {
-        const std::string_view name = key.str();
-        if (std::ranges::find(known, name) != known.end()) {
-            continue;
-        }
-
-        std::string message = "unknown key; expected one of";
-        for (const std::string_view candidate : known) {
-            message += ' ';
-            message += candidate;
-        }
-        std::string reported = prefix.empty() ? std::string{ name } : dotted(prefix, name);
-        return std::unexpected(errorAt(file, value, std::move(reported), std::move(message)));
-    }
-    return {};
-}
-
-/**
  * Parse the [package] table.
  */
 std::expected<Package, ManifestError> parsePackage(const std::filesystem::path& file, const toml::table& root)
@@ -325,128 +151,6 @@ std::expected<Package, ManifestError> parsePackage(const std::filesystem::path& 
     }
 
     return Package{ .name = std::move(name->value), .version = std::move(version->value), .standard = *standard, .cStandard = *cStandard };
-}
-
-/**
- * Read the array of strings at @p name in @p table, if the table has one.
- */
-std::expected<std::vector<StringField>, ManifestError> readStringArray(const std::filesystem::path& file,
-                                                                       const toml::table& table,
-                                                                       std::string_view prefix,
-                                                                       std::string_view name)
-{
-    const toml::node* node = table.get(name);
-    if (node == nullptr) {
-        return std::vector<StringField>{};
-    }
-    const toml::array* items = node->as_array();
-    if (items == nullptr) {
-        return std::unexpected(errorAt(file, *node, dotted(prefix, name), "must be an array of strings"));
-    }
-
-    std::vector<StringField> fields;
-    fields.reserve(items->size());
-    for (const toml::node& item : *items) {
-        if (! item.is_string()) {
-            return std::unexpected(errorAt(file, item, dotted(prefix, name), "must be an array of strings"));
-        }
-        auto field = readString(file, item, dotted(prefix, name));
-        if (! field.has_value()) {
-            return std::unexpected(field.error());
-        }
-        fields.push_back(std::move(*field));
-    }
-    return fields;
-}
-
-/**
- * Read the array of strings at @p name in @p table, if the table has one.
- */
-std::expected<std::vector<std::string>, ManifestError> readStrings(const std::filesystem::path& file,
-                                                                   const toml::table& table,
-                                                                   std::string_view prefix,
-                                                                   std::string_view name)
-{
-    auto fields = readStringArray(file, table, prefix, name);
-    if (! fields.has_value()) {
-        return std::unexpected(fields.error());
-    }
-    std::vector<std::string> values;
-    values.reserve(fields->size());
-    for (StringField& field : *fields) {
-        values.push_back(std::move(field.value));
-    }
-    return values;
-}
-
-/**
- * Read the settings @p table holds, reporting keys below @p prefix.
- */
-std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem::path& file,
-                                                           const toml::table& table,
-                                                           std::string_view prefix)
-{
-    TargetSettings settings;
-
-    auto includeDirectories = readStringArray(file, table, prefix, "include-dirs");
-    if (! includeDirectories.has_value()) {
-        return std::unexpected(includeDirectories.error());
-    }
-    for (const StringField& field : *includeDirectories) {
-        if (auto valid = validateProjectPath(file, field, dotted(prefix, "include-dirs")); ! valid.has_value()) {
-            return std::unexpected(valid.error());
-        }
-        settings.includeDirectories.emplace_back(field.value);
-    }
-
-    auto defines = readStrings(file, table, prefix, "defines");
-    if (! defines.has_value()) {
-        return std::unexpected(defines.error());
-    }
-    settings.defines = std::move(*defines);
-    auto compileFlags = readStrings(file, table, prefix, "compile-flags");
-    if (! compileFlags.has_value()) {
-        return std::unexpected(compileFlags.error());
-    }
-    settings.compileFlags = std::move(*compileFlags);
-    auto cCompileFlags = readStrings(file, table, prefix, "c-compile-flags");
-    if (! cCompileFlags.has_value()) {
-        return std::unexpected(cCompileFlags.error());
-    }
-    settings.cCompileFlags = std::move(*cCompileFlags);
-    auto cxxCompileFlags = readStrings(file, table, prefix, "cpp-compile-flags");
-    if (! cxxCompileFlags.has_value()) {
-        return std::unexpected(cxxCompileFlags.error());
-    }
-    settings.cxxCompileFlags = std::move(*cxxCompileFlags);
-    auto linkFlags = readStrings(file, table, prefix, "link-flags");
-    if (! linkFlags.has_value()) {
-        return std::unexpected(linkFlags.error());
-    }
-    settings.linkFlags = std::move(*linkFlags);
-    return settings;
-}
-
-/**
- * Read the public table of a [[lib]] entry, if it has one.
- */
-std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::filesystem::path& file,
-                                                                 const toml::table& entry,
-                                                                 std::string_view key)
-{
-    const toml::node* node = entry.get("public");
-    if (node == nullptr) {
-        return TargetSettings{};
-    }
-    const std::string prefix = dotted(key, "public");
-    const toml::table* table = node->as_table();
-    if (table == nullptr) {
-        return std::unexpected(errorAt(file, *node, prefix, "must be a table"));
-    }
-    if (auto known = rejectUnknownKeys(file, *table, prefix, KnownPublicKeys); ! known.has_value()) {
-        return std::unexpected(known.error());
-    }
-    return parseSettings(file, *table, prefix);
 }
 
 /**
@@ -718,6 +422,12 @@ std::expected<Manifest, ManifestError> parseManifest(std::string_view text, cons
     if (! libraries.has_value()) {
         return std::unexpected(libraries.error());
     }
+    auto dependencies = parseDependencies(file, parsed.table());
+    if (! dependencies.has_value()) {
+        return std::unexpected(dependencies.error());
+    }
+    manifest.dependencies = std::move(*dependencies);
+
     auto toolchain = parseToolchain(file, parsed.table());
     if (! toolchain.has_value()) {
         return std::unexpected(toolchain.error());

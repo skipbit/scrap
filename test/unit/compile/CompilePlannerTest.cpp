@@ -18,7 +18,9 @@
 
 using namespace scrap::Compile;
 using scrap::Project::CStandard;
+using scrap::Project::DependencyPlacement;
 using scrap::Project::LanguageStandard;
+using scrap::Project::LibraryName;
 using scrap::Project::Target;
 using scrap::Project::TargetKind;
 using scrap::Project::TargetSettings;
@@ -47,7 +49,7 @@ BuildSettings settingsFor(const CompilerIdentity& identity,
 
 TargetSources targetWithSources(TargetKind kind, const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
 {
-    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources) };
+    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources), .uses = {}, .links = {}, .dependency = std::nullopt };
 }
 
 TargetSources executableWithSources(const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
@@ -56,12 +58,24 @@ TargetSources executableWithSources(const char* name, const char* entryPoint, st
 }
 
 /**
+ * An executable built from its entry point alone that uses the library
+ * @p library and links it.
+ */
+TargetSources executableUsing(const char* name, const char* entryPoint, const char* library)
+{
+    TargetSources executable = executableWithSources(name, entryPoint, { entryPoint });
+    executable.uses = { LibraryName{ .dependency = {}, .target = library } };
+    executable.links = executable.uses;
+    return executable;
+}
+
+/**
  * A library whose own settings and public ones each hold one of every kind,
  * told apart by name, beside an executable that has settings of its own.
  */
 std::vector<TargetSources> executableAndLibraryWithSettings()
 {
-    TargetSources app = executableWithSources("app", "src/main.cpp", { "src/main.cpp" });
+    TargetSources app = executableUsing("app", "src/main.cpp", "core");
     app.target.settings = TargetSettings{
         .includeDirectories = { "app-inc" }, .defines = { "APP" }, .compileFlags = { "-app" }, .cCompileFlags = {}, .cxxCompileFlags = {}, .linkFlags = { "-lapp" }
     };
@@ -476,7 +490,7 @@ TEST(CompilePlannerTest, EmbedsTheRuntimeLibraryDirectoriesInAnExecutable)
     settings.runtimeLibraryDirectories = { "/home/me/.scrap/gcc/lib64", "/home/me/.scrap/a,b" };
 
     const auto commands = planLinkCommands(settings,
-                                           { executableWithSources("hello", "src/main.cpp", { "src/main.cpp" }),
+                                           { executableUsing("hello", "src/main.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 1);
@@ -512,7 +526,7 @@ TEST(CompilePlannerTest, LinksWithTheArgumentsTheToolchainNeeds)
     settings.linkArguments = { "-stdlib=libc++", "-fuse-ld=lld" };
 
     const auto commands = planLinkCommands(settings,
-                                           { executableWithSources("hello", "src/main.cpp", { "src/main.cpp" }),
+                                           { executableUsing("hello", "src/main.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 1);
@@ -570,8 +584,8 @@ TEST(CompilePlannerTest, LinksEachExecutableFromItsOwnObjectFiles)
 TEST(CompilePlannerTest, LinksTheLibraryIntoEachExecutable)
 {
     const auto commands = planLinkCommands(settingsFor(CompilerIdentity{}),
-                                           { executableWithSources("app", "src/main.cpp", { "src/main.cpp" }),
-                                             executableWithSources("tool", "src/tool.cpp", { "src/tool.cpp" }),
+                                           { executableUsing("app", "src/main.cpp", "core"),
+                                             executableUsing("tool", "src/tool.cpp", "core"),
                                              targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" }) });
 
     ASSERT_EQ(commands.size(), 2);
@@ -739,4 +753,141 @@ TEST(CompilePlannerTest, PassesSettingsThatLookLikeOptionsAsWhatTheyAre)
     const std::vector<std::string> added(commands[0].arguments.begin() + 9, commands[0].arguments.end() - 4);
     EXPECT_EQ(added, (std::vector<std::string>{ "-I", "./-inc", "-I", "./@inc", "-D@opts" }));
     EXPECT_EQ(commands[0].searchedDirectories, (std::vector<std::filesystem::path>{ "include", "./-inc", "./@inc" }));
+}
+
+namespace {
+
+/**
+ * An executable of the project that uses and links the library of the
+ * dependency mylib at ../mylib, whose project states C++17 and settings of
+ * every place.
+ */
+std::vector<TargetSources> executableUsingADependency()
+{
+    TargetSources mylib = targetWithSources(TargetKind::Library, "mylib", "", { "src/m.cpp" });
+    mylib.target.settings.includeDirectories = { "private" };
+    mylib.target.publicSettings.includeDirectories = { "public" };
+    mylib.target.publicSettings.linkFlags = { "-lm" };
+    mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11 };
+    TargetSources app = executableUsing("app", "src/main.cpp", "mylib");
+    app.uses = { LibraryName{ .dependency = "mylib", .target = "mylib" } };
+    app.links = app.uses;
+    return { std::move(app), std::move(mylib) };
+}
+
+}  // namespace
+
+/**
+ * The target of a dependency compiles its sources from its root at the
+ * standard of its project, writes below deps/<name>/, and searches its own
+ * include/ and settings, each taken against its root.
+ */
+TEST(CompilePlannerTest, CompilesTheTargetOfADependencyFromItsRoot)
+{
+    const auto commands = planCompileCommands(settingsFor(Gcc13), executableUsingADependency());
+
+    ASSERT_EQ(commands.size(), 2);
+    const CompileCommand& mylib = commands[1];
+    EXPECT_EQ(mylib.target, "mylib");
+    EXPECT_EQ(mylib.directory, ProjectRoot);
+    EXPECT_EQ(mylib.file, "../mylib/src/m.cpp");
+    EXPECT_EQ(mylib.output, "build/debug/deps/mylib/obj/mylib/src/m.cpp.o");
+    EXPECT_EQ(mylib.arguments[1], "-std=c++17");
+    EXPECT_EQ(mylib.searchedDirectories, (std::vector<std::filesystem::path>{ "../mylib/include", "../mylib/private", "../mylib/public" }));
+    EXPECT_EQ(mylib.arguments.back(), "build/debug/deps/mylib/obj/mylib/src/m.cpp.o");
+    EXPECT_EQ(mylib.arguments[mylib.arguments.size() - 3], "../mylib/src/m.cpp");
+}
+
+/**
+ * What uses the library of a dependency searches its include/ and its public
+ * settings, taken against its root, and keeps the standard of its own
+ * project.
+ */
+TEST(CompilePlannerTest, CompilesWhatUsesADependencyWithItsPublicHeaders)
+{
+    const auto commands = planCompileCommands(settingsFor(Gcc13), executableUsingADependency());
+
+    ASSERT_EQ(commands.size(), 2);
+    const CompileCommand& app = commands[0];
+    EXPECT_EQ(app.file, "src/main.cpp");
+    EXPECT_EQ(app.output, "build/debug/obj/app/src/main.cpp.o");
+    EXPECT_EQ(app.arguments[1], "-std=c++23");
+    EXPECT_EQ(app.searchedDirectories, (std::vector<std::filesystem::path>{ "include", "../mylib/include", "../mylib/public" }));
+}
+
+/**
+ * The target of a dependency takes the languages of the build at the
+ * standards of its project, and a target of the project at those of the
+ * build.
+ */
+TEST(CompilePlannerTest, TakesTheStandardsOfTheProjectOfATarget)
+{
+    BuildSettings settings = settingsFor(Gcc13);
+    settings.c = CCompileSettings{ .compiler = "/usr/bin/cc", .driver = CompilerDriver{ Gcc13 }, .standard = CStandard::C17, .arguments = { "-isysroot", "/sdk" } };
+    const std::vector<TargetSources> targets = executableUsingADependency();
+
+    const TargetLanguages app = languagesOf(settings, targets[0]);
+    const TargetLanguages mylib = languagesOf(settings, targets[1]);
+
+    EXPECT_EQ(app.cxx.standard, LanguageStandard::Cxx23);
+    ASSERT_TRUE(app.c.has_value());
+    EXPECT_EQ(app.c->standard, CStandard::C17);
+    EXPECT_EQ(mylib.cxx.standard, LanguageStandard::Cxx17);
+    EXPECT_EQ(mylib.cxx.compiler, Compiler);
+    ASSERT_TRUE(mylib.c.has_value());
+    EXPECT_EQ(mylib.c->standard, CStandard::C11);
+    EXPECT_EQ(mylib.c->arguments, (std::vector<std::string>{ "-isysroot", "/sdk" }));
+}
+
+/**
+ * Without C settings, the target of a dependency has no C language to take
+ * its C standard.
+ */
+TEST(CompilePlannerTest, LeavesTheCLanguageOfATargetAbsentWithoutCSettings)
+{
+    const TargetLanguages mylib = languagesOf(settingsFor(Gcc13), executableUsingADependency()[1]);
+
+    EXPECT_EQ(mylib.cxx.standard, LanguageStandard::Cxx17);
+    EXPECT_FALSE(mylib.c.has_value());
+}
+
+/**
+ * The library of a dependency is archived below deps/<name>/, and linked
+ * from there with its public link flags.
+ */
+TEST(CompilePlannerTest, ArchivesAndLinksTheLibraryOfADependency)
+{
+    const auto archives = planArchiveCommands(settingsFor(Gcc13), "/usr/bin/ar", executableUsingADependency());
+    const auto links = planLinkCommands(settingsFor(Gcc13), executableUsingADependency());
+
+    ASSERT_EQ(archives.size(), 1);
+    EXPECT_EQ(archives[0].output, "build/debug/deps/mylib/lib/libmylib.a");
+    EXPECT_EQ(archives[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/deps/mylib/obj/mylib/src/m.cpp.o" }));
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o", "build/debug/deps/mylib/lib/libmylib.a" }));
+    const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
+    EXPECT_EQ(tail, (std::vector<std::string>{ "-lm", "-o", "build/debug/bin/app" }));
+}
+
+/**
+ * A library of a dependency is told apart from the library of the project
+ * that has the same name: each is linked from where it is written, and only
+ * the one named passes on its public settings.
+ */
+TEST(CompilePlannerTest, TellsTheLibraryOfADependencyFromOneOfTheSameName)
+{
+    TargetSources own = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
+    own.target.publicSettings.linkFlags = { "-lown" };
+    TargetSources theirs = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
+    theirs.target.publicSettings.linkFlags = { "-ltheirs" };
+    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17 };
+    TargetSources app = executableUsing("app", "src/main.cpp", "core");
+    app.links = { LibraryName{ .dependency = "core", .target = "core" } };
+
+    const auto links = planLinkCommands(settingsFor(Gcc13), { app, own, theirs });
+
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o", "build/debug/deps/core/lib/libcore.a" }));
+    const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
+    EXPECT_EQ(tail, (std::vector<std::string>{ "-ltheirs", "-o", "build/debug/bin/app" }));
 }

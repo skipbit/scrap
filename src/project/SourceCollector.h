@@ -1,11 +1,14 @@
 #pragma once
 
 #include "project/DirectoryWalk.h"
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -26,12 +29,42 @@ enum class SourceLanguage : std::uint8_t {
 [[nodiscard]] SourceLanguage languageOf(const std::filesystem::path& source);
 
 /**
+ * @brief Where the target of a dependency is, and the standards its project
+ *        states.
+ */
+struct DependencyPlacement {
+    std::string name;            ///< The name of the dependency.
+    std::filesystem::path root;  ///< Where it is, relative to the project root or absolute.
+    LanguageStandard standard = LanguageStandard::Cxx23;
+    CStandard cStandard = CStandard::C17;
+};
+
+/**
+ * @brief Which library among the targets of a build is meant: that of a
+ *        dependency, or that of the project.
+ */
+struct LibraryName {
+    std::string dependency;  ///< The name of the dependency; empty for the project.
+    std::string target;      ///< The name of the library target.
+
+    bool operator==(const LibraryName&) const = default;
+};
+
+/**
  * @brief A target and the sources a build compiles for it.
  */
 struct TargetSources {
     Target target;
-    std::vector<std::filesystem::path> sources;  ///< Relative to the project root, normalized and sorted.
+    std::vector<std::filesystem::path> sources;     ///< Relative to the root of its project, normalized and sorted.
+    std::vector<LibraryName> uses;                  ///< The libraries among the targets of the build whose public settings reach it, in order.
+    std::vector<LibraryName> links;                 ///< The libraries among the targets of the build an executable is linked with, in order.
+    std::optional<DependencyPlacement> dependency;  ///< Where it is when it is the target of a dependency.
 };
+
+/**
+ * @brief The name @p entry is known by among the libraries of a build.
+ */
+[[nodiscard]] LibraryName libraryNameOf(const TargetSources& entry);
 
 /**
  * @brief A declared file is a source below src/ reached under another path.
@@ -112,8 +145,8 @@ struct CollectedSources {
  *
  * A project with a library gives the sources below src/ to the library, except
  * the entry points of the executables, and adds the file the library names,
- * if any. Each executable is then built from its entry point alone and links
- * the library.
+ * if any. Each executable is then built from its entry point alone, uses the
+ * library and links it.
  *
  * @param projectRoot Directory the manifest was read from.
  * @param targets Targets to build, as resolveTargets() returned them.

@@ -46,7 +46,8 @@ struct ProjectCompiles {
  * @brief The commands that compile every source of @p targets for
  *        @p profile, as scrap build runs them, without compiling.
  *
- * Collects the sources, resolves the compilers, named on standard error
+ * Collects the sources, adds the targets of the dependencies as
+ * withDependencies() does, resolves the compilers, named on standard error
  * with where they came from, writes the commands to compile_commands.json
  * in the directory of @p profile, and then checks that the compilers can
  * build the standards the project states, so an editor reads the commands

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace scrap::Project {
@@ -62,6 +63,70 @@ struct Package {
 };
 
 /**
+ * @brief How a git dependency names the commit it uses.
+ */
+enum class GitPointKind : std::uint8_t {
+    DefaultBranch,  ///< The head of the default branch, as nothing else is named.
+    Tag,
+    Branch,
+    Commit,
+};
+
+/**
+ * @brief A dependency taken from a git repository.
+ */
+struct GitSource {
+    std::string repository;
+    GitPointKind point = GitPointKind::DefaultBranch;
+    std::string pointName;  ///< The tag, branch or commit; empty for the default branch.
+};
+
+/**
+ * @brief A dependency taken from an archive at a URL.
+ */
+struct UrlSource {
+    std::string url;
+    std::optional<std::string> sha256;  ///< In lower-case hexadecimal, when the manifest states it.
+};
+
+/**
+ * @brief A dependency in a directory of this machine.
+ */
+struct PathSource {
+    std::filesystem::path path;  ///< As written: relative to the project root, or absolute.
+};
+
+/**
+ * @brief Where a dependency comes from.
+ */
+using DependencySource = std::variant<GitSource, UrlSource, PathSource>;
+
+/**
+ * @brief The library a dependency is built as, from
+ *        [dependencies.<name>.lib] and its public table.
+ */
+struct LibraryDefinition {
+    std::vector<std::filesystem::path> sources;  ///< Relative to the root of the dependency; nothing below src/ is added.
+    TargetSettings settings;                     ///< Settings for the sources of the library alone.
+    TargetSettings publicSettings;               ///< Settings for the library and what uses it.
+};
+
+/**
+ * @brief One entry of [dependencies].
+ */
+struct Dependency {
+    std::string name;
+    DependencySource source;
+    /// Whether the public settings of the dependency also reach what uses this project.
+    bool forwardsPublicSettings = false;
+    /// Whether build = "cmake" asks CMake to build it whatever else it has.
+    bool buildsWithCmake = false;
+    std::vector<std::string> cmakeLibraries;  ///< libs: what to link of what CMake builds.
+    std::vector<std::string> cmakeArguments;  ///< cmake-args: added to the configure step of CMake.
+    std::optional<LibraryDefinition> definition;
+};
+
+/**
  * @brief The parsed contents of a scrap.toml file.
  *
  * Holds only what the manifest itself states. Filling in targets from the
@@ -85,6 +150,9 @@ struct Manifest {
      * is a different statement from declaring no targets.
      */
     bool declaresTargets = false;
+
+    /// The entries of [dependencies], in the order of their names.
+    std::vector<Dependency> dependencies;
 
     /// The toolchain [toolchain] name chooses, system or a specifier as written; nothing when it chooses none.
     std::optional<std::string> toolchain;

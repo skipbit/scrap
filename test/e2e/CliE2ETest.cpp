@@ -6261,3 +6261,270 @@ TEST_F(CliE2ETest, CheckWarnsOnceOfAClangTidyThatChanged)
     ASSERT_TRUE(again.exitedNormally) << again.stderrText;
     EXPECT_EQ(again.stderrText.find("warning: clang-tidy"), std::string::npos) << again.stderrText;
 }
+
+namespace {
+
+/// The manifest of a library project named mylib, with a public define.
+constexpr std::string_view MylibManifest = "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\nstd = \"17\"\n\n"
+                                           "[[lib]]\nname = \"mylib\"\n\n"
+                                           "[lib.public]\ndefines = [\"MYLIB_SHARED\"]\n";
+
+/// The manifest of the project app with one executable, ending in [dependencies].
+constexpr std::string_view AppManifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n"
+                                         "[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+                                         "[dependencies]\n";
+
+/// An entry point that returns 0 when it gets the answer of mylib and its public define.
+constexpr std::string_view MylibUser = "#include <mylib/answer.h>\n"
+                                       "#ifndef MYLIB_SHARED\n#error the public settings of mylib are missing\n#endif\n"
+                                       "int main() { return mylib::answer() == 42 ? 0 : 1; }\n";
+
+}  // namespace
+
+/**
+ * A scrap project at a path is built as a library of the same build, below
+ * the build directory of the project, and scrap.lock names it by its path
+ * alone. A change to its sources builds it again without changing
+ * scrap.lock, and a dependency named otherwise than its project is reported.
+ */
+TEST_F(CliE2ETest, BuildsAScrapProjectAtAPathAsADependency)
+{
+    writeFile("mylib/scrap.toml", MylibManifest);
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 42; } }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_TRUE(std::filesystem::is_regular_file(app / "build" / "debug" / "deps" / "mylib" / "lib" / "libmylib.a"));
+    EXPECT_FALSE(std::filesystem::exists(_root / "mylib" / "build"));
+    const std::string lockfile = readFile("app/scrap.lock");
+    EXPECT_EQ(lockfile, "version = 1\n\n[[dependency]]\nname = 'mylib'\npath = '../mylib'\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 41 + 1; } }\n");
+    auto again = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    ASSERT_EQ(again.exitCode, 0) << again.stderrText;
+    EXPECT_NE(again.stderrText.find("Compiling mylib (../mylib/src/answer.cpp)\n"), std::string::npos) << again.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib2 = { path = \"../mylib\" }\n");
+    auto renamed = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(renamed.exitedNormally) << renamed.stderrText;
+    EXPECT_NE(renamed.exitCode, 0);
+    EXPECT_NE(renamed.stderrText.find("error: the dependency 'mylib2' of 'app' at '../mylib' is the project 'mylib'\n"), std::string::npos) << renamed.stderrText;
+}
+
+/**
+ * The library of a dependency leaves out the entry points of its own
+ * executables, as the library of a project does.
+ */
+TEST_F(CliE2ETest, LeavesTheEntryPointOfAnExecutableOfADependencyOutOfItsLibrary)
+{
+    writeFile("mylib/scrap.toml", std::string{ MylibManifest } + "\n[[bin]]\nname = \"mytool\"\nsrc = \"src/main.cpp\"\n");
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 42; } }\n");
+    writeFile("mylib/src/main.cpp", "int main() { return 3; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Compiling mylib (../mylib/src/answer.cpp)\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../mylib/src/main.cpp"), std::string::npos) << result.stderrText;
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
+ * A standard the project of a dependency states that the compiler cannot
+ * build is reported before anything is compiled, naming the dependency and
+ * its manifest, while the standard of the project passes.
+ */
+TEST_F(CliE2ETest, BuildReportsAStandardOfADependencyTheCompilerCannotBuild)
+{
+    // The compiler answers as gcc 13, which builds C++23 but has no C++26.
+    writeFile("mylib/scrap.toml", "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"mylib\"\n");
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MainSource);
+    makeDummy("gcc13-c++",
+              "case \"$*\" in *-dM*) printf '#define __GNUC__ 13\\n#define __GNUC_MINOR__ 3\\n';; esac\n"
+              "exit 0");
+    const std::string compiler = (std::filesystem::canonical(_root) / "bin" / "gcc13-c++").string();
+    const std::filesystem::path app = _root / "app";
+
+    const std::string report = "error: '" + compiler + "' does not support C++26, which the dependency 'mylib' states\n"
+                                                       "hint: use a newer compiler, or set std in ../mylib/scrap.toml to an older standard\n";
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler }, app);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(result.stderrText, "Using the system compiler '" + compiler + "' (from CXX)\n" + report);
+}
+
+/**
+ * The public settings of a dependency of a dependency reach the project only
+ * when the dependency in between declares it with public = true.
+ */
+TEST_F(CliE2ETest, PassesOnTheSettingsOfADependencyOfADependencyOnlyWhenPublic)
+{
+    writeFile("b/scrap.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"b\"\n");
+    writeFile("b/include/b.h", "inline int fromB() { return 2; }\n");
+    writeFile("b/src/b.cpp", "#include <b.h>\nint unusedB() { return fromB(); }\n");
+    const std::string aManifest = "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"a\"\n\n[dependencies]\n";
+    writeFile("a/scrap.toml", aManifest + "b = { path = \"../b\" }\n");
+    writeFile("a/include/a.h", "#include <b.h>\ninline int fromA() { return fromB(); }\n");
+    writeFile("a/src/a.cpp", "#include <a.h>\nint unusedA() { return fromA(); }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "a = { path = \"../a\" }\n");
+    writeFile("app/src/main.cpp", "#include <a.h>\nint main() { return fromA() == 2 ? 0 : 1; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto hidden = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(hidden.exitedNormally) << hidden.stderrText;
+    EXPECT_NE(hidden.exitCode, 0) << hidden.stderrText;
+    EXPECT_NE(hidden.stderrText.find("b.h"), std::string::npos) << hidden.stderrText;
+
+    writeFile("a/scrap.toml", aManifest + "b = { path = \"../b\", public = true }\n");
+    auto shown = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(shown.exitedNormally) << shown.stderrText;
+    EXPECT_EQ(shown.exitCode, 0) << shown.stderrText;
+}
+
+/**
+ * The library and the executable of a project both use its dependencies,
+ * which are built with the one target asked for.
+ */
+TEST_F(CliE2ETest, LetsTheLibraryAndTheExecutableOfAProjectUseADependency)
+{
+    writeFile("mylib/scrap.toml", MylibManifest);
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 42; } }\n");
+    writeFile("app/scrap.toml",
+              "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+              "[[lib]]\nname = \"core\"\n\n[dependencies]\nmylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/core.cpp", "#include <mylib/answer.h>\nint twice() { return mylib::answer() * 2; }\n");
+    writeFile("app/src/main.cpp", "#include <mylib/answer.h>\nint twice();\nint main() { return twice() == mylib::answer() * 2 ? 0 : 1; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build", "--target", "app" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
+ * A lockfile of a format this scrap does not read asks for an update, and a
+ * dependency with nothing that says how to build it asks for a definition.
+ */
+TEST_F(CliE2ETest, ReportsALockfileItCannotReadAndADependencyItCannotBuild)
+{
+    writeFile("mylib/scrap.toml", MylibManifest);
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    writeFile("app/scrap.lock", "version = 2\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto newer = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(newer.exitedNormally) << newer.stderrText;
+    EXPECT_NE(newer.exitCode, 0);
+    EXPECT_NE(newer.stderrText.find("is format 2, which this version of scrap does not read; update scrap"), std::string::npos) << newer.stderrText;
+
+    std::filesystem::remove(app / "scrap.lock");
+    writeFile("headers/include/headers.h", "\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "headers = { path = \"../headers\" }\n");
+    auto bare = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(bare.exitedNormally) << bare.stderrText;
+    EXPECT_NE(bare.exitCode, 0);
+    EXPECT_NE(bare.stderrText.find("hint: define how to build it in [dependencies.headers.lib]"), std::string::npos) << bare.stderrText;
+}
+
+/**
+ * A key a dependency does not take lists the keys it does, and a key a
+ * later scrap reads asks for an update.
+ */
+TEST_F(CliE2ETest, ReportsADependencyKeyItDoesNotRead)
+{
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "fmt = { git = \"https://example.com/fmt.git\", tags = \"v2.5.0\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto unknown = runScrap({ "build" }, { realCompiler() }, app);
+
+    ASSERT_TRUE(unknown.exitedNormally) << unknown.stderrText;
+    EXPECT_NE(unknown.exitCode, 0);
+    EXPECT_NE(unknown.stderrText.find("tags"), std::string::npos) << unknown.stderrText;
+    EXPECT_NE(unknown.stderrText.find("dependencies.fmt.tags: unknown key; expected one of git tag branch rev url sha256 path public build libs cmake-args lib"), std::string::npos) << unknown.stderrText;
+
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "fmt = { git = \"https://example.com/fmt.git\", features = [\"x\"] }\n");
+    auto later = runScrap({ "build" }, { realCompiler() }, app);
+
+    ASSERT_TRUE(later.exitedNormally) << later.stderrText;
+    EXPECT_NE(later.exitCode, 0);
+    EXPECT_NE(later.stderrText.find("update scrap"), std::string::npos) << later.stderrText;
+}
+
+/**
+ * A project left without dependencies has its scrap.lock removed.
+ */
+TEST_F(CliE2ETest, RemovesTheLockfileOfAProjectWithoutDependencies)
+{
+    writeFile("mylib/scrap.toml", MylibManifest);
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto with = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+    ASSERT_EQ(with.exitCode, 0) << with.stderrText;
+    ASSERT_TRUE(std::filesystem::exists(app / "scrap.lock"));
+
+    writeFile("app/scrap.toml", AppManifest);
+    auto without = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_EQ(without.exitCode, 0) << without.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+}
+
+/**
+ * scrap check analyzes the sources of the project alone; those of its
+ * dependencies are compiled into the database but not analyzed.
+ */
+TEST_F(CliE2ETest, CheckLeavesTheSourcesOfDependenciesUnanalyzed)
+{
+    makeDummy("clang-tidy", stubClangTidy(_root));
+    writeFile("mylib/scrap.toml", MylibManifest);
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "check", "-j", "1" }, { "PATH=" + (_root / "bin").string() + ":/usr/bin:/bin", realCompiler() }, app);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_EQ(readFile("check-calls"), "--quiet -p=build/debug src/main.cpp\n");
+    EXPECT_NE(readFile("app/build/debug/compile_commands.json").find("\"file\": \"../mylib/src/answer.cpp\""), std::string::npos);
+}

@@ -109,11 +109,16 @@ scrap_apply_compile_settings(scrap_registry WARNINGS_AS_ERRORS)
 # Project configuration (scrap.toml)
 add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DefaultTemplate.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyGraph.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyUse.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DirectoryWalk.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FileSelection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FormattedFiles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/LanguageStandard.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/Lockfile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestError.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestFields.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ProjectCreator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ProjectFileSystem.cpp
@@ -276,6 +281,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainInfoCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DefaultHelpRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DefaultVersionRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyDiagnostic.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalMetadataProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
@@ -297,6 +303,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectCompiles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectEnvironment.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/EnvironmentText.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectDependencies.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectDiagnostic.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectPaths.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectPathsText.cpp

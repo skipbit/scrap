@@ -258,8 +258,8 @@ TEST(ManifestParserTest, AcceptsTablesReservedForLaterVersions)
 name = "my-app"
 version = "0.1.0"
 
-[dependencies]
-fmt = "10.2.1"
+[scripts]
+lint = "scripts/lint.sh"
 )";
 
     const auto manifest = parseManifest(text, ManifestName);

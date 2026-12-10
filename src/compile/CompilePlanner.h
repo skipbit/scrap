@@ -44,6 +44,25 @@ struct BuildSettings {
 };
 
 /**
+ * @brief What compiles the C++ and the C sources of one target.
+ */
+struct TargetLanguages {
+    CxxCompileSettings cxx;
+    std::optional<CCompileSettings> c;  ///< Present when the build has C settings.
+};
+
+/**
+ * @brief Decide what compiles the sources of a target: the languages of the
+ *        build, at the standards of the project of the target.
+ *
+ * @param settings What the commands of the build share.
+ * @param entry The target, as collectSources() returned it.
+ * @return The languages of @p settings, at the standards of the dependency
+ *         when @p entry is the target of one.
+ */
+[[nodiscard]] TargetLanguages languagesOf(const BuildSettings& settings, const Project::TargetSources& entry);
+
+/**
  * @brief Decide the command that compiles each source of each target.
  *
  * Each command runs in the project root and names the source and the object
@@ -70,13 +89,21 @@ struct BuildSettings {
  *
  * The settings of the target follow: its include directories, then its
  * defines, then its compile flags. Within each kind come the target's own,
- * then its public ones, then the public ones of the library an executable
- * uses. A define is joined to -D, and a flag goes on as written.
+ * then its public ones, then the public ones of each library it uses, in
+ * the order of its uses. A define is joined to -D, and a flag goes on as
+ * written.
  *
  * Where the driver knows how, the compiler is then asked to list what the
  * compilation read in the object file's path with .d added. The source and
  * the object file come last. Each command also holds the directories it
  * names for headers: include/, then those of the settings, in their order.
+ *
+ * The target of a dependency is placed by where the dependency is: its
+ * sources, its include/ and the directories of its settings are taken
+ * against its root, it is compiled at the standards its project states, and
+ * what it builds is written below deps/<name>/ in the build directory. What
+ * uses a library of another project also searches the include/ of that
+ * project, before the directories of its public settings.
  *
  * @param settings What the commands of the build share.
  * @param targets Each target with its sources, as collectSources() returned them.
@@ -106,8 +133,9 @@ struct BuildSettings {
 /**
  * @brief Decide the command that archives each library.
  *
- * A library is written to lib/lib<target>.a in the build directory, from the
- * object files planCompileCommands() gives its sources, in the same order.
+ * A library is written to lib/lib<target>.a in the build directory, or below
+ * deps/<name>/ there for a dependency, from the object files
+ * planCompileCommands() gives its sources, in the same order.
  * The command also holds those object files as its inputs.
  *
  * @param settings What the commands of the build share.
@@ -128,11 +156,11 @@ struct BuildSettings {
  * linker whole, so a comma in one does not split it. The link arguments of
  * the settings follow as written. It is linked from the object files
  * planCompileCommands() gives its sources, in the same order,
- * followed by the library among @p targets, if any: an executable uses the
- * library of its project without naming it. The link flags of the
- * executable come next, then the public ones of that library, after every
- * archive so a -l among them resolves what the archive needs. The command
- * also holds the object files and the library as its inputs.
+ * followed by the libraries among @p targets it links, in the order of its
+ * links. The link flags of the executable come next, then the public ones of
+ * those libraries, after every archive so a -l among them resolves what an
+ * archive needs. The command also holds the object files and the libraries
+ * as its inputs.
  *
  * @param settings What the commands of the build share.
  * @param targets Each target with its sources, as collectSources() returned them.

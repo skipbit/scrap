@@ -122,26 +122,14 @@ std::expected<std::vector<Project::Target>, int> chooseTargets(const Project::Lo
 }
 
 /**
- * The sources of the targets among @p chosen.
+ * The sources of the targets of the project among @p chosen, and of every
+ * dependency, which the targets of the project use.
  */
 std::vector<Project::TargetSources> sourcesOf(const std::vector<Project::TargetSources>& sources, const std::vector<Project::Target>& chosen)
 {
     std::vector<Project::TargetSources> kept;
     std::ranges::copy_if(sources, std::back_inserter(kept), [&](const Project::TargetSources& each) {
-        return namesOneOf(chosen, each.target.name);
-    });
-    return kept;
-}
-
-/**
- * The commands among @p commands that compile a source of the targets among
- * @p chosen, in their order.
- */
-std::vector<Compile::CompileCommand> commandsOf(const std::vector<Compile::CompileCommand>& commands, const std::vector<Project::Target>& chosen)
-{
-    std::vector<Compile::CompileCommand> kept;
-    std::ranges::copy_if(commands, std::back_inserter(kept), [&](const Compile::CompileCommand& each) {
-        return namesOneOf(chosen, each.target);
+        return each.dependency.has_value() || namesOneOf(chosen, each.target.name);
     });
     return kept;
 }
@@ -235,10 +223,11 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
 
     // The database covers every target, so it does not change with the one
     // asked for; only the targets chosen are compiled and linked.
+    const std::vector<Project::TargetSources> kept = sourcesOf(compiles->sources, *chosen);
     const auto built = runBuild(env,
                                 compiles->settings,
-                                commandsOf(compiles->commands, *chosen),
-                                sourcesOf(compiles->sources, *chosen),
+                                Compile::planCompileCommands(compiles->settings, kept),
+                                kept,
                                 jobs.value_or(Build::availableParallelism()));
     if (! built.has_value()) {
         return std::unexpected(built.error());

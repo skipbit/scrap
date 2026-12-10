@@ -54,6 +54,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/CLI11ParserAdapterTest.cpp
     unit/command/DefaultHelpRendererTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
+    unit/command/DependencyDiagnosticTest.cpp
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
@@ -178,10 +179,14 @@ scrap_add_unit_test(install SOURCES
 )
 
 scrap_add_unit_test(project SOURCES
+    unit/project/DependencyGraphTest.cpp
+    unit/project/DependencyParserTest.cpp
+    unit/project/DependencyUseTest.cpp
     unit/project/DirectoryWalkTest.cpp
     unit/project/DiskProjectFileSystemTest.cpp
     unit/project/FileSelectionTest.cpp
     unit/project/FormattedFilesTest.cpp
+    unit/project/LockfileTest.cpp
     unit/project/ManifestParserTest.cpp
     unit/project/ManifestSearch.cpp
     unit/project/ProjectCreatorTest.cpp
