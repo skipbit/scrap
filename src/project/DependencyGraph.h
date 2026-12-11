@@ -1,5 +1,6 @@
 #pragma once
 
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 
@@ -13,16 +14,18 @@
 namespace scrap::Project {
 
 /**
- * @brief A dependency of the graph of a project, read as the scrap project
- *        it is.
+ * @brief A dependency of the graph of a project, and what its build reads.
  */
 struct ResolvedDependency {
     std::string name;
     /// Where it is, as the commands of the build name it: relative to the
     /// project root and lexically normal, or absolute.
     std::filesystem::path root;
-    Manifest manifest;
-    Target library;  ///< The one library it builds.
+    Target library;                        ///< The one library it builds.
+    std::vector<Target> targets;           ///< Every target of its project, whose sources are collected together.
+    std::vector<Dependency> dependencies;  ///< Those it declares itself.
+    LanguageStandard standard = LanguageStandard::Cxx23;
+    CStandard cStandard = CStandard::C17;
 };
 
 /**

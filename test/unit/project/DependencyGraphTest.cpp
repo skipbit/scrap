@@ -1,5 +1,6 @@
 #include "project/DependencyGraph.h"
 
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ManifestParser.h"
@@ -7,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -78,7 +80,6 @@ TEST(DependencyGraphTest, ListsEachDependencyAfterThoseItUses)
     EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "b", "a" }));
     EXPECT_EQ(graph->dependencies[0].root, std::filesystem::path{ "../b" });
     EXPECT_EQ(graph->dependencies[1].root, std::filesystem::path{ "../a" });
-    EXPECT_EQ(graph->dependencies[1].manifest.package.name, "a");
 }
 
 /**
@@ -96,6 +97,34 @@ TEST(DependencyGraphTest, CarriesTheLibraryOfEachDependency)
     ASSERT_EQ(graph->dependencies.size(), 1U);
     EXPECT_EQ(graph->dependencies[0].library.kind, TargetKind::Library);
     EXPECT_EQ(graph->dependencies[0].library.name, "a");
+}
+
+/**
+ * A dependency carries what its build reads from its manifest: every
+ * target, the dependencies it declares and its standards.
+ */
+TEST(DependencyGraphTest, CarriesWhatTheBuildOfEachDependencyReads)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../a\" }\n");
+    workspace.writeFile("a/scrap.toml",
+                        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nstd = \"20\"\nc-std = \"11\"\n\n"
+                        "[[lib]]\nname = \"a\"\n\n[[bin]]\nname = \"tool\"\nsrc = \"src/tool.cpp\"\n\n"
+                        "[dependencies]\nb = { path = \"../b\" }\n");
+    writeLibrary(workspace, "b", "b");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(graph->dependencies.size(), 2U);
+    const ResolvedDependency& dependency = graph->dependencies[1];
+    ASSERT_EQ(dependency.targets.size(), 2U);
+    EXPECT_TRUE(std::ranges::contains(dependency.targets, "a", &Target::name));
+    EXPECT_TRUE(std::ranges::contains(dependency.targets, "tool", &Target::name));
+    ASSERT_EQ(dependency.dependencies.size(), 1U);
+    EXPECT_EQ(dependency.dependencies[0].name, "b");
+    EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
+    EXPECT_EQ(dependency.cStandard, CStandard::C11);
 }
 
 /**

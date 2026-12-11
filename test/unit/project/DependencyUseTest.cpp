@@ -39,13 +39,12 @@ ResolvedDependency resolved(const std::string& name, std::vector<Dependency> dep
     ResolvedDependency dependency;
     dependency.name = name;
     dependency.root = "../" + name;
-    dependency.manifest.package.name = name;
     Target library;
     library.kind = TargetKind::Library;
     library.name = "lib" + name;
-    dependency.manifest.targets = { library };
+    dependency.targets = { library };
     dependency.library = library;
-    dependency.manifest.dependencies = std::move(dependencies);
+    dependency.dependencies = std::move(dependencies);
     return dependency;
 }
 
@@ -144,8 +143,8 @@ TEST(DependencyUseTest, AppendsLibrariesToTheTargetsOfTheProject)
 TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
 {
     ResolvedDependency dependency = resolved("a", { dependencyOn("b", true) });
-    dependency.manifest.package.standard = LanguageStandard::Cxx20;
-    dependency.manifest.package.cStandard = CStandard::C11;
+    dependency.standard = LanguageStandard::Cxx20;
+    dependency.cStandard = CStandard::C11;
     const DependencyGraph graph{ .dependencies = { resolved("b"), dependency } };
     TargetSources collected = targetOf("liba", TargetKind::Library);
     collected.sources = { "src/a.cpp" };

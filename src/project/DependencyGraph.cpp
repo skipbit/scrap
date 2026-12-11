@@ -203,7 +203,13 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
         Visit& visit = resolution.visits.back();
         if (visit.next == visit.manifest.dependencies.size()) {
             if (resolution.visits.size() > 1) {
-                resolution.graph.dependencies.push_back(ResolvedDependency{ .name = std::move(visit.name), .root = std::move(visit.root), .manifest = std::move(visit.manifest), .library = std::move(visit.library) });
+                resolution.graph.dependencies.push_back(ResolvedDependency{ .name = std::move(visit.name),
+                                                                            .root = std::move(visit.root),
+                                                                            .library = std::move(visit.library),
+                                                                            .targets = std::move(visit.manifest.targets),
+                                                                            .dependencies = std::move(visit.manifest.dependencies),
+                                                                            .standard = visit.manifest.package.standard,
+                                                                            .cStandard = visit.manifest.package.cStandard });
             }
             resolution.visits.pop_back();
             continue;

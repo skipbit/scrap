@@ -44,7 +44,7 @@ std::vector<LibraryName> librariesReaching(const std::vector<Dependency>& depend
             continue;
         }
         reached.push_back(libraryOf(*resolved));
-        for (const Dependency& forwarded : std::views::reverse(resolved->manifest.dependencies)) {
+        for (const Dependency& forwarded : std::views::reverse(resolved->dependencies)) {
             if (forwarded.forwardsPublicSettings) {
                 pending.push_back(&forwarded);
             }
@@ -78,11 +78,11 @@ std::vector<TargetSources> withLibrariesOfDependencies(std::vector<TargetSources
 
 TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const DependencyGraph& graph, TargetSources collected)
 {
-    collected.uses = librariesReaching(dependency.manifest.dependencies, graph);
+    collected.uses = librariesReaching(dependency.dependencies, graph);
     collected.dependency = DependencyPlacement{ .name = dependency.name,
                                                 .root = dependency.root,
-                                                .standard = dependency.manifest.package.standard,
-                                                .cStandard = dependency.manifest.package.cStandard };
+                                                .standard = dependency.standard,
+                                                .cStandard = dependency.cStandard };
     return collected;
 }
 

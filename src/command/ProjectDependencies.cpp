@@ -31,7 +31,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
 {
     // Every target is collected, so the library leaves out the entry points
     // of the executables of the dependency.
-    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), dependency.manifest.targets);
+    auto collected = Project::collectSources((project.root / dependency.root).lexically_normal(), dependency.targets);
     if (! collected.has_value()) {
         std::cerr << renderSourceCollectionError(collected.error());
         return std::unexpected(1);
