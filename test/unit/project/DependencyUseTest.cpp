@@ -169,10 +169,10 @@ TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
  */
 TEST(DependencyUseTest, ListsTheSourcesOfADefinitionOnceInOrder)
 {
-    ResolvedDependency dependency = resolved("a");
-    dependency.listedSources = std::vector<std::filesystem::path>{ "src/b.cc", "./src/a.cc", "src/x/../b.cc" };
+    const ResolvedDependency dependency = resolved("a");
+    const std::vector<std::filesystem::path> listed{ "src/b.cc", "./src/a.cc", "src/x/../b.cc" };
 
-    const TargetSources entry = definedLibraryTarget(dependency);
+    const TargetSources entry = definedLibraryTarget(dependency.library, listed);
 
     EXPECT_EQ(entry.target.name, "liba");
     EXPECT_EQ(entry.sources, (std::vector<std::filesystem::path>{ "src/a.cc", "src/b.cc" }));

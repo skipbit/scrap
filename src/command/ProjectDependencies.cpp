@@ -48,7 +48,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
                                                            const Project::ResolvedDependency& dependency,
                                                            const Project::DependencyGraph& graph)
 {
-    auto library = dependency.listedSources.has_value() ? Project::definedLibraryTarget(dependency) : collectedLibraryTarget(project, dependency);
+    auto library = dependency.listedSources.has_value() ? Project::definedLibraryTarget(dependency.library, *dependency.listedSources) : collectedLibraryTarget(project, dependency);
     if (! library.has_value()) {
         return std::unexpected(library.error());
     }

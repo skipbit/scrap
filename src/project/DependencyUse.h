@@ -57,9 +57,11 @@ namespace scrap::Project {
  *        the sources the definition lists, each once, normalized and
  *        sorted.
  *
- * @param dependency A dependency of the graph that has listed sources.
+ * @param library The library the definition describes.
+ * @param sources The sources the definition lists, relative to the root of the
+ *                dependency.
  */
-[[nodiscard]] TargetSources definedLibraryTarget(const ResolvedDependency& dependency);
+[[nodiscard]] TargetSources definedLibraryTarget(const Target& library, const std::vector<std::filesystem::path>& sources);
 
 /**
  * @brief The library target of @p dependency, placed where the dependency
