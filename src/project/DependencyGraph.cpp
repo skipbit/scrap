@@ -147,7 +147,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                .dependencies = {},
                                .standard = resolution.standard,
                                .cStandard = resolution.cStandard,
-                               .listedSources = definition.sources };
+                               .listedSources = definition.sources,
+                               .takesProjectStandards = true };
 }
 
 /**
@@ -190,7 +191,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
                                .dependencies = std::move(manifest->dependencies),
                                .standard = manifest->package.standard,
                                .cStandard = manifest->package.cStandard,
-                               .listedSources = std::nullopt };
+                               .listedSources = std::nullopt,
+                               .takesProjectStandards = false };
 }
 
 /**

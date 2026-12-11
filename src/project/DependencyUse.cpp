@@ -98,7 +98,8 @@ TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const De
     collected.dependency = DependencyPlacement{ .name = dependency.name,
                                                 .root = dependency.root,
                                                 .standard = dependency.standard,
-                                                .cStandard = dependency.cStandard };
+                                                .cStandard = dependency.cStandard,
+                                                .takesProjectStandards = dependency.takesProjectStandards };
     return collected;
 }
 

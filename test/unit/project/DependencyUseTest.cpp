@@ -145,6 +145,7 @@ TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
     ResolvedDependency dependency = resolved("a", { dependencyOn("b", true) });
     dependency.standard = LanguageStandard::Cxx20;
     dependency.cStandard = CStandard::C11;
+    dependency.takesProjectStandards = true;
     const DependencyGraph graph{ .dependencies = { resolved("b"), dependency } };
     TargetSources collected = targetOf("liba", TargetKind::Library);
     collected.sources = { "src/a.cpp" };
@@ -159,6 +160,7 @@ TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
     EXPECT_EQ(entry.dependency->root, std::filesystem::path{ "../a" });
     EXPECT_EQ(entry.dependency->standard, LanguageStandard::Cxx20);
     EXPECT_EQ(entry.dependency->cStandard, CStandard::C11);
+    EXPECT_TRUE(entry.dependency->takesProjectStandards);
 }
 
 /**

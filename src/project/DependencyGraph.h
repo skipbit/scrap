@@ -30,6 +30,8 @@ struct ResolvedDependency {
     /// The sources its definition lists, relative to its root; nothing when
     /// those of its targets are collected.
     std::optional<std::vector<std::filesystem::path>> listedSources;
+    /// Whether its standards are those of the project rather than its own.
+    bool takesProjectStandards = false;
 };
 
 /**

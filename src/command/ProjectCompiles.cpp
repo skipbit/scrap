@@ -209,13 +209,14 @@ bool supportsTheStandardOf(const Compile::LanguageSettings<Standard>& language, 
 /**
  * Whether the compilers of @p settings can build the standards the project
  * of each dependency among @p sources states. Each one that cannot is
- * reported, so all are known at once.
+ * reported, so all are known at once. A dependency built at the standards
+ * of the project is left to the check of the project.
  */
 bool supportsTheStandardsOfDependencies(const Compile::BuildSettings& settings, const std::vector<Project::TargetSources>& sources)
 {
     bool supported = true;
     for (const Project::TargetSources& entry : sources) {
-        if (! entry.dependency.has_value()) {
+        if (! entry.dependency.has_value() || entry.dependency->takesProjectStandards) {
             continue;
         }
         const Compile::TargetLanguages languages = Compile::languagesOf(settings, entry);

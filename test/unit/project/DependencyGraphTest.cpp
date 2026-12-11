@@ -125,6 +125,7 @@ TEST(DependencyGraphTest, CarriesWhatTheBuildOfEachDependencyReads)
     EXPECT_EQ(dependency.dependencies[0].name, "b");
     EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
     EXPECT_EQ(dependency.cStandard, CStandard::C11);
+    EXPECT_FALSE(dependency.takesProjectStandards);
 }
 
 /**
@@ -157,6 +158,7 @@ TEST(DependencyGraphTest, BuildsADependencyFromItsDefinition)
     EXPECT_TRUE(dependency.dependencies.empty());
     EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
     EXPECT_EQ(dependency.cStandard, CStandard::C11);
+    EXPECT_TRUE(dependency.takesProjectStandards);
 }
 
 /**
