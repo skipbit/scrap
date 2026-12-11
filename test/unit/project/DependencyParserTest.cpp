@@ -200,7 +200,11 @@ TEST(DependencyParserTest, ReportsHowADependencyCannotBeBuilt)
     EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\n[dependencies.a.lib]\nname = \"a\"\n"),
               "scrap.toml:7:8: error: dependencies.a.lib.name: unknown key; expected one of src include-dirs defines compile-flags c-compile-flags cpp-compile-flags public");
     EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\n[dependencies.a.lib]\nsrc = [\"../x.cc\"]\n"),
-              "scrap.toml:7:8: error: dependencies.a.lib.src: must not leave the project root");
+              "scrap.toml:7:8: error: dependencies.a.lib.src: must not leave the root of the dependency");
+    EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\n[dependencies.a.lib]\ninclude-dirs = [\"/usr/include\"]\n"),
+              "scrap.toml:7:17: error: dependencies.a.lib.include-dirs: must be relative to the root of the dependency");
+    EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\n[dependencies.a.lib.public]\ninclude-dirs = [\"..\"]\n"),
+              "scrap.toml:7:17: error: dependencies.a.lib.public.include-dirs: must not leave the root of the dependency");
     EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\nbuild = \"cmake\"\n[dependencies.a.lib]\nsrc = [\"x.cc\"]\n"),
               "scrap.toml:7:1: error: dependencies.a.lib: is not used, as build = \"cmake\" has CMake build the dependency; remove one of them");
 }

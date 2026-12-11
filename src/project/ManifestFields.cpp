@@ -108,15 +108,18 @@ std::expected<void, ManifestError> validateName(const std::filesystem::path& fil
     return {};
 }
 
-std::expected<void, ManifestError> validateProjectPath(const std::filesystem::path& file, const StringField& field, std::string key)
+std::expected<void, ManifestError> validatePathInside(const std::filesystem::path& file,
+                                                      const StringField& field,
+                                                      std::string key,
+                                                      std::string_view root)
 {
     const std::filesystem::path path{ field.value };
     if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) {
-        return std::unexpected(errorAt(file, *field.node, std::move(key), "must be relative to the project root"));
+        return std::unexpected(errorAt(file, *field.node, std::move(key), "must be relative to " + std::string{ root }));
     }
     for (const std::filesystem::path& part : path) {
         if (part == "..") {
-            return std::unexpected(errorAt(file, *field.node, std::move(key), "must not leave the project root"));
+            return std::unexpected(errorAt(file, *field.node, std::move(key), "must not leave " + std::string{ root }));
         }
     }
     if (hasControlCharacter(field.value)) {
@@ -195,7 +198,8 @@ std::expected<std::vector<std::string>, ManifestError> readStrings(const std::fi
 
 std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem::path& file,
                                                            const toml::table& table,
-                                                           std::string_view prefix)
+                                                           std::string_view prefix,
+                                                           std::string_view root)
 {
     TargetSettings settings;
 
@@ -204,7 +208,7 @@ std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem
         return std::unexpected(includeDirectories.error());
     }
     for (const StringField& field : *includeDirectories) {
-        if (auto valid = validateProjectPath(file, field, dotted(prefix, "include-dirs")); ! valid.has_value()) {
+        if (auto valid = validatePathInside(file, field, dotted(prefix, "include-dirs"), root); ! valid.has_value()) {
             return std::unexpected(valid.error());
         }
         settings.includeDirectories.emplace_back(field.value);
@@ -240,7 +244,8 @@ std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem
 
 std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::filesystem::path& file,
                                                                  const toml::table& entry,
-                                                                 std::string_view key)
+                                                                 std::string_view key,
+                                                                 std::string_view root)
 {
     const toml::node* node = entry.get("public");
     if (node == nullptr) {
@@ -254,7 +259,7 @@ std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::file
     if (auto known = rejectUnknownKeys(file, *table, prefix, KnownPublicKeys); ! known.has_value()) {
         return std::unexpected(known.error());
     }
-    return parseSettings(file, *table, prefix);
+    return parseSettings(file, *table, prefix, root);
 }
 
 }  // namespace scrap::Project

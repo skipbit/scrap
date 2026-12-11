@@ -38,6 +38,9 @@ constexpr std::array<std::string_view, 3> GitPointKeys{ "tag", "branch", "rev" }
 /// Keys the lib table of an entry takes: those of [[lib]] but name.
 constexpr std::array<std::string_view, 7> KnownDefinitionKeys{ "src", "include-dirs", "defines", "compile-flags", "c-compile-flags", "cpp-compile-flags", "public" };
 
+/// What the paths of a definition are relative to, as a message names it.
+constexpr std::string_view DependencyRoot = "the root of the dependency";
+
 /// The way to build that build names.
 constexpr std::string_view CmakeBuild = "cmake";
 
@@ -272,17 +275,17 @@ std::expected<std::optional<LibraryDefinition>, ManifestError> parseDefinition(c
     }
     LibraryDefinition definition;
     for (const StringField& source : *sources) {
-        if (auto valid = validateProjectPath(file, source, dotted(key, "src")); ! valid.has_value()) {
+        if (auto valid = validatePathInside(file, source, dotted(key, "src"), DependencyRoot); ! valid.has_value()) {
             return std::unexpected(valid.error());
         }
         definition.sources.emplace_back(source.value);
     }
-    auto settings = parseSettings(file, *table, key);
+    auto settings = parseSettings(file, *table, key, DependencyRoot);
     if (! settings.has_value()) {
         return std::unexpected(settings.error());
     }
     definition.settings = std::move(*settings);
-    auto publicSettings = parsePublicSettings(file, *table, key);
+    auto publicSettings = parsePublicSettings(file, *table, key, DependencyRoot);
     if (! publicSettings.has_value()) {
         return std::unexpected(publicSettings.error());
     }

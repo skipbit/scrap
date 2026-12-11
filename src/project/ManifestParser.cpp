@@ -47,6 +47,9 @@ constexpr std::array<std::string_view, 8> KnownLibraryKeys{ "name", "src", "incl
 /// Keys the [toolchain] table recognises.
 constexpr std::array<std::string_view, 1> KnownToolchainKeys{ "name" };
 
+/// What the paths of a target are relative to, as a message names it.
+constexpr std::string_view ProjectRoot = "the project root";
+
 /// A table that names the tool a command runs and one string scrap hands it as written.
 struct ToolTable {
     std::string_view name;     ///< The table, as scrap.toml writes it.
@@ -231,7 +234,7 @@ std::expected<std::filesystem::path, ManifestError> parseSource(const std::files
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    if (auto valid = validateProjectPath(file, *source, dotted(key, "src")); ! valid.has_value()) {
+    if (auto valid = validatePathInside(file, *source, dotted(key, "src"), ProjectRoot); ! valid.has_value()) {
         return std::unexpected(valid.error());
     }
     if (kind == TargetKind::Library) {
@@ -275,11 +278,11 @@ std::expected<void, ManifestError> parseTargetEntry(const std::filesystem::path&
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    auto settings = parseSettings(file, table, key);
+    auto settings = parseSettings(file, table, key, ProjectRoot);
     if (! settings.has_value()) {
         return std::unexpected(settings.error());
     }
-    auto publicSettings = parsePublicSettings(file, table, key);
+    auto publicSettings = parsePublicSettings(file, table, key, ProjectRoot);
     if (! publicSettings.has_value()) {
         return std::unexpected(publicSettings.error());
     }
