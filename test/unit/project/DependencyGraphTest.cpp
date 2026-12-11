@@ -218,6 +218,30 @@ TEST(DependencyGraphTest, ReadsAManifestBesideADefinitionForItsNameAlone)
 }
 
 /**
+ * A manifest beside a definition that this version cannot read as a project
+ * still gives its name; one that is not TOML is reported.
+ */
+TEST(DependencyGraphTest, TakesTheNameOfAManifestBesideADefinitionItCannotReadOtherwise)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n");
+    workspace.writeFile("a/scrap.toml", "[package]\nname = \"a\"\nstd = \"99\"\n\n[newer-table]\nkey = 1\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "a" }));
+
+    workspace.writeFile("a/scrap.toml", "[package\n");
+    const auto broken = graphOf(workspace, "app");
+
+    ASSERT_FALSE(broken.has_value());
+    const auto* invalid = std::get_if<DependencyManifestInvalid>(&broken.error());
+    ASSERT_NE(invalid, nullptr) << broken.error().index();
+    EXPECT_EQ(invalid->request.name, "a");
+}
+
+/**
  * A definition still needs the directory it is applied to.
  */
 TEST(DependencyGraphTest, ReportsADefinitionWithoutItsDirectory)

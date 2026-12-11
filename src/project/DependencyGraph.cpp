@@ -127,6 +127,22 @@ std::expected<Manifest, DependencyGraphError> loadManifestNamed(const Dependency
 }
 
 /**
+ * Check that the manifest in @p directory names the dependency @p request
+ * names, reading nothing else of it.
+ */
+std::expected<void, DependencyGraphError> checkPackageName(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    auto name = loadPackageName(directory / ManifestFileName);
+    if (! name.has_value()) {
+        return std::unexpected(DependencyManifestInvalid{ .request = request, .error = std::move(name.error()) });
+    }
+    if (*name != request.name) {
+        return std::unexpected(DependencyNamedOtherwise{ .request = request, .packageName = std::move(*name) });
+    }
+    return {};
+}
+
+/**
  * The dependency @p request names, built from @p definition at the standards
  * of @p declarer. A manifest in @p directory is read only for its name.
  */
@@ -140,8 +156,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
         return std::unexpected(found.error());
     }
     if (*found) {
-        if (auto manifest = loadManifestNamed(request, directory); ! manifest.has_value()) {
-            return std::unexpected(std::move(manifest.error()));
+        if (auto named = checkPackageName(request, directory); ! named.has_value()) {
+            return std::unexpected(std::move(named.error()));
         }
     }
     const Target library{ .kind = TargetKind::Library,
