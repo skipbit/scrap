@@ -162,6 +162,21 @@ TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
 }
 
 /**
+ * The library of a dependency built from its definition has the sources it
+ * lists, each once, normalized and sorted.
+ */
+TEST(DependencyUseTest, ListsTheSourcesOfADefinitionOnceInOrder)
+{
+    ResolvedDependency dependency = resolved("a");
+    dependency.listedSources = std::vector<std::filesystem::path>{ "src/b.cc", "./src/a.cc", "src/x/../b.cc" };
+
+    const TargetSources entry = definedLibraryTarget(dependency);
+
+    EXPECT_EQ(entry.target.name, "liba");
+    EXPECT_EQ(entry.sources, (std::vector<std::filesystem::path>{ "src/a.cc", "src/b.cc" }));
+}
+
+/**
  * The lockfile fixes each dependency by the directory it is in, in the order
  * of their names.
  */

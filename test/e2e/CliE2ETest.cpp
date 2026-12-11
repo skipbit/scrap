@@ -6325,6 +6325,49 @@ TEST_F(CliE2ETest, BuildsAScrapProjectAtAPathAsADependency)
 }
 
 /**
+ * A dependency with a definition is built from the sources it lists alone,
+ * with its own settings and its public ones, at the standard of the project,
+ * and scrap.lock names it by its path.
+ */
+TEST_F(CliE2ETest, BuildsADependencyFromItsDefinition)
+{
+    // The tree of a library that compiles its sources through one file, with
+    // a program beside them, as upstream trees often are.
+    writeFile("upstream/src/all.cc", "#include \"half.cc\"\n#include \"answer.cc\"\n");
+    writeFile("upstream/src/half.cc", "#include \"internal.h\"\n#include <upstream/answer.h>\nnamespace upstream { int half() { return HALF; } }\n");
+    writeFile("upstream/src/answer.cc",
+              "#include <upstream/answer.h>\nstatic_assert(__cplusplus == 202002L);\nnamespace upstream { int answer() { return half() * 2; } }\n");
+    writeFile("upstream/src/main.cc", "int main() { return 3; }\n");
+    writeFile("upstream/private/internal.h", "#define HALF 21\n");
+    writeFile("upstream/include/upstream/answer.h", "namespace upstream { int half(); int answer(); }\n");
+    writeFile("app/scrap.toml",
+              "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"20\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+              "[dependencies.upstream]\npath = \"../upstream\"\n\n"
+              "[dependencies.upstream.lib]\nsrc = [\"src/all.cc\"]\ninclude-dirs = [\"private\"]\n\n"
+              "[dependencies.upstream.lib.public]\ninclude-dirs = [\"include\"]\ndefines = [\"UPSTREAM_SHARED\"]\n");
+    writeFile("app/src/main.cpp",
+              "#include <upstream/answer.h>\n"
+              "#ifndef UPSTREAM_SHARED\n#error the public settings of upstream are missing\n#endif\n"
+              "#ifdef HALF\n#error the private settings of upstream reached its user\n#endif\n"
+              "int main() { return upstream::answer() == 42 ? 0 : 1; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Compiling upstream (../upstream/src/all.cc)\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../upstream/src/half.cc"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../upstream/src/main.cc"), std::string::npos) << result.stderrText;
+    EXPECT_TRUE(std::filesystem::is_regular_file(app / "build" / "debug" / "deps" / "upstream" / "lib" / "libupstream.a"));
+    EXPECT_FALSE(std::filesystem::exists(_root / "upstream" / "build"));
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\nname = 'upstream'\npath = '../upstream'\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
  * The library of a dependency leaves out the entry points of its own
  * executables, as the library of a project does.
  */

@@ -128,6 +128,85 @@ TEST(DependencyGraphTest, CarriesWhatTheBuildOfEachDependencyReads)
 }
 
 /**
+ * A dependency with a definition is built from it as a library named after
+ * the dependency, at the standards of the project and with no dependencies.
+ */
+TEST(DependencyGraphTest, BuildsADependencyFromItsDefinition)
+{
+    const TempDirectory workspace;
+    workspace.writeFile("app/scrap.toml",
+                        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"20\"\nc-std = \"11\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+                        "[dependencies.up]\npath = \"../upstream\"\n"
+                        "[dependencies.up.lib]\nsrc = [\"src/all.cc\"]\ninclude-dirs = [\"private\"]\n"
+                        "[dependencies.up.lib.public]\ninclude-dirs = [\"include\"]\n");
+    workspace.writeFile("upstream/src/all.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(graph->dependencies.size(), 1U);
+    const ResolvedDependency& dependency = graph->dependencies[0];
+    EXPECT_EQ(dependency.name, "up");
+    EXPECT_EQ(dependency.root, std::filesystem::path{ "../upstream" });
+    EXPECT_EQ(dependency.library.kind, TargetKind::Library);
+    EXPECT_EQ(dependency.library.name, "up");
+    EXPECT_EQ(dependency.library.settings.includeDirectories, (std::vector<std::filesystem::path>{ "private" }));
+    EXPECT_EQ(dependency.library.publicSettings.includeDirectories, (std::vector<std::filesystem::path>{ "include" }));
+    EXPECT_EQ(dependency.listedSources, (std::vector<std::filesystem::path>{ "src/all.cc" }));
+    EXPECT_TRUE(dependency.targets.empty());
+    EXPECT_TRUE(dependency.dependencies.empty());
+    EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
+    EXPECT_EQ(dependency.cStandard, CStandard::C11);
+}
+
+/**
+ * A manifest beside a definition is read for its name alone: its standards
+ * and dependencies are not taken, and another name is reported.
+ */
+TEST(DependencyGraphTest, ReadsAManifestBesideADefinitionForItsNameAlone)
+{
+    const TempDirectory workspace;
+    const std::string definition = "[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n";
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n" + definition);
+    workspace.writeFile("a/scrap.toml",
+                        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nstd = \"17\"\n\n[[lib]]\nname = \"liba\"\n\n"
+                        "[dependencies]\nmissing = { path = \"../missing\" }\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(graph->dependencies.size(), 1U);
+    EXPECT_EQ(graph->dependencies[0].library.name, "a");
+    EXPECT_TRUE(graph->dependencies[0].dependencies.empty());
+    EXPECT_EQ(graph->dependencies[0].standard, LanguageStandard::Cxx23);
+
+    writeLibrary(workspace, "app", "app", "[dependencies.other]\npath = \"../a\"\n[dependencies.other.lib]\nsrc = [\"src/a.cpp\"]\n");
+    const auto renamed = graphOf(workspace, "app");
+
+    ASSERT_FALSE(renamed.has_value());
+    const auto* named = std::get_if<DependencyNamedOtherwise>(&renamed.error());
+    ASSERT_NE(named, nullptr) << renamed.error().index();
+    EXPECT_EQ(named->request.name, "other");
+    EXPECT_EQ(named->packageName, "a");
+}
+
+/**
+ * A definition still needs the directory it is applied to.
+ */
+TEST(DependencyGraphTest, ReportsADefinitionWithoutItsDirectory)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* unreadable = std::get_if<DependencyUnreadable>(&graph.error());
+    ASSERT_NE(unreadable, nullptr) << graph.error().index();
+    EXPECT_EQ(unreadable->request.name, "a");
+}
+
+/**
  * A path is taken against the project that declares it, and an absolute
  * one as it is.
  */
@@ -320,5 +399,4 @@ TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
     EXPECT_EQ(kindOf("a = { url = \"https://example.org/a.tar.gz\" }\n"), UnbuiltKind::Url);
     EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
     EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
-    EXPECT_EQ(kindOf("[dependencies.lib]\npath = \"../lib\"\n[dependencies.lib.lib]\nsrc = [\"x.cc\"]\n"), UnbuiltKind::Definition);
 }

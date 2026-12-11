@@ -165,8 +165,6 @@ std::string_view describeKind(const Project::UnbuiltKind kind)
         return "is written with url";
     case Project::UnbuiltKind::Cmake:
         return "is built with CMake";
-    case Project::UnbuiltKind::Definition:
-        return "is built from its definition in lib";
     }
     std::unreachable();
 }

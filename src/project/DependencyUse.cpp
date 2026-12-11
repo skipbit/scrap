@@ -5,6 +5,8 @@
 #include "project/SourceCollector.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -74,6 +76,20 @@ std::vector<TargetSources> withLibrariesOfDependencies(std::vector<TargetSources
         }
     }
     return targets;
+}
+
+TargetSources definedLibraryTarget(const ResolvedDependency& dependency)
+{
+    TargetSources entry{ .target = dependency.library, .sources = {}, .uses = {}, .links = {}, .dependency = std::nullopt };
+    if (dependency.listedSources.has_value()) {
+        for (const std::filesystem::path& source : *dependency.listedSources) {
+            entry.sources.push_back(source.lexically_normal());
+        }
+    }
+    std::ranges::sort(entry.sources);
+    const auto repeated = std::ranges::unique(entry.sources);
+    entry.sources.erase(repeated.begin(), repeated.end());
+    return entry;
 }
 
 TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const DependencyGraph& graph, TargetSources collected)

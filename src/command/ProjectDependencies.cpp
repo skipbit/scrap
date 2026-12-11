@@ -21,13 +21,10 @@ namespace scrap::Command {
 namespace {
 
 /**
- * The library target of @p dependency with its sources, placed where the
- * dependency is. Sources that cannot be decided, or a library left with
- * nothing to build it from, are reported.
+ * The library target of the scrap project @p dependency with its sources,
+ * or nothing when they cannot be decided, which is reported.
  */
-std::expected<Project::TargetSources, int> libraryTargetOf(const Project::LoadedProject& project,
-                                                           const Project::ResolvedDependency& dependency,
-                                                           const Project::DependencyGraph& graph)
+std::expected<Project::TargetSources, int> collectedLibraryTarget(const Project::LoadedProject& project, const Project::ResolvedDependency& dependency)
 {
     // Every target is collected, so the library leaves out the entry points
     // of the executables of the dependency.
@@ -39,6 +36,22 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
     const auto library = std::ranges::find(collected->targets, Project::TargetKind::Library, [](const Project::TargetSources& each) {
         return each.target.kind;
     });
+    return std::move(*library);
+}
+
+/**
+ * The library target of @p dependency with its sources, placed where the
+ * dependency is. Sources that cannot be decided, or a library left with
+ * nothing to build it from, are reported.
+ */
+std::expected<Project::TargetSources, int> libraryTargetOf(const Project::LoadedProject& project,
+                                                           const Project::ResolvedDependency& dependency,
+                                                           const Project::DependencyGraph& graph)
+{
+    auto library = dependency.listedSources.has_value() ? Project::definedLibraryTarget(dependency) : collectedLibraryTarget(project, dependency);
+    if (! library.has_value()) {
+        return std::unexpected(library.error());
+    }
     Project::TargetSources entry = std::move(*library);
     if (entry.sources.empty()) {
         std::cerr << renderLibraryWithoutSources(entry.target.name);
