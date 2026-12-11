@@ -768,7 +768,7 @@ std::vector<TargetSources> executableUsingADependency()
     mylib.target.settings.includeDirectories = { "private" };
     mylib.target.publicSettings.includeDirectories = { "public" };
     mylib.target.publicSettings.linkFlags = { "-lm" };
-    mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11, .takesProjectStandards = false };
+    mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11, .takesStandardsOfDeclarer = false };
     TargetSources app = executableUsing("app", "src/main.cpp", "mylib");
     app.uses = { LibraryName{ .dependency = "mylib", .target = "mylib" } };
     app.links = app.uses;
@@ -880,7 +880,7 @@ TEST(CompilePlannerTest, TellsTheLibraryOfADependencyFromOneOfTheSameName)
     own.target.publicSettings.linkFlags = { "-lown" };
     TargetSources theirs = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
     theirs.target.publicSettings.linkFlags = { "-ltheirs" };
-    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17, .takesProjectStandards = false };
+    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17, .takesStandardsOfDeclarer = false };
     TargetSources app = executableUsing("app", "src/main.cpp", "core");
     app.links = { LibraryName{ .dependency = "core", .target = "core" } };
 

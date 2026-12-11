@@ -125,12 +125,13 @@ TEST(DependencyGraphTest, CarriesWhatTheBuildOfEachDependencyReads)
     EXPECT_EQ(dependency.dependencies[0].name, "b");
     EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
     EXPECT_EQ(dependency.cStandard, CStandard::C11);
-    EXPECT_FALSE(dependency.takesProjectStandards);
+    EXPECT_FALSE(dependency.takesStandardsOfDeclarer);
 }
 
 /**
  * A dependency with a definition is built from it as a library named after
- * the dependency, at the standards of the project and with no dependencies.
+ * the dependency, at the standards of the project that declares it and with
+ * no dependencies.
  */
 TEST(DependencyGraphTest, BuildsADependencyFromItsDefinition)
 {
@@ -158,7 +159,31 @@ TEST(DependencyGraphTest, BuildsADependencyFromItsDefinition)
     EXPECT_TRUE(dependency.dependencies.empty());
     EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
     EXPECT_EQ(dependency.cStandard, CStandard::C11);
-    EXPECT_TRUE(dependency.takesProjectStandards);
+    EXPECT_TRUE(dependency.takesStandardsOfDeclarer);
+}
+
+/**
+ * A definition a dependency declares is built at the standards of that
+ * dependency, not of the project.
+ */
+TEST(DependencyGraphTest, BuildsADefinitionAtTheStandardsOfTheDependencyThatDeclaresIt)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nmid = { path = \"../mid\" }\n");
+    workspace.writeFile("mid/scrap.toml",
+                        "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nstd = \"17\"\nc-std = \"11\"\n\n[[lib]]\nname = \"mid\"\n\n"
+                        "[dependencies.leaf]\npath = \"../leaf\"\n[dependencies.leaf.lib]\nsrc = [\"leaf.cc\"]\n");
+    workspace.writeFile("leaf/leaf.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "leaf", "mid" }));
+    const ResolvedDependency& leaf = graph->dependencies[0];
+    EXPECT_EQ(leaf.root, std::filesystem::path{ "../leaf" });
+    EXPECT_EQ(leaf.standard, LanguageStandard::Cxx17);
+    EXPECT_EQ(leaf.cStandard, CStandard::C11);
+    EXPECT_TRUE(leaf.takesStandardsOfDeclarer);
 }
 
 /**

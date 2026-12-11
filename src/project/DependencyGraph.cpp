@@ -31,7 +31,7 @@ constexpr std::string_view CmakeListsName = "CMakeLists.txt";
  */
 struct Visit {
     /// The dependency as the graph lists it; for the project itself, only its
-    /// name and dependencies.
+    /// name, dependencies and standards.
     ResolvedDependency dependency;
     std::size_t next = 0;  ///< The index of the next of its dependencies to read.
 };
@@ -45,12 +45,21 @@ const std::string& nameOf(const Visit& visit)
 }
 
 /**
+ * The project that declares a dependency, copied out of its visit, as
+ * visiting the dependency may move the visit.
+ */
+struct Declarer {
+    std::string name;
+    std::filesystem::path root;  ///< Where paths it declares are taken from.
+    LanguageStandard standard;   ///< That at which a definition it declares is built.
+    CStandard cStandard;         ///< That at which a definition it declares is built.
+};
+
+/**
  * What resolving the graph has found so far.
  */
 struct Resolution {
     std::filesystem::path projectRoot;
-    LanguageStandard standard = LanguageStandard::Cxx23;                  ///< That of the project, at which a definition is built.
-    CStandard cStandard = CStandard::C17;                                 ///< That of the project, at which a definition is built.
     std::map<std::string, DependencyRequest, std::less<>> requests;       ///< The first request of each name.
     std::map<std::string, std::filesystem::path, std::less<>> locations;  ///< Where the file system resolves each name.
     std::vector<Visit> visits;                                            ///< From the project to the one being read.
@@ -119,9 +128,9 @@ std::expected<Manifest, DependencyGraphError> loadManifestNamed(const Dependency
 
 /**
  * The dependency @p request names, built from @p definition at the standards
- * of the project. A manifest in @p directory is read only for its name.
+ * of @p declarer. A manifest in @p directory is read only for its name.
  */
-std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(const Resolution& resolution,
+std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(const Declarer& declarer,
                                                                               const DependencyRequest& request,
                                                                               const std::filesystem::path& directory,
                                                                               const LibraryDefinition& definition)
@@ -145,10 +154,10 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                .library = library,
                                .targets = {},
                                .dependencies = {},
-                               .standard = resolution.standard,
-                               .cStandard = resolution.cStandard,
+                               .standard = declarer.standard,
+                               .cStandard = declarer.cStandard,
                                .listedSources = definition.sources,
-                               .takesProjectStandards = true };
+                               .takesStandardsOfDeclarer = true };
 }
 
 /**
@@ -192,7 +201,7 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
                                .standard = manifest->package.standard,
                                .cStandard = manifest->package.cStandard,
                                .listedSources = std::nullopt,
-                               .takesProjectStandards = false };
+                               .takesStandardsOfDeclarer = false };
 }
 
 /**
@@ -211,14 +220,14 @@ DependencyCycle cycleTo(const std::vector<Visit>& visits, const std::string& nam
 }
 
 /**
- * Take @p dependency, which the project @p requiredBy at @p base declares:
- * a name already read is checked against where it was read from, and a new
- * one is read and visited next.
+ * Take @p dependency, which @p declarer declares: a name already read is
+ * checked against where it was read from, and a new one is read and visited
+ * next.
  */
-std::expected<void, DependencyGraphError> take(Resolution& resolution, const std::string& requiredBy, const std::filesystem::path& base, const Dependency& dependency)
+std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
 {
     const std::filesystem::path written = std::holds_alternative<PathSource>(dependency.source) ? std::get<PathSource>(dependency.source).path : std::filesystem::path{};
-    const DependencyRequest request{ .name = dependency.name, .requiredBy = requiredBy, .path = locate(base, written) };
+    const DependencyRequest request{ .name = dependency.name, .requiredBy = declarer.name, .path = locate(declarer.root, written) };
     if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
         return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
     }
@@ -239,7 +248,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const std
         return {};
     }
 
-    auto read = dependency.definition.has_value() ? readDefinedDependency(resolution, request, directory, *dependency.definition) : readDependency(request, directory);
+    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }
@@ -255,8 +264,6 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
 {
     const std::string& name = manifest.package.name;
     Resolution resolution{ .projectRoot = projectRoot,
-                           .standard = manifest.package.standard,
-                           .cStandard = manifest.package.cStandard,
                            .requests = {},
                            .locations = {},
                            .visits = {},
@@ -271,6 +278,8 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
     ResolvedDependency project{};
     project.name = name;
     project.dependencies = manifest.dependencies;
+    project.standard = manifest.package.standard;
+    project.cStandard = manifest.package.cStandard;
     resolution.visits.push_back(Visit{ .dependency = std::move(project), .next = 0 });
 
     // Each project is added once every dependency it declares has been, so
@@ -285,9 +294,11 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
             continue;
         }
         const Dependency dependency = visit.dependency.dependencies[visit.next++];
-        const std::string requiredBy = visit.dependency.name;
-        const std::filesystem::path base = visit.dependency.root;
-        if (auto taken = take(resolution, requiredBy, base, dependency); ! taken.has_value()) {
+        const Declarer declarer{ .name = visit.dependency.name,
+                                 .root = visit.dependency.root,
+                                 .standard = visit.dependency.standard,
+                                 .cStandard = visit.dependency.cStandard };
+        if (auto taken = take(resolution, declarer, dependency); ! taken.has_value()) {
             return std::unexpected(std::move(taken.error()));
         }
     }

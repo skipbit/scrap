@@ -30,8 +30,9 @@ struct ResolvedDependency {
     /// The sources its definition lists, relative to its root; nothing when
     /// those of its targets are collected.
     std::optional<std::vector<std::filesystem::path>> listedSources;
-    /// Whether its standards are those of the project rather than its own.
-    bool takesProjectStandards = false;
+    /// Whether its standards are those of the project that declares it rather
+    /// than its own.
+    bool takesStandardsOfDeclarer = false;
 };
 
 /**
@@ -159,11 +160,11 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  *
  * A path is taken against the root of the project that declares it. A
  * dependency with a definition is built from the sources it lists, at the
- * standards of the project, and declares no dependencies; a manifest it has
- * must name it. Any other dependency is a scrap project whose package name
- * is the name it is asked for by and that builds one library. One name names
- * one project in the whole graph, the project itself among them, compared by
- * where the file system resolves it.
+ * standards of the project that declares it, and declares no dependencies;
+ * a manifest it has must name it. Any other dependency is a scrap project
+ * whose package name is the name it is asked for by and that builds one
+ * library. One name names one project in the whole graph, the project itself
+ * among them, compared by where the file system resolves it.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.
