@@ -125,6 +125,7 @@ scrap_add_unit_test(environment SOURCES
 )
 
 scrap_add_unit_test(file SOURCES
+    unit/file/FileLockTest.cpp
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
 )

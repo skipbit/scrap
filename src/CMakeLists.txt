@@ -33,6 +33,7 @@ find_package(Zlib REQUIRED)
 
 # Reading and writing whole files
 add_library(scrap_file STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/FileLock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/PosixFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/StagedFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/WholeFile.cpp
