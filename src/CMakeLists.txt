@@ -26,6 +26,7 @@ find_package(TomlPlusPlus REQUIRED)
 find_package(Threads REQUIRED)
 find_package(LibCurl REQUIRED)
 find_package(Xz REQUIRED)
+find_package(Zlib REQUIRED)
 
 # Each module is built once as a library, and the binary and the tests link
 # against it.
@@ -55,6 +56,14 @@ add_library(scrap_xz STATIC
 target_include_directories(scrap_xz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_xz PRIVATE scrap_liblzma)
 scrap_apply_compile_settings(scrap_xz WARNINGS_AS_ERRORS)
+
+# Reading gzip files, depending on nothing else in scrap
+add_library(scrap_gz STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/gz/GzFile.cpp
+)
+target_include_directories(scrap_gz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_gz PRIVATE scrap_zlib)
+scrap_apply_compile_settings(scrap_gz WARNINGS_AS_ERRORS)
 
 # Reading tar archives and extracting them, depending on nothing else in scrap
 add_library(scrap_tar STATIC
