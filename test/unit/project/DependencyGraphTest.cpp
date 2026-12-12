@@ -336,6 +336,93 @@ TEST(DependencyGraphTest, ReportsANameAskedForAtTwoPlaces)
 }
 
 /**
+ * A dependency declared with a definition and without one is reported with
+ * both requests, whichever is read first.
+ */
+TEST(DependencyGraphTest, ReportsADependencyDeclaredWithAndWithoutADefinition)
+{
+    for (const std::string mid : { "a", "z" }) {
+        SCOPED_TRACE(mid);
+        const TempDirectory workspace;
+        writeLibrary(workspace,
+                     "app",
+                     "app",
+                     "[dependencies." + mid + "]\npath = \"../" + mid + "\"\n[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n");
+        writeLibrary(workspace, mid, mid, "[dependencies]\nx = { path = \"../x\" }\n");
+        writeLibrary(workspace, "x", "x");
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_FALSE(graph.has_value());
+        const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+        ASSERT_NE(twoWays, nullptr) << graph.error().index();
+        EXPECT_EQ(twoWays->first.requiredBy, mid < "x" ? mid : "app");
+        EXPECT_EQ(twoWays->second.requiredBy, mid < "x" ? "app" : mid);
+        EXPECT_EQ(twoWays->second.path, std::filesystem::path{ "../x" });
+    }
+}
+
+/**
+ * Two definitions of one dependency that list other sources are reported.
+ */
+TEST(DependencyGraphTest, ReportsTwoDefinitionsOfADependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.mid]\npath = \"../mid\"\n[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n");
+    writeLibrary(workspace, "mid", "mid", "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"y.cc\"]\n");
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+    ASSERT_NE(twoWays, nullptr) << graph.error().index();
+    EXPECT_EQ(twoWays->first.requiredBy, "mid");
+    EXPECT_EQ(twoWays->second.requiredBy, "app");
+}
+
+/**
+ * One definition declared by projects of other standards is reported, as it
+ * would be built at each.
+ */
+TEST(DependencyGraphTest, ReportsADefinitionDeclaredByProjectsOfOtherStandards)
+{
+    const TempDirectory workspace;
+    const std::string x = "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n";
+    workspace.writeFile("app/scrap.toml",
+                        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"app\"\n\n"
+                        "[dependencies.mid]\npath = \"../mid\"\n"
+                            + x);
+    workspace.writeFile("mid/scrap.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nstd = \"17\"\n\n[[lib]]\nname = \"mid\"\n\n" + x);
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+    ASSERT_NE(twoWays, nullptr) << graph.error().index();
+    EXPECT_EQ(twoWays->first.requiredBy, "mid");
+    EXPECT_EQ(twoWays->second.requiredBy, "app");
+}
+
+/**
+ * One definition declared twice at the same standards is read once.
+ */
+TEST(DependencyGraphTest, TakesADefinitionDeclaredTheSameWayTwice)
+{
+    const TempDirectory workspace;
+    const std::string x = "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n";
+    writeLibrary(workspace, "app", "app", "[dependencies.mid]\npath = \"../mid\"\n" + x);
+    writeLibrary(workspace, "mid", "mid", x);
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "x", "mid" }));
+}
+
+/**
  * A dependency that leads back to a project that uses it is reported with
  * the projects of the cycle, the project itself among them.
  */

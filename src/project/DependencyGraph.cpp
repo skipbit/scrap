@@ -56,12 +56,36 @@ struct Declarer {
 };
 
 /**
+ * How a declaration builds a dependency: from its definition at the standards
+ * of the project declaring it, or, without one, as the dependency says.
+ */
+struct DeclaredBuild {
+    std::optional<LibraryDefinition> definition;
+    LanguageStandard standard{};
+    CStandard cStandard{};
+
+    friend bool operator==(const DeclaredBuild&, const DeclaredBuild&) = default;
+};
+
+/**
+ * How @p declarer builds @p dependency.
+ */
+DeclaredBuild buildOf(const Declarer& declarer, const Dependency& dependency)
+{
+    if (! dependency.definition.has_value()) {
+        return {};
+    }
+    return DeclaredBuild{ .definition = dependency.definition, .standard = declarer.standard, .cStandard = declarer.cStandard };
+}
+
+/**
  * What resolving the graph has found so far.
  */
 struct Resolution {
     std::filesystem::path projectRoot;
     std::map<std::string, DependencyRequest, std::less<>> requests;       ///< The first request of each name.
     std::map<std::string, std::filesystem::path, std::less<>> locations;  ///< Where the file system resolves each name.
+    std::map<std::string, DeclaredBuild, std::less<>> builds;             ///< How the first request of each dependency builds it.
     std::vector<Visit> visits;                                            ///< From the project to the one being read.
     DependencyGraph graph;
 };
@@ -237,8 +261,8 @@ DependencyCycle cycleTo(const std::vector<Visit>& visits, const std::string& nam
 
 /**
  * Take @p dependency, which @p declarer declares: a name already read is
- * checked against where it was read from, and a new one is read and visited
- * next.
+ * checked against where it was read from and how it is built, and a new one
+ * is read and visited next.
  */
 std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
 {
@@ -261,6 +285,9 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
         if (std::ranges::contains(resolution.visits, dependency.name, nameOf)) {
             return std::unexpected(cycleTo(resolution.visits, dependency.name));
         }
+        if (resolution.builds.at(dependency.name) != buildOf(declarer, dependency)) {
+            return std::unexpected(DependencyBuiltTwoWays{ .first = resolution.requests.at(dependency.name), .second = request });
+        }
         return {};
     }
 
@@ -270,6 +297,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
     }
     resolution.requests.emplace(dependency.name, request);
     resolution.locations.emplace(dependency.name, location);
+    resolution.builds.emplace(dependency.name, buildOf(declarer, dependency));
     resolution.visits.push_back(Visit{ .dependency = std::move(*read), .next = 0 });
     return {};
 }
@@ -282,6 +310,7 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
     Resolution resolution{ .projectRoot = projectRoot,
                            .requests = {},
                            .locations = {},
+                           .builds = {},
                            .visits = {},
                            .graph = {} };
     std::error_code ec;

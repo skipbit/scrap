@@ -116,6 +116,15 @@ struct DependencyConflict {
 };
 
 /**
+ * @brief One dependency is declared to be built two ways: with and without
+ *        a definition, from two definitions, or at two standards.
+ */
+struct DependencyBuiltTwoWays {
+    DependencyRequest first;
+    DependencyRequest second;
+};
+
+/**
  * @brief A dependency uses, through its dependencies, the project that uses
  *        it.
  */
@@ -151,6 +160,7 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyWithoutLibrary,
                                           DependencyWithSeveralLibraries,
                                           DependencyConflict,
+                                          DependencyBuiltTwoWays,
                                           DependencyCycle,
                                           DependencyNotBuiltYet>;
 
@@ -164,7 +174,8 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * a manifest it has must name it. Any other dependency is a scrap project
  * whose package name is the name it is asked for by and that builds one
  * library. One name names one project in the whole graph, the project itself
- * among them, compared by where the file system resolves it.
+ * among them, compared by where the file system resolves it, and every
+ * declaration of a name builds it the same way.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.
