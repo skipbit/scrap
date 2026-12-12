@@ -5,6 +5,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace scrap::Project {
@@ -30,5 +31,26 @@ namespace scrap::Project {
  *         or parsed.
  */
 [[nodiscard]] std::expected<Manifest, ManifestError> loadManifest(const std::filesystem::path& file);
+
+/**
+ * @brief Read the package name alone from manifest text.
+ *
+ * Only what the name needs is checked: the text is TOML, and its [package]
+ * table has a string name. Nothing else is read, so a manifest for another
+ * version or with other errors still gives its name.
+ *
+ * @param text TOML text of the manifest.
+ * @param file Path reported in errors. Not read from.
+ * @return The package name, or why it cannot be read.
+ */
+[[nodiscard]] std::expected<std::string, ManifestError> parsePackageName(std::string_view text, const std::filesystem::path& file);
+
+/**
+ * @brief Read the package name alone from a manifest file.
+ *
+ * @param file Path to the manifest.
+ * @return The package name, or why the file or the name cannot be read.
+ */
+[[nodiscard]] std::expected<std::string, ManifestError> loadPackageName(const std::filesystem::path& file);
 
 }  // namespace scrap::Project

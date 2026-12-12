@@ -140,6 +140,21 @@ std::string render(const Project::DependencyConflict& error)
     return text;
 }
 
+std::string render(const Project::DependencyBuiltTwoWays& error)
+{
+    const std::string name = printableName(error.second.name);
+    std::string text = "error: two declarations build the dependency '";
+    text += name;
+    text += "' differently: ";
+    text += describeRequest(error.first);
+    text += ", and ";
+    text += describeRequest(error.second);
+    text += "\nhint: give each the same [dependencies.";
+    text += name;
+    text += ".lib], from projects of the same std and c-std, or declare it in one project alone\n";
+    return text;
+}
+
 std::string render(const Project::DependencyCycle& error)
 {
     std::string text = "error: the dependencies form a cycle: ";
@@ -165,8 +180,6 @@ std::string_view describeKind(const Project::UnbuiltKind kind)
         return "is written with url";
     case Project::UnbuiltKind::Cmake:
         return "is built with CMake";
-    case Project::UnbuiltKind::Definition:
-        return "is built from its definition in lib";
     }
     std::unreachable();
 }

@@ -66,9 +66,13 @@ struct StringField {
 [[nodiscard]] std::expected<void, ManifestError> validateName(const std::filesystem::path& file, const StringField& field, std::string key);
 
 /**
- * @brief Reject a path that does not stay inside the project.
+ * @brief Reject a path that does not stay inside the directory it is
+ *        relative to, which @p root names as the message reads it.
  */
-[[nodiscard]] std::expected<void, ManifestError> validateProjectPath(const std::filesystem::path& file, const StringField& field, std::string key);
+[[nodiscard]] std::expected<void, ManifestError> validatePathInside(const std::filesystem::path& file,
+                                                                    const StringField& field,
+                                                                    std::string key,
+                                                                    std::string_view root);
 
 /**
  * @brief Reject a key this version does not recognise.
@@ -106,18 +110,21 @@ struct StringField {
                                                                                  std::string_view name);
 
 /**
- * @brief Read the settings @p table holds, reporting keys below @p prefix.
+ * @brief Read the settings @p table holds, reporting keys below @p prefix
+ *        and paths outside @p root.
  */
 [[nodiscard]] std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem::path& file,
                                                                          const toml::table& table,
-                                                                         std::string_view prefix);
+                                                                         std::string_view prefix,
+                                                                         std::string_view root);
 
 /**
  * @brief Read the public table of @p entry, if it has one, reporting keys
- *        below @p key.
+ *        below @p key and paths outside @p root.
  */
 [[nodiscard]] std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::filesystem::path& file,
                                                                                const toml::table& entry,
-                                                                               std::string_view key);
+                                                                               std::string_view key,
+                                                                               std::string_view root);
 
 }  // namespace scrap::Project

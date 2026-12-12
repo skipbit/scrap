@@ -47,6 +47,9 @@ constexpr std::array<std::string_view, 8> KnownLibraryKeys{ "name", "src", "incl
 /// Keys the [toolchain] table recognises.
 constexpr std::array<std::string_view, 1> KnownToolchainKeys{ "name" };
 
+/// What the paths of a target are relative to, as a message names it.
+constexpr std::string_view ProjectRoot = "the project root";
+
 /// A table that names the tool a command runs and one string scrap hands it as written.
 struct ToolTable {
     std::string_view name;     ///< The table, as scrap.toml writes it.
@@ -68,6 +71,47 @@ ManifestError unreadable(const std::filesystem::path& file, std::string message)
     return ManifestError{
         .file = file, .position = std::nullopt, .key = {}, .message = std::move(message), .kind = ManifestErrorKind::Unreadable
     };
+}
+
+/**
+ * The text of the manifest @p file.
+ */
+std::expected<std::string, ManifestError> readManifestText(const std::filesystem::path& file)
+{
+    auto text = File::readWholeFile(file);
+    if (! text.has_value()) {
+        return std::unexpected(unreadable(file, (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest"));
+    }
+    return std::move(*text);
+}
+
+/**
+ * The table @p text holds as TOML.
+ */
+std::expected<toml::table, ManifestError> parseToml(std::string_view text, const std::filesystem::path& file)
+{
+    toml::parse_result parsed = toml::parse(text);
+    if (! parsed) {
+        const toml::parse_error& error = parsed.error();
+        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
+    }
+    return std::move(parsed.table());
+}
+
+/**
+ * The [package] table of @p root.
+ */
+std::expected<const toml::table*, ManifestError> packageTableOf(const std::filesystem::path& file, const toml::table& root)
+{
+    const toml::node* node = root.get("package");
+    if (node == nullptr) {
+        return std::unexpected(errorWithoutPosition(file, "package", "required table is missing"));
+    }
+    const toml::table* table = node->as_table();
+    if (table == nullptr) {
+        return std::unexpected(errorAt(file, *node, "package", "must be a table"));
+    }
+    return table;
 }
 
 /**
@@ -115,14 +159,11 @@ std::expected<Standard, ManifestError> parseStandard(const std::filesystem::path
  */
 std::expected<Package, ManifestError> parsePackage(const std::filesystem::path& file, const toml::table& root)
 {
-    const toml::node* node = root.get("package");
-    if (node == nullptr) {
-        return std::unexpected(errorWithoutPosition(file, "package", "required table is missing"));
+    const auto found = packageTableOf(file, root);
+    if (! found.has_value()) {
+        return std::unexpected(found.error());
     }
-    const toml::table* table = node->as_table();
-    if (table == nullptr) {
-        return std::unexpected(errorAt(file, *node, "package", "must be a table"));
-    }
+    const toml::table* table = *found;
 
     if (auto known = rejectUnknownKeys(file, *table, "package", KnownPackageKeys); ! known.has_value()) {
         return std::unexpected(known.error());
@@ -231,7 +272,7 @@ std::expected<std::filesystem::path, ManifestError> parseSource(const std::files
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    if (auto valid = validateProjectPath(file, *source, dotted(key, "src")); ! valid.has_value()) {
+    if (auto valid = validatePathInside(file, *source, dotted(key, "src"), ProjectRoot); ! valid.has_value()) {
         return std::unexpected(valid.error());
     }
     if (kind == TargetKind::Library) {
@@ -275,11 +316,11 @@ std::expected<void, ManifestError> parseTargetEntry(const std::filesystem::path&
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    auto settings = parseSettings(file, table, key);
+    auto settings = parseSettings(file, table, key, ProjectRoot);
     if (! settings.has_value()) {
         return std::unexpected(settings.error());
     }
-    auto publicSettings = parsePublicSettings(file, table, key);
+    auto publicSettings = parsePublicSettings(file, table, key, ProjectRoot);
     if (! publicSettings.has_value()) {
         return std::unexpected(publicSettings.error());
     }
@@ -395,52 +436,51 @@ std::expected<std::optional<std::string>, ManifestError> parseToolTable(const st
  */
 std::expected<Manifest, ManifestError> parseManifest(std::string_view text, const std::filesystem::path& file)
 {
-    const toml::parse_result parsed = toml::parse(text);
-    if (! parsed) {
-        const toml::parse_error& error = parsed.error();
-        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
+    const auto parsed = parseToml(text, file);
+    if (! parsed.has_value()) {
+        return std::unexpected(parsed.error());
     }
 
-    if (auto known = rejectUnknownKeys(file, parsed.table(), {}, KnownTopLevelKeys); ! known.has_value()) {
+    if (auto known = rejectUnknownKeys(file, *parsed, {}, KnownTopLevelKeys); ! known.has_value()) {
         return std::unexpected(known.error());
     }
 
-    auto package = parsePackage(file, parsed.table());
+    auto package = parsePackage(file, *parsed);
     if (! package.has_value()) {
         return std::unexpected(package.error());
     }
 
     Manifest manifest;
     manifest.package = std::move(*package);
-    manifest.declaresTargets = ((parsed.table().get("bin") != nullptr) || (parsed.table().get("lib") != nullptr));
+    manifest.declaresTargets = ((parsed->get("bin") != nullptr) || (parsed->get("lib") != nullptr));
 
-    auto executables = parseTargetArray(file, parsed.table(), "bin", TargetKind::Executable, manifest.targets);
+    auto executables = parseTargetArray(file, *parsed, "bin", TargetKind::Executable, manifest.targets);
     if (! executables.has_value()) {
         return std::unexpected(executables.error());
     }
-    auto libraries = parseTargetArray(file, parsed.table(), "lib", TargetKind::Library, manifest.targets);
+    auto libraries = parseTargetArray(file, *parsed, "lib", TargetKind::Library, manifest.targets);
     if (! libraries.has_value()) {
         return std::unexpected(libraries.error());
     }
-    auto dependencies = parseDependencies(file, parsed.table());
+    auto dependencies = parseDependencies(file, *parsed);
     if (! dependencies.has_value()) {
         return std::unexpected(dependencies.error());
     }
     manifest.dependencies = std::move(*dependencies);
 
-    auto toolchain = parseToolchain(file, parsed.table());
+    auto toolchain = parseToolchain(file, *parsed);
     if (! toolchain.has_value()) {
         return std::unexpected(toolchain.error());
     }
     manifest.toolchain = std::move(*toolchain);
 
-    auto formatStyle = parseToolTable(file, parsed.table(), FormatTable);
+    auto formatStyle = parseToolTable(file, *parsed, FormatTable);
     if (! formatStyle.has_value()) {
         return std::unexpected(formatStyle.error());
     }
     manifest.formatStyle = std::move(*formatStyle);
 
-    auto enabledChecks = parseToolTable(file, parsed.table(), CheckTable);
+    auto enabledChecks = parseToolTable(file, *parsed, CheckTable);
     if (! enabledChecks.has_value()) {
         return std::unexpected(enabledChecks.error());
     }
@@ -454,11 +494,43 @@ std::expected<Manifest, ManifestError> parseManifest(std::string_view text, cons
  */
 std::expected<Manifest, ManifestError> loadManifest(const std::filesystem::path& file)
 {
-    const auto text = File::readWholeFile(file);
+    const auto text = readManifestText(file);
     if (! text.has_value()) {
-        return std::unexpected(unreadable(file, (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest"));
+        return std::unexpected(text.error());
     }
     return parseManifest(*text, file);
+}
+
+/**
+ * Read the package name alone from manifest text.
+ */
+std::expected<std::string, ManifestError> parsePackageName(std::string_view text, const std::filesystem::path& file)
+{
+    const auto parsed = parseToml(text, file);
+    if (! parsed.has_value()) {
+        return std::unexpected(parsed.error());
+    }
+    const auto table = packageTableOf(file, *parsed);
+    if (! table.has_value()) {
+        return std::unexpected(table.error());
+    }
+    auto name = requireString(file, **table, "package", "name");
+    if (! name.has_value()) {
+        return std::unexpected(name.error());
+    }
+    return std::move(name->value);
+}
+
+/**
+ * Read the package name alone from a manifest file.
+ */
+std::expected<std::string, ManifestError> loadPackageName(const std::filesystem::path& file)
+{
+    const auto text = readManifestText(file);
+    if (! text.has_value()) {
+        return std::unexpected(text.error());
+    }
+    return parsePackageName(*text, file);
 }
 
 }  // namespace scrap::Project

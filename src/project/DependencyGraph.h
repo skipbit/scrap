@@ -1,11 +1,13 @@
 #pragma once
 
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -13,16 +15,24 @@
 namespace scrap::Project {
 
 /**
- * @brief A dependency of the graph of a project, read as the scrap project
- *        it is.
+ * @brief A dependency of the graph of a project, and what its build reads.
  */
 struct ResolvedDependency {
     std::string name;
     /// Where it is, as the commands of the build name it: relative to the
     /// project root and lexically normal, or absolute.
     std::filesystem::path root;
-    Manifest manifest;
-    Target library;  ///< The one library it builds.
+    Target library;                        ///< The one library it builds.
+    std::vector<Target> targets;           ///< Every target of its project, whose sources are collected together.
+    std::vector<Dependency> dependencies;  ///< Those it declares itself.
+    LanguageStandard standard = LanguageStandard::Cxx23;
+    CStandard cStandard = CStandard::C17;
+    /// The sources its definition lists, relative to its root; nothing when
+    /// those of its targets are collected.
+    std::optional<std::vector<std::filesystem::path>> listedSources;
+    /// Whether its standards are those of the project that declares it rather
+    /// than its own.
+    bool takesStandardsOfDeclarer = false;
 };
 
 /**
@@ -106,6 +116,15 @@ struct DependencyConflict {
 };
 
 /**
+ * @brief One dependency is declared to be built two ways: with and without
+ *        a definition, from two definitions, or at two standards.
+ */
+struct DependencyBuiltTwoWays {
+    DependencyRequest first;
+    DependencyRequest second;
+};
+
+/**
  * @brief A dependency uses, through its dependencies, the project that uses
  *        it.
  */
@@ -120,7 +139,6 @@ enum class UnbuiltKind : std::uint8_t {
     Git,
     Url,
     Cmake,
-    Definition,
 };
 
 /**
@@ -142,6 +160,7 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyWithoutLibrary,
                                           DependencyWithSeveralLibraries,
                                           DependencyConflict,
+                                          DependencyBuiltTwoWays,
                                           DependencyCycle,
                                           DependencyNotBuiltYet>;
 
@@ -149,11 +168,14 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * @brief Read the dependencies of a project, and theirs, from the
  *        directories they name.
  *
- * A path is taken against the root of the project that declares it. Each
- * dependency is a scrap project whose package name is the name it is asked
- * for by and that builds one library. One name names one project in the whole
- * graph, the project itself among them, compared by where the file system
- * resolves it.
+ * A path is taken against the root of the project that declares it. A
+ * dependency with a definition is built from the sources it lists, at the
+ * standards of the project that declares it, and declares no dependencies;
+ * a manifest it has must name it. Any other dependency is a scrap project
+ * whose package name is the name it is asked for by and that builds one
+ * library. One name names one project in the whole graph, the project itself
+ * among them, compared by where the file system resolves it, and every
+ * declaration of a name builds it the same way.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.

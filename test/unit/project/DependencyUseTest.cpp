@@ -39,13 +39,12 @@ ResolvedDependency resolved(const std::string& name, std::vector<Dependency> dep
     ResolvedDependency dependency;
     dependency.name = name;
     dependency.root = "../" + name;
-    dependency.manifest.package.name = name;
     Target library;
     library.kind = TargetKind::Library;
     library.name = "lib" + name;
-    dependency.manifest.targets = { library };
+    dependency.targets = { library };
     dependency.library = library;
-    dependency.manifest.dependencies = std::move(dependencies);
+    dependency.dependencies = std::move(dependencies);
     return dependency;
 }
 
@@ -144,8 +143,9 @@ TEST(DependencyUseTest, AppendsLibrariesToTheTargetsOfTheProject)
 TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
 {
     ResolvedDependency dependency = resolved("a", { dependencyOn("b", true) });
-    dependency.manifest.package.standard = LanguageStandard::Cxx20;
-    dependency.manifest.package.cStandard = CStandard::C11;
+    dependency.standard = LanguageStandard::Cxx20;
+    dependency.cStandard = CStandard::C11;
+    dependency.takesStandardsOfDeclarer = true;
     const DependencyGraph graph{ .dependencies = { resolved("b"), dependency } };
     TargetSources collected = targetOf("liba", TargetKind::Library);
     collected.sources = { "src/a.cpp" };
@@ -160,6 +160,22 @@ TEST(DependencyUseTest, FinishesTheLibraryTargetOfADependency)
     EXPECT_EQ(entry.dependency->root, std::filesystem::path{ "../a" });
     EXPECT_EQ(entry.dependency->standard, LanguageStandard::Cxx20);
     EXPECT_EQ(entry.dependency->cStandard, CStandard::C11);
+    EXPECT_TRUE(entry.dependency->takesStandardsOfDeclarer);
+}
+
+/**
+ * The library of a dependency built from its definition has the sources it
+ * lists, each once, normalized and sorted.
+ */
+TEST(DependencyUseTest, ListsTheSourcesOfADefinitionOnceInOrder)
+{
+    const ResolvedDependency dependency = resolved("a");
+    const std::vector<std::filesystem::path> listed{ "src/b.cc", "./src/a.cc", "src/x/../b.cc" };
+
+    const TargetSources entry = definedLibraryTarget(dependency.library, listed);
+
+    EXPECT_EQ(entry.target.name, "liba");
+    EXPECT_EQ(entry.sources, (std::vector<std::filesystem::path>{ "src/a.cc", "src/b.cc" }));
 }
 
 /**

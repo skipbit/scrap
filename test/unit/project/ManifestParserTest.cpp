@@ -533,6 +533,54 @@ TEST(ManifestParserTest, ReportsManifestThatCannotBeOpened)
 }
 
 /**
+ * The package name is read alone: nothing else the manifest holds, known to
+ * this version or not, is checked.
+ */
+TEST(ManifestParserTest, ReadsThePackageNameAlone)
+{
+    const auto name = parsePackageName("[package]\nname = \"up\"\nstd = \"99\"\nnewer = 1\n\n[newer-table]\nkey = 1\n\n[[bin]]\nname = \"a/b\"\n", ManifestName);
+
+    ASSERT_TRUE(name.has_value()) << describe(name.error());
+    EXPECT_EQ(*name, "up");
+}
+
+/**
+ * What the package name needs is still checked: the text is TOML, and its
+ * [package] table has a string name.
+ */
+TEST(ManifestParserTest, ReportsAPackageNameThatCannotBeRead)
+{
+    const auto fault = [](std::string_view text) {
+        const auto name = parsePackageName(text, ManifestName);
+        return name.has_value() ? std::string{ "no error" } : describe(name.error());
+    };
+
+    EXPECT_EQ(fault("[package\n"), describe(parseManifest("[package\n", ManifestName).error()));
+    EXPECT_EQ(fault("name = \"up\"\n"), "scrap.toml: error: package: required table is missing");
+    EXPECT_EQ(fault("package = 1\n"), "scrap.toml:1:11: error: package: must be a table");
+    EXPECT_EQ(fault("[package]\nversion = \"0.1.0\"\n"), "scrap.toml:1:1: error: package.name: required key is missing");
+}
+
+/**
+ * loadPackageName reads the file from disk, and reports one that cannot be
+ * opened.
+ */
+TEST(ManifestParserTest, LoadsThePackageNameFromDisk)
+{
+    const TempDirectory temp;
+    const auto file = temp.writeFile(ManifestName, "[package]\nname = \"disk-app\"\n");
+
+    const auto name = loadPackageName(file);
+    const auto missing = loadPackageName(temp.path() / "other" / ManifestName);
+
+    ASSERT_TRUE(name.has_value()) << describe(name.error());
+    EXPECT_EQ(*name, "disk-app");
+    ASSERT_FALSE(missing.has_value());
+    EXPECT_EQ(missing.error().message, "cannot open the manifest");
+    EXPECT_EQ(missing.error().kind, ManifestErrorKind::Unreadable);
+}
+
+/**
  * describe() renders the file, the position when known, the severity, and the key.
  */
 TEST(ManifestParserTest, DescribeRendersWhatIsKnown)

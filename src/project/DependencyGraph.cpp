@@ -1,5 +1,6 @@
 #include "project/DependencyGraph.h"
 
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestParser.h"
 #include "project/ProjectLocator.h"
@@ -29,12 +30,53 @@ constexpr std::string_view CmakeListsName = "CMakeLists.txt";
  * A project of the graph whose dependencies are being read.
  */
 struct Visit {
-    std::string name;
-    std::filesystem::path root;  ///< As ResolvedDependency::root names it; empty for the project itself.
-    Manifest manifest;
-    Target library;        ///< The library of a dependency; empty for the project itself.
+    /// The dependency as the graph lists it; for the project itself, only its
+    /// name, dependencies and standards.
+    ResolvedDependency dependency;
     std::size_t next = 0;  ///< The index of the next of its dependencies to read.
 };
+
+/**
+ * The name of the project @p visit reads.
+ */
+const std::string& nameOf(const Visit& visit)
+{
+    return visit.dependency.name;
+}
+
+/**
+ * The project that declares a dependency, copied out of its visit, as
+ * visiting the dependency may move the visit.
+ */
+struct Declarer {
+    std::string name;
+    std::filesystem::path root;  ///< Where paths it declares are taken from.
+    LanguageStandard standard;   ///< That at which a definition it declares is built.
+    CStandard cStandard;         ///< That at which a definition it declares is built.
+};
+
+/**
+ * How a declaration builds a dependency: from its definition at the standards
+ * of the project declaring it, or, without one, as the dependency says.
+ */
+struct DeclaredBuild {
+    std::optional<LibraryDefinition> definition;
+    LanguageStandard standard{};
+    CStandard cStandard{};
+
+    friend bool operator==(const DeclaredBuild&, const DeclaredBuild&) = default;
+};
+
+/**
+ * How @p declarer builds @p dependency.
+ */
+DeclaredBuild buildOf(const Declarer& declarer, const Dependency& dependency)
+{
+    if (! dependency.definition.has_value()) {
+        return {};
+    }
+    return DeclaredBuild{ .definition = dependency.definition, .standard = declarer.standard, .cStandard = declarer.cStandard };
+}
 
 /**
  * What resolving the graph has found so far.
@@ -43,6 +85,7 @@ struct Resolution {
     std::filesystem::path projectRoot;
     std::map<std::string, DependencyRequest, std::less<>> requests;       ///< The first request of each name.
     std::map<std::string, std::filesystem::path, std::less<>> locations;  ///< Where the file system resolves each name.
+    std::map<std::string, DeclaredBuild, std::less<>> builds;             ///< How the first request of each dependency builds it.
     std::vector<Visit> visits;                                            ///< From the project to the one being read.
     DependencyGraph graph;
 };
@@ -71,36 +114,104 @@ std::optional<UnbuiltKind> unbuiltKindOf(const Dependency& dependency)
     if (dependency.buildsWithCmake) {
         return UnbuiltKind::Cmake;
     }
-    if (dependency.definition.has_value()) {
-        return UnbuiltKind::Definition;
-    }
     return std::nullopt;
 }
 
 /**
- * The manifest of a dependency and the one library it builds.
+ * Whether the dependency @p request names, whose directory the file system
+ * resolves at @p directory, has a manifest.
  */
-struct ReadDependency {
-    Manifest manifest;
-    Target library;
-};
-
-/**
- * Read the manifest of the dependency @p request names, whose directory the
- * file system resolves at @p directory.
- */
-std::expected<ReadDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+std::expected<bool, DependencyGraphError> hasManifest(const DependencyRequest& request, const std::filesystem::path& directory)
 {
     std::error_code ec;
     if (! std::filesystem::is_directory(directory, ec)) {
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec ? ec.message() : "it is not a directory" });
     }
-    const std::filesystem::path manifestFile = directory / ManifestFileName;
-    const bool hasManifest = std::filesystem::exists(manifestFile, ec);
+    const bool found = std::filesystem::exists(directory / ManifestFileName, ec);
     if (ec) {
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
     }
-    if (! hasManifest) {
+    return found;
+}
+
+/**
+ * The manifest of the dependency @p request names, in @p directory, which
+ * must name it.
+ */
+std::expected<Manifest, DependencyGraphError> loadManifestNamed(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    auto manifest = loadManifest(directory / ManifestFileName);
+    if (! manifest.has_value()) {
+        return std::unexpected(DependencyManifestInvalid{ .request = request, .error = std::move(manifest.error()) });
+    }
+    if (manifest->package.name != request.name) {
+        return std::unexpected(DependencyNamedOtherwise{ .request = request, .packageName = manifest->package.name });
+    }
+    return std::move(*manifest);
+}
+
+/**
+ * Check that the manifest in @p directory names the dependency @p request
+ * names, reading nothing else of it.
+ */
+std::expected<void, DependencyGraphError> checkPackageName(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    auto name = loadPackageName(directory / ManifestFileName);
+    if (! name.has_value()) {
+        return std::unexpected(DependencyManifestInvalid{ .request = request, .error = std::move(name.error()) });
+    }
+    if (*name != request.name) {
+        return std::unexpected(DependencyNamedOtherwise{ .request = request, .packageName = std::move(*name) });
+    }
+    return {};
+}
+
+/**
+ * The dependency @p request names, built from @p definition at the standards
+ * of @p declarer. A manifest in @p directory is read only for its name.
+ */
+std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(const Declarer& declarer,
+                                                                              const DependencyRequest& request,
+                                                                              const std::filesystem::path& directory,
+                                                                              const LibraryDefinition& definition)
+{
+    const auto found = hasManifest(request, directory);
+    if (! found.has_value()) {
+        return std::unexpected(found.error());
+    }
+    if (*found) {
+        if (auto named = checkPackageName(request, directory); ! named.has_value()) {
+            return std::unexpected(std::move(named.error()));
+        }
+    }
+    const Target library{ .kind = TargetKind::Library,
+                          .name = request.name,
+                          .source = {},
+                          .settings = definition.settings,
+                          .publicSettings = definition.publicSettings };
+    return ResolvedDependency{ .name = request.name,
+                               .root = request.path,
+                               .library = library,
+                               .targets = {},
+                               .dependencies = {},
+                               .standard = declarer.standard,
+                               .cStandard = declarer.cStandard,
+                               .listedSources = definition.sources,
+                               .takesStandardsOfDeclarer = true };
+}
+
+/**
+ * The dependency @p request names, read as the scrap project in
+ * @p directory.
+ */
+std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    const auto found = hasManifest(request, directory);
+    if (! found.has_value()) {
+        return std::unexpected(found.error());
+    }
+    if (! *found) {
+        std::error_code ec;
         const bool hasCmakeLists = std::filesystem::exists(directory / CmakeListsName, ec);
         if (ec) {
             return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
@@ -110,12 +221,9 @@ std::expected<ReadDependency, DependencyGraphError> readDependency(const Depende
         }
         return std::unexpected(DependencyWithoutBuild{ .request = request });
     }
-    auto manifest = loadManifest(manifestFile);
+    auto manifest = loadManifestNamed(request, directory);
     if (! manifest.has_value()) {
-        return std::unexpected(DependencyManifestInvalid{ .request = request, .error = std::move(manifest.error()) });
-    }
-    if (manifest->package.name != request.name) {
-        return std::unexpected(DependencyNamedOtherwise{ .request = request, .packageName = manifest->package.name });
+        return std::unexpected(std::move(manifest.error()));
     }
     const auto libraries = std::ranges::count(manifest->targets, TargetKind::Library, &Target::kind);
     if (libraries == 0) {
@@ -125,7 +233,15 @@ std::expected<ReadDependency, DependencyGraphError> readDependency(const Depende
         return std::unexpected(DependencyWithSeveralLibraries{ .request = request });
     }
     Target library = *std::ranges::find(manifest->targets, TargetKind::Library, &Target::kind);
-    return ReadDependency{ .manifest = std::move(*manifest), .library = std::move(library) };
+    return ResolvedDependency{ .name = request.name,
+                               .root = request.path,
+                               .library = std::move(library),
+                               .targets = std::move(manifest->targets),
+                               .dependencies = std::move(manifest->dependencies),
+                               .standard = manifest->package.standard,
+                               .cStandard = manifest->package.cStandard,
+                               .listedSources = std::nullopt,
+                               .takesStandardsOfDeclarer = false };
 }
 
 /**
@@ -134,24 +250,24 @@ std::expected<ReadDependency, DependencyGraphError> readDependency(const Depende
  */
 DependencyCycle cycleTo(const std::vector<Visit>& visits, const std::string& name)
 {
-    const auto first = std::ranges::find(visits, name, &Visit::name);
+    const auto first = std::ranges::find(visits, name, nameOf);
     std::vector<std::string> names;
     for (auto visit = first; visit != visits.end(); ++visit) {
-        names.push_back(visit->name);
+        names.push_back(visit->dependency.name);
     }
     names.push_back(name);
     return DependencyCycle{ .names = std::move(names) };
 }
 
 /**
- * Take @p dependency, which the project @p requiredBy at @p base declares:
- * a name already read is checked against where it was read from, and a new
- * one is read and visited next.
+ * Take @p dependency, which @p declarer declares: a name already read is
+ * checked against where it was read from and how it is built, and a new one
+ * is read and visited next.
  */
-std::expected<void, DependencyGraphError> take(Resolution& resolution, const std::string& requiredBy, const std::filesystem::path& base, const Dependency& dependency)
+std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
 {
     const std::filesystem::path written = std::holds_alternative<PathSource>(dependency.source) ? std::get<PathSource>(dependency.source).path : std::filesystem::path{};
-    const DependencyRequest request{ .name = dependency.name, .requiredBy = requiredBy, .path = locate(base, written) };
+    const DependencyRequest request{ .name = dependency.name, .requiredBy = declarer.name, .path = locate(declarer.root, written) };
     if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
         return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
     }
@@ -166,19 +282,23 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const std
         if (known->second != location) {
             return std::unexpected(DependencyConflict{ .first = resolution.requests.at(dependency.name), .second = request });
         }
-        if (std::ranges::contains(resolution.visits, dependency.name, &Visit::name)) {
+        if (std::ranges::contains(resolution.visits, dependency.name, nameOf)) {
             return std::unexpected(cycleTo(resolution.visits, dependency.name));
+        }
+        if (resolution.builds.at(dependency.name) != buildOf(declarer, dependency)) {
+            return std::unexpected(DependencyBuiltTwoWays{ .first = resolution.requests.at(dependency.name), .second = request });
         }
         return {};
     }
 
-    auto read = readDependency(request, directory);
+    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }
     resolution.requests.emplace(dependency.name, request);
     resolution.locations.emplace(dependency.name, location);
-    resolution.visits.push_back(Visit{ .name = dependency.name, .root = request.path, .manifest = std::move(read->manifest), .library = std::move(read->library), .next = 0 });
+    resolution.builds.emplace(dependency.name, buildOf(declarer, dependency));
+    resolution.visits.push_back(Visit{ .dependency = std::move(*read), .next = 0 });
     return {};
 }
 
@@ -187,7 +307,12 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const std
 std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot, const Manifest& manifest)
 {
     const std::string& name = manifest.package.name;
-    Resolution resolution{ .projectRoot = projectRoot, .requests = {}, .locations = {}, .visits = {}, .graph = {} };
+    Resolution resolution{ .projectRoot = projectRoot,
+                           .requests = {},
+                           .locations = {},
+                           .builds = {},
+                           .visits = {},
+                           .graph = {} };
     std::error_code ec;
     std::filesystem::path location = std::filesystem::weakly_canonical(projectRoot, ec);
     if (ec) {
@@ -195,23 +320,30 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
     }
     resolution.requests.emplace(name, DependencyRequest{ .name = name, .requiredBy = {}, .path = "." });
     resolution.locations.emplace(name, std::move(location));
-    resolution.visits.push_back(Visit{ .name = name, .root = {}, .manifest = manifest, .library = {}, .next = 0 });
+    ResolvedDependency project{};
+    project.name = name;
+    project.dependencies = manifest.dependencies;
+    project.standard = manifest.package.standard;
+    project.cStandard = manifest.package.cStandard;
+    resolution.visits.push_back(Visit{ .dependency = std::move(project), .next = 0 });
 
     // Each project is added once every dependency it declares has been, so
     // the graph lists each after those it uses.
     while (! resolution.visits.empty()) {
         Visit& visit = resolution.visits.back();
-        if (visit.next == visit.manifest.dependencies.size()) {
+        if (visit.next == visit.dependency.dependencies.size()) {
             if (resolution.visits.size() > 1) {
-                resolution.graph.dependencies.push_back(ResolvedDependency{ .name = std::move(visit.name), .root = std::move(visit.root), .manifest = std::move(visit.manifest), .library = std::move(visit.library) });
+                resolution.graph.dependencies.push_back(std::move(visit.dependency));
             }
             resolution.visits.pop_back();
             continue;
         }
-        const Dependency dependency = visit.manifest.dependencies[visit.next++];
-        const std::string requiredBy = visit.name;
-        const std::filesystem::path base = visit.root;
-        if (auto taken = take(resolution, requiredBy, base, dependency); ! taken.has_value()) {
+        const Dependency dependency = visit.dependency.dependencies[visit.next++];
+        const Declarer declarer{ .name = visit.dependency.name,
+                                 .root = visit.dependency.root,
+                                 .standard = visit.dependency.standard,
+                                 .cStandard = visit.dependency.cStandard };
+        if (auto taken = take(resolution, declarer, dependency); ! taken.has_value()) {
             return std::unexpected(std::move(taken.error()));
         }
     }

@@ -6325,6 +6325,74 @@ TEST_F(CliE2ETest, BuildsAScrapProjectAtAPathAsADependency)
 }
 
 /**
+ * A dependency with a definition is built from the sources it lists alone,
+ * with its own settings and its public ones, at the standard of the project
+ * that declares it, and scrap.lock names it by its path.
+ */
+TEST_F(CliE2ETest, BuildsADependencyFromItsDefinition)
+{
+    // The tree of a library that compiles its sources through one file, with
+    // a program beside them, as upstream trees often are.
+    writeFile("upstream/src/all.cc", "#include \"half.cc\"\n#include \"answer.cc\"\n");
+    writeFile("upstream/src/half.cc", "#include \"internal.h\"\n#include <upstream/answer.h>\nnamespace upstream { int half() { return HALF; } }\n");
+    writeFile("upstream/src/answer.cc",
+              "#include <upstream/answer.h>\nstatic_assert(__cplusplus == 202002L);\nnamespace upstream { int answer() { return half() * 2; } }\n");
+    writeFile("upstream/src/main.cc", "int main() { return 3; }\n");
+    writeFile("upstream/private/internal.h", "#define HALF 21\n");
+    writeFile("upstream/include/upstream/answer.h", "namespace upstream { int half(); int answer(); }\n");
+    writeFile("app/scrap.toml",
+              "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"20\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+              "[dependencies.upstream]\npath = \"../upstream\"\n\n"
+              "[dependencies.upstream.lib]\nsrc = [\"src/all.cc\"]\ninclude-dirs = [\"private\"]\n\n"
+              "[dependencies.upstream.lib.public]\ninclude-dirs = [\"include\"]\ndefines = [\"UPSTREAM_SHARED\"]\n");
+    writeFile("app/src/main.cpp",
+              "#include <upstream/answer.h>\n"
+              "#ifndef UPSTREAM_SHARED\n#error the public settings of upstream are missing\n#endif\n"
+              "#ifdef HALF\n#error the private settings of upstream reached its user\n#endif\n"
+              "int main() { return upstream::answer() == 42 ? 0 : 1; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Compiling upstream (../upstream/src/all.cc)\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../upstream/src/half.cc"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("../upstream/src/main.cc"), std::string::npos) << result.stderrText;
+    EXPECT_TRUE(std::filesystem::is_regular_file(app / "build" / "debug" / "deps" / "upstream" / "lib" / "libupstream.a"));
+    EXPECT_FALSE(std::filesystem::exists(_root / "upstream" / "build"));
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\nname = 'upstream'\npath = '../upstream'\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
+ * A definition a dependency declares is built at the standard of that
+ * dependency rather than of the project.
+ */
+TEST_F(CliE2ETest, BuildsADefinitionADependencyDeclaresAtTheStandardOfThatDependency)
+{
+    writeFile("upstream/src/all.cc", "static_assert(__cplusplus == 201703L);\nint upstreamAnswer() { return 42; }\n");
+    writeFile("mylib/scrap.toml",
+              std::string{ MylibManifest } + "\n[dependencies.upstream]\npath = \"../upstream\"\n\n[dependencies.upstream.lib]\nsrc = [\"src/all.cc\"]\n");
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nint upstreamAnswer();\nnamespace mylib { int answer() { return upstreamAnswer(); } }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Compiling upstream (../upstream/src/all.cc)\n"), std::string::npos) << result.stderrText;
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
  * The library of a dependency leaves out the entry points of its own
  * executables, as the library of a project does.
  */
@@ -6358,6 +6426,65 @@ TEST_F(CliE2ETest, BuildReportsAStandardOfADependencyTheCompilerCannotBuild)
 {
     // The compiler answers as gcc 13, which builds C++23 but has no C++26.
     writeFile("mylib/scrap.toml", "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"mylib\"\n");
+    writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", MainSource);
+    makeDummy("gcc13-c++",
+              "case \"$*\" in *-dM*) printf '#define __GNUC__ 13\\n#define __GNUC_MINOR__ 3\\n';; esac\n"
+              "exit 0");
+    const std::string compiler = (std::filesystem::canonical(_root) / "bin" / "gcc13-c++").string();
+    const std::filesystem::path app = _root / "app";
+
+    const std::string report = "error: '" + compiler + "' does not support C++26, which the dependency 'mylib' states\n"
+                                                       "hint: use a newer compiler, or set std in ../mylib/scrap.toml to an older standard\n";
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler }, app);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(result.stderrText, "Using the system compiler '" + compiler + "' (from CXX)\n" + report);
+}
+
+/**
+ * A standard of the project the compiler cannot build is reported once for
+ * a dependency built from its definition, which takes that standard.
+ */
+TEST_F(CliE2ETest, BuildReportsTheStandardOfTheProjectOnceForADependencyFromItsDefinition)
+{
+    // The compiler answers as gcc 13, which builds C++23 but has no C++26.
+    writeFile("upstream/src/all.cc", "int answer() { return 42; }\n");
+    writeFile("app/scrap.toml",
+              "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+              "[dependencies.upstream]\npath = \"../upstream\"\n\n[dependencies.upstream.lib]\nsrc = [\"src/all.cc\"]\n");
+    writeFile("app/src/main.cpp", MainSource);
+    makeDummy("gcc13-c++",
+              "case \"$*\" in *-dM*) printf '#define __GNUC__ 13\\n#define __GNUC_MINOR__ 3\\n';; esac\n"
+              "exit 0");
+    const std::string compiler = (std::filesystem::canonical(_root) / "bin" / "gcc13-c++").string();
+    const std::filesystem::path app = _root / "app";
+
+    const std::string report = "error: '" + compiler + "' does not support C++26\n"
+                                                       "hint: use a newer compiler, or set std in scrap.toml to an older standard\n";
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler }, app);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_EQ(result.stderrText, "Using the system compiler '" + compiler + "' (from CXX)\n" + report);
+}
+
+/**
+ * A standard of a dependency the compiler cannot build is reported once,
+ * naming that dependency, for a definition it declares, which takes that
+ * standard.
+ */
+TEST_F(CliE2ETest, BuildReportsTheStandardOfADependencyOnceForADefinitionItDeclares)
+{
+    // The compiler answers as gcc 13, which builds C++23 but has no C++26.
+    writeFile("upstream/src/all.cc", "int upstreamAnswer() { return 42; }\n");
+    writeFile("mylib/scrap.toml",
+              "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"mylib\"\n\n"
+              "[dependencies.upstream]\npath = \"../upstream\"\n\n[dependencies.upstream.lib]\nsrc = [\"src/all.cc\"]\n");
     writeFile("mylib/src/answer.cpp", "int answer() { return 42; }\n");
     writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
     writeFile("app/src/main.cpp", MainSource);

@@ -66,6 +66,20 @@ TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
 }
 
 /**
+ * A dependency declared two ways names both declarations and how to make
+ * them agree.
+ */
+TEST(DependencyDiagnosticTest, RendersADependencyBuiltTwoWays)
+{
+    const DependencyRequest first{ .name = "x", .requiredBy = "app", .path = "../x" };
+    const DependencyRequest second{ .name = "x", .requiredBy = "mid", .path = "../x" };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyBuiltTwoWays{ .first = first, .second = second }),
+              "error: two declarations build the dependency 'x' differently: the dependency 'x' of 'app' at '../x', and the dependency 'x' of 'mid' at '../x'\n"
+              "hint: give each the same [dependencies.x.lib], from projects of the same std and c-std, or declare it in one project alone\n");
+}
+
+/**
  * A cycle is shown from its first project back to it.
  */
 TEST(DependencyDiagnosticTest, RendersACycle)

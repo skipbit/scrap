@@ -1,5 +1,6 @@
 #include "project/DependencyGraph.h"
 
+#include "project/LanguageStandard.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ManifestParser.h"
@@ -7,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -78,7 +80,6 @@ TEST(DependencyGraphTest, ListsEachDependencyAfterThoseItUses)
     EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "b", "a" }));
     EXPECT_EQ(graph->dependencies[0].root, std::filesystem::path{ "../b" });
     EXPECT_EQ(graph->dependencies[1].root, std::filesystem::path{ "../a" });
-    EXPECT_EQ(graph->dependencies[1].manifest.package.name, "a");
 }
 
 /**
@@ -96,6 +97,164 @@ TEST(DependencyGraphTest, CarriesTheLibraryOfEachDependency)
     ASSERT_EQ(graph->dependencies.size(), 1U);
     EXPECT_EQ(graph->dependencies[0].library.kind, TargetKind::Library);
     EXPECT_EQ(graph->dependencies[0].library.name, "a");
+}
+
+/**
+ * A dependency carries what its build reads from its manifest: every
+ * target, the dependencies it declares and its standards.
+ */
+TEST(DependencyGraphTest, CarriesWhatTheBuildOfEachDependencyReads)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { path = \"../a\" }\n");
+    workspace.writeFile("a/scrap.toml",
+                        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nstd = \"20\"\nc-std = \"11\"\n\n"
+                        "[[lib]]\nname = \"a\"\n\n[[bin]]\nname = \"tool\"\nsrc = \"src/tool.cpp\"\n\n"
+                        "[dependencies]\nb = { path = \"../b\" }\n");
+    writeLibrary(workspace, "b", "b");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(graph->dependencies.size(), 2U);
+    const ResolvedDependency& dependency = graph->dependencies[1];
+    ASSERT_EQ(dependency.targets.size(), 2U);
+    EXPECT_TRUE(std::ranges::contains(dependency.targets, "a", &Target::name));
+    EXPECT_TRUE(std::ranges::contains(dependency.targets, "tool", &Target::name));
+    ASSERT_EQ(dependency.dependencies.size(), 1U);
+    EXPECT_EQ(dependency.dependencies[0].name, "b");
+    EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
+    EXPECT_EQ(dependency.cStandard, CStandard::C11);
+    EXPECT_FALSE(dependency.takesStandardsOfDeclarer);
+}
+
+/**
+ * A dependency with a definition is built from it as a library named after
+ * the dependency, at the standards of the project that declares it and with
+ * no dependencies.
+ */
+TEST(DependencyGraphTest, BuildsADependencyFromItsDefinition)
+{
+    const TempDirectory workspace;
+    workspace.writeFile("app/scrap.toml",
+                        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"20\"\nc-std = \"11\"\n\n[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
+                        "[dependencies.up]\npath = \"../upstream\"\n"
+                        "[dependencies.up.lib]\nsrc = [\"src/all.cc\"]\ninclude-dirs = [\"private\"]\n"
+                        "[dependencies.up.lib.public]\ninclude-dirs = [\"include\"]\n");
+    workspace.writeFile("upstream/src/all.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(graph->dependencies.size(), 1U);
+    const ResolvedDependency& dependency = graph->dependencies[0];
+    EXPECT_EQ(dependency.name, "up");
+    EXPECT_EQ(dependency.root, std::filesystem::path{ "../upstream" });
+    EXPECT_EQ(dependency.library.kind, TargetKind::Library);
+    EXPECT_EQ(dependency.library.name, "up");
+    EXPECT_EQ(dependency.library.settings.includeDirectories, (std::vector<std::filesystem::path>{ "private" }));
+    EXPECT_EQ(dependency.library.publicSettings.includeDirectories, (std::vector<std::filesystem::path>{ "include" }));
+    EXPECT_EQ(dependency.listedSources, (std::vector<std::filesystem::path>{ "src/all.cc" }));
+    EXPECT_TRUE(dependency.targets.empty());
+    EXPECT_TRUE(dependency.dependencies.empty());
+    EXPECT_EQ(dependency.standard, LanguageStandard::Cxx20);
+    EXPECT_EQ(dependency.cStandard, CStandard::C11);
+    EXPECT_TRUE(dependency.takesStandardsOfDeclarer);
+}
+
+/**
+ * A definition a dependency declares is built at the standards of that
+ * dependency, not of the project.
+ */
+TEST(DependencyGraphTest, BuildsADefinitionAtTheStandardsOfTheDependencyThatDeclaresIt)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nmid = { path = \"../mid\" }\n");
+    workspace.writeFile("mid/scrap.toml",
+                        "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nstd = \"17\"\nc-std = \"11\"\n\n[[lib]]\nname = \"mid\"\n\n"
+                        "[dependencies.leaf]\npath = \"../leaf\"\n[dependencies.leaf.lib]\nsrc = [\"leaf.cc\"]\n");
+    workspace.writeFile("leaf/leaf.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "leaf", "mid" }));
+    const ResolvedDependency& leaf = graph->dependencies[0];
+    EXPECT_EQ(leaf.root, std::filesystem::path{ "../leaf" });
+    EXPECT_EQ(leaf.standard, LanguageStandard::Cxx17);
+    EXPECT_EQ(leaf.cStandard, CStandard::C11);
+    EXPECT_TRUE(leaf.takesStandardsOfDeclarer);
+}
+
+/**
+ * A manifest beside a definition is read for its name alone: its standards
+ * and dependencies are not taken, and another name is reported.
+ */
+TEST(DependencyGraphTest, ReadsAManifestBesideADefinitionForItsNameAlone)
+{
+    const TempDirectory workspace;
+    const std::string definition = "[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n";
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n" + definition);
+    workspace.writeFile("a/scrap.toml",
+                        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nstd = \"17\"\n\n[[lib]]\nname = \"liba\"\n\n"
+                        "[dependencies]\nmissing = { path = \"../missing\" }\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(graph->dependencies.size(), 1U);
+    EXPECT_EQ(graph->dependencies[0].library.name, "a");
+    EXPECT_TRUE(graph->dependencies[0].dependencies.empty());
+    EXPECT_EQ(graph->dependencies[0].standard, LanguageStandard::Cxx23);
+
+    writeLibrary(workspace, "app", "app", "[dependencies.other]\npath = \"../a\"\n[dependencies.other.lib]\nsrc = [\"src/a.cpp\"]\n");
+    const auto renamed = graphOf(workspace, "app");
+
+    ASSERT_FALSE(renamed.has_value());
+    const auto* named = std::get_if<DependencyNamedOtherwise>(&renamed.error());
+    ASSERT_NE(named, nullptr) << renamed.error().index();
+    EXPECT_EQ(named->request.name, "other");
+    EXPECT_EQ(named->packageName, "a");
+}
+
+/**
+ * A manifest beside a definition that this version cannot read as a project
+ * still gives its name; one that is not TOML is reported.
+ */
+TEST(DependencyGraphTest, TakesTheNameOfAManifestBesideADefinitionItCannotReadOtherwise)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n");
+    workspace.writeFile("a/scrap.toml", "[package]\nname = \"a\"\nstd = \"99\"\n\n[newer-table]\nkey = 1\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "a" }));
+
+    workspace.writeFile("a/scrap.toml", "[package\n");
+    const auto broken = graphOf(workspace, "app");
+
+    ASSERT_FALSE(broken.has_value());
+    const auto* invalid = std::get_if<DependencyManifestInvalid>(&broken.error());
+    ASSERT_NE(invalid, nullptr) << broken.error().index();
+    EXPECT_EQ(invalid->request.name, "a");
+}
+
+/**
+ * A definition still needs the directory it is applied to.
+ */
+TEST(DependencyGraphTest, ReportsADefinitionWithoutItsDirectory)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.a]\npath = \"../a\"\n[dependencies.a.lib]\nsrc = [\"src/a.cpp\"]\n");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* unreadable = std::get_if<DependencyUnreadable>(&graph.error());
+    ASSERT_NE(unreadable, nullptr) << graph.error().index();
+    EXPECT_EQ(unreadable->request.name, "a");
 }
 
 /**
@@ -174,6 +333,93 @@ TEST(DependencyGraphTest, ReportsANameAskedForAtTwoPlaces)
     EXPECT_EQ(conflict->first.path, std::filesystem::path{ "../z1" });
     EXPECT_EQ(conflict->second.requiredBy, "y");
     EXPECT_EQ(conflict->second.path, std::filesystem::path{ "../z2" });
+}
+
+/**
+ * A dependency declared with a definition and without one is reported with
+ * both requests, whichever is read first.
+ */
+TEST(DependencyGraphTest, ReportsADependencyDeclaredWithAndWithoutADefinition)
+{
+    for (const std::string mid : { "a", "z" }) {
+        SCOPED_TRACE(mid);
+        const TempDirectory workspace;
+        writeLibrary(workspace,
+                     "app",
+                     "app",
+                     "[dependencies." + mid + "]\npath = \"../" + mid + "\"\n[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n");
+        writeLibrary(workspace, mid, mid, "[dependencies]\nx = { path = \"../x\" }\n");
+        writeLibrary(workspace, "x", "x");
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_FALSE(graph.has_value());
+        const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+        ASSERT_NE(twoWays, nullptr) << graph.error().index();
+        EXPECT_EQ(twoWays->first.requiredBy, mid < "x" ? mid : "app");
+        EXPECT_EQ(twoWays->second.requiredBy, mid < "x" ? "app" : mid);
+        EXPECT_EQ(twoWays->second.path, std::filesystem::path{ "../x" });
+    }
+}
+
+/**
+ * Two definitions of one dependency that list other sources are reported.
+ */
+TEST(DependencyGraphTest, ReportsTwoDefinitionsOfADependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies.mid]\npath = \"../mid\"\n[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n");
+    writeLibrary(workspace, "mid", "mid", "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"y.cc\"]\n");
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+    ASSERT_NE(twoWays, nullptr) << graph.error().index();
+    EXPECT_EQ(twoWays->first.requiredBy, "mid");
+    EXPECT_EQ(twoWays->second.requiredBy, "app");
+}
+
+/**
+ * One definition declared by projects of other standards is reported, as it
+ * would be built at each.
+ */
+TEST(DependencyGraphTest, ReportsADefinitionDeclaredByProjectsOfOtherStandards)
+{
+    const TempDirectory workspace;
+    const std::string x = "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n";
+    workspace.writeFile("app/scrap.toml",
+                        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nstd = \"26\"\n\n[[lib]]\nname = \"app\"\n\n"
+                        "[dependencies.mid]\npath = \"../mid\"\n"
+                            + x);
+    workspace.writeFile("mid/scrap.toml", "[package]\nname = \"mid\"\nversion = \"0.1.0\"\nstd = \"17\"\n\n[[lib]]\nname = \"mid\"\n\n" + x);
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+    ASSERT_NE(twoWays, nullptr) << graph.error().index();
+    EXPECT_EQ(twoWays->first.requiredBy, "mid");
+    EXPECT_EQ(twoWays->second.requiredBy, "app");
+}
+
+/**
+ * One definition declared twice at the same standards is read once.
+ */
+TEST(DependencyGraphTest, TakesADefinitionDeclaredTheSameWayTwice)
+{
+    const TempDirectory workspace;
+    const std::string x = "[dependencies.x]\npath = \"../x\"\n[dependencies.x.lib]\nsrc = [\"x.cc\"]\n";
+    writeLibrary(workspace, "app", "app", "[dependencies.mid]\npath = \"../mid\"\n" + x);
+    writeLibrary(workspace, "mid", "mid", x);
+    workspace.writeFile("x/x.cc", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "x", "mid" }));
 }
 
 /**
@@ -291,5 +537,4 @@ TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
     EXPECT_EQ(kindOf("a = { url = \"https://example.org/a.tar.gz\" }\n"), UnbuiltKind::Url);
     EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
     EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
-    EXPECT_EQ(kindOf("[dependencies.lib]\npath = \"../lib\"\n[dependencies.lib.lib]\nsrc = [\"x.cc\"]\n"), UnbuiltKind::Definition);
 }

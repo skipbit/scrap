@@ -53,6 +53,17 @@ namespace scrap::Project {
 [[nodiscard]] std::vector<TargetSources> withLibrariesOfDependencies(std::vector<TargetSources> targets, const std::vector<Dependency>& dependencies, const DependencyGraph& graph);
 
 /**
+ * @brief The library target of a dependency built from its definition, with
+ *        the sources the definition lists, each once, normalized and
+ *        sorted.
+ *
+ * @param library The library the definition describes.
+ * @param sources The sources the definition lists, relative to the root of the
+ *                dependency.
+ */
+[[nodiscard]] TargetSources definedLibraryTarget(const Target& library, const std::vector<std::filesystem::path>& sources);
+
+/**
  * @brief The library target of @p dependency, placed where the dependency
  *        is and using the libraries its own dependencies reach.
  *

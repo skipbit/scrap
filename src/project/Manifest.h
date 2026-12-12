@@ -30,6 +30,8 @@ struct TargetSettings {
     std::vector<std::string> cCompileFlags;                 ///< c-compile-flags, for C sources alone.
     std::vector<std::string> cxxCompileFlags;               ///< cpp-compile-flags, for C++ sources alone.
     std::vector<std::string> linkFlags;                     ///< link-flags.
+
+    friend bool operator==(const TargetSettings&, const TargetSettings&) = default;
 };
 
 /**
@@ -109,6 +111,8 @@ struct LibraryDefinition {
     std::vector<std::filesystem::path> sources;  ///< Relative to the root of the dependency; nothing below src/ is added.
     TargetSettings settings;                     ///< Settings for the sources of the library alone.
     TargetSettings publicSettings;               ///< Settings for the library and what uses it.
+
+    friend bool operator==(const LibraryDefinition&, const LibraryDefinition&) = default;
 };
 
 /**

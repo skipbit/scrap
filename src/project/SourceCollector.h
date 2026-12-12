@@ -37,6 +37,9 @@ struct DependencyPlacement {
     std::filesystem::path root;  ///< Where it is, relative to the project root or absolute.
     LanguageStandard standard = LanguageStandard::Cxx23;
     CStandard cStandard = CStandard::C17;
+    /// Whether the standards are those of the project that declares it rather
+    /// than its own.
+    bool takesStandardsOfDeclarer = false;
 };
 
 /**
