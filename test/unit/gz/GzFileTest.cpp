@@ -1,5 +1,6 @@
 #include "gz/GzFile.h"
 
+#include "support/StoredGz.h"
 #include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
@@ -17,6 +18,7 @@ using scrap::Gz::CorruptData;
 using scrap::Gz::decodeFile;
 using scrap::Gz::NotAGzipFile;
 using scrap::Gz::TruncatedData;
+using scrap::TestSupport::storedGz;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
@@ -65,6 +67,26 @@ TEST_F(GzFileTest, DecodesAFile)
 
     EXPECT_TRUE(result.has_value());
     EXPECT_EQ(decoded, "hello, gz\n");
+}
+
+TEST_F(GzFileTest, DecodesAFileLargerThanOnePiece)
+{
+    std::string content(3'000'000, '\0');
+    for (std::size_t position = 0; position < content.size(); ++position) {
+        content[position] = static_cast<char>('a' + (position % 26));
+    }
+    std::string decoded;
+    std::size_t pieces = 0;
+
+    const auto result = decodeFile(fileWith(storedGz(content)), [&](std::string_view piece) {
+        decoded.append(piece);
+        ++pieces;
+        return true;
+    });
+
+    EXPECT_TRUE(result.has_value());
+    EXPECT_EQ(decoded, content);
+    EXPECT_GT(pieces, 1U);
 }
 
 TEST_F(GzFileTest, DecodesMembersOneAfterTheOther)

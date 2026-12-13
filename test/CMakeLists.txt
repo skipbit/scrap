@@ -6,10 +6,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test)
 
 # Helpers shared by the tests of more than one module
 add_library(scrap_test_support STATIC
+    support/Crc32.cpp
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
+    support/StoredGz.cpp
     support/StoredXz.cpp
     support/TarArchiveBuilder.cpp
     support/TempDirectory.cpp
