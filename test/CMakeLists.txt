@@ -190,6 +190,11 @@ scrap_add_unit_test(install SOURCES
     PROPERTIES TIMEOUT 120
 )
 
+scrap_add_unit_test(store SOURCES
+    unit/store/UrlStoreTest.cpp
+    PROPERTIES TIMEOUT 120
+)
+
 scrap_add_unit_test(project SOURCES
     unit/project/DependencyGraphTest.cpp
     unit/project/DependencyParserTest.cpp
