@@ -227,6 +227,14 @@ target_link_libraries(scrap_install
 )
 scrap_apply_compile_settings(scrap_install WARNINGS_AS_ERRORS)
 
+# Unpacking a dependency fetched as a compressed tar archive
+add_library(scrap_archive STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/archive/Archive.cpp
+)
+target_include_directories(scrap_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_archive PRIVATE scrap_file scrap_gz scrap_tar scrap_xz)
+scrap_apply_compile_settings(scrap_archive WARNINGS_AS_ERRORS)
+
 # Compile commands
 add_library(scrap_compile STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilationDatabase.cpp

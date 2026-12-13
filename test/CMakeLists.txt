@@ -154,6 +154,10 @@ scrap_add_unit_test(xz SOURCES
     unit/xz/XzFileTest.cpp
 )
 
+scrap_add_unit_test(archive SOURCES
+    unit/archive/ArchiveTest.cpp
+)
+
 scrap_add_unit_test(gz SOURCES
     unit/gz/GzFileTest.cpp
 )
