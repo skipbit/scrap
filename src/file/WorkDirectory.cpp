@@ -1,4 +1,4 @@
-#include "install/WorkDirectory.h"
+#include "file/WorkDirectory.h"
 
 #include <chrono>
 #include <expected>  // IWYU pragma: keep
@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace scrap::Install {
+namespace scrap::File {
 
 std::expected<WorkDirectory, WorkDirectoryNotMade> WorkDirectory::below(const std::filesystem::path& parent, const std::string_view prefix)
 {
@@ -83,4 +83,4 @@ void discardAbandonedWork(const std::filesystem::path& workDirectory, const std:
     }
 }
 
-}  // namespace scrap::Install
+}  // namespace scrap::File

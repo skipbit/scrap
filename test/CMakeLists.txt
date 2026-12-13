@@ -130,6 +130,7 @@ scrap_add_unit_test(file SOURCES
     unit/file/FileLockTest.cpp
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
+    unit/file/WorkDirectoryTest.cpp
 )
 
 scrap_add_unit_test(digest SOURCES
@@ -185,7 +186,6 @@ scrap_add_unit_test(install SOURCES
     unit/install/IndexCopyTest.cpp
     unit/install/IngotInstallerTest.cpp
     unit/install/ToolchainRemovalTest.cpp
-    unit/install/WorkDirectoryTest.cpp
     unit/install/UnpackedToolchainTest.cpp
     PROPERTIES TIMEOUT 120
 )

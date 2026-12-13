@@ -31,12 +31,13 @@ find_package(Zlib REQUIRED)
 # Each module is built once as a library, and the binary and the tests link
 # against it.
 
-# Reading and writing whole files
+# Files and directories on disk, depending on nothing else in scrap
 add_library(scrap_file STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/file/FileLock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/PosixFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/StagedFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/WholeFile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/WorkDirectory.cpp
 )
 target_include_directories(scrap_file PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 scrap_apply_compile_settings(scrap_file WARNINGS_AS_ERRORS)
@@ -218,7 +219,6 @@ add_library(scrap_install STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/install/IngotUnpack.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/install/UnpackedToolchain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/install/UtcTime.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/install/WorkDirectory.cpp
 )
 target_include_directories(scrap_install PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_install
