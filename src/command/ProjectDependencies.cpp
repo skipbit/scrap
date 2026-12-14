@@ -1,7 +1,9 @@
 #include "command/ProjectDependencies.h"
 
 #include "command/DependencyDiagnostic.h"
+#include "command/DependencyFetch.h"
 #include "command/ProjectDiagnostic.h"
+#include "command/RuntimeEnvironment.h"
 #include "project/DependencyGraph.h"
 #include "project/DependencyUse.h"
 #include "project/Lockfile.h"
@@ -62,13 +64,15 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
 
 }  // anonymous namespace
 
-std::expected<std::vector<Project::TargetSources>, int> withDependencies(const Project::LoadedProject& project, std::vector<Project::TargetSources> targets)
+std::expected<std::vector<Project::TargetSources>, int> withDependencies(const RuntimeEnvironment& env,
+                                                                         const Project::LoadedProject& project,
+                                                                         std::vector<Project::TargetSources> targets)
 {
     if (const auto locked = Project::loadLockfile(project.root); ! locked.has_value()) {
         std::cerr << renderLockfileError(locked.error());
         return std::unexpected(1);
     }
-    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest);
+    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, archiveObtainerFor(env));
     if (! graph.has_value()) {
         std::cerr << renderDependencyGraphError(graph.error());
         return std::unexpected(1);

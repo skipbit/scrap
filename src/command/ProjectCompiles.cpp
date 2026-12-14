@@ -264,7 +264,7 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! projectSources.has_value()) {
         return std::unexpected(projectSources.error());
     }
-    auto sources = withDependencies(project, std::move(*projectSources));
+    auto sources = withDependencies(env, project, std::move(*projectSources));
     if (! sources.has_value()) {
         return std::unexpected(sources.error());
     }

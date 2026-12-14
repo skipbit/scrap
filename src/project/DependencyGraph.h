@@ -7,12 +7,21 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
 namespace scrap::Project {
+
+/**
+ * @brief The archive a dependency is fetched as.
+ */
+struct FetchedArchive {
+    std::string url;
+    std::string sha256;  ///< In lowercase hexadecimal.
+};
 
 /**
  * @brief A dependency of the graph of a project, and what its build reads.
@@ -33,6 +42,7 @@ struct ResolvedDependency {
     /// Whether its standards are those of the project that declares it rather
     /// than its own.
     bool takesStandardsOfDeclarer = false;
+    std::optional<FetchedArchive> fetched;  ///< What it is unpacked from, when it is fetched.
 };
 
 /**
@@ -48,9 +58,33 @@ struct DependencyGraph {
  */
 struct DependencyRequest {
     std::string name;
-    std::string requiredBy;      ///< The package name of the project whose manifest declares it.
-    std::filesystem::path path;  ///< Where it was looked for, as ResolvedDependency::root names it.
+    std::string requiredBy;  ///< The package name of the project whose manifest declares it.
+    /// Where it was looked for, as ResolvedDependency::root names it; for one
+    /// fetched, where it is unpacked, or nothing before it is.
+    std::filesystem::path path;
+    std::optional<std::string> url;  ///< Where it is fetched from, when it is.
 };
+
+/**
+ * @brief An archive unpacked for a dependency.
+ */
+struct UnpackedArchive {
+    std::filesystem::path root;  ///< The root of the dependency in it, absolute.
+    std::string sha256;          ///< Of the archive, in lowercase hexadecimal.
+};
+
+/**
+ * @brief Why an archive could not be obtained, in the words of its report.
+ */
+struct ArchiveNotObtained {
+    std::string reason;  ///< To follow "cannot fetch ...:".
+    std::string hint;    ///< The lines that say what to do next, each ending in a newline.
+};
+
+/**
+ * @brief Obtains the archive a dependency is fetched as, unpacked.
+ */
+using ArchiveObtainer = std::function<std::expected<UnpackedArchive, ArchiveNotObtained>(const DependencyRequest& request, const UrlSource& source)>;
 
 /**
  * @brief The directory of the project itself cannot be resolved, so a
@@ -125,6 +159,14 @@ struct DependencyBuiltTwoWays {
 };
 
 /**
+ * @brief The archive of a dependency could not be obtained.
+ */
+struct DependencyNotFetched {
+    DependencyRequest request;
+    ArchiveNotObtained failure;
+};
+
+/**
  * @brief A dependency uses, through its dependencies, the project that uses
  *        it.
  */
@@ -137,7 +179,6 @@ struct DependencyCycle {
  */
 enum class UnbuiltKind : std::uint8_t {
     Git,
-    Url,
     Cmake,
 };
 
@@ -162,11 +203,12 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyConflict,
                                           DependencyBuiltTwoWays,
                                           DependencyCycle,
+                                          DependencyNotFetched,
                                           DependencyNotBuiltYet>;
 
 /**
  * @brief Read the dependencies of a project, and theirs, from the
- *        directories they name.
+ *        directories they name or the archives they are fetched as.
  *
  * A path is taken against the root of the project that declares it. A
  * dependency with a definition is built from the sources it lists, at the
@@ -174,14 +216,19 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * a manifest it has must name it. Any other dependency is a scrap project
  * whose package name is the name it is asked for by and that builds one
  * library. One name names one project in the whole graph, the project itself
- * among them, compared by where the file system resolves it, and every
- * declaration of a name builds it the same way.
+ * among them, compared by where the file system resolves it, or by its URL
+ * and the SHA-256 of its archive, and every declaration of a name builds it
+ * the same way. Each archive is obtained once, when its name is first asked
+ * for.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.
+ * @param obtainArchive What obtains the archive of each fetched dependency.
  * @return The dependencies, each after those it uses, or the first reason
  *         the graph cannot be resolved.
  */
-[[nodiscard]] std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot, const Manifest& manifest);
+[[nodiscard]] std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot,
+                                                                                          const Manifest& manifest,
+                                                                                          const ArchiveObtainer& obtainArchive);
 
 }  // namespace scrap::Project

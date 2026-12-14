@@ -57,6 +57,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/DefaultHelpRendererTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
     unit/command/DependencyDiagnosticTest.cpp
+    unit/command/DependencyFetchTest.cpp
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp

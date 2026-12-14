@@ -85,9 +85,11 @@ struct Resolution {
     std::filesystem::path projectRoot;
     std::map<std::string, DependencyRequest, std::less<>> requests;       ///< The first request of each name.
     std::map<std::string, std::filesystem::path, std::less<>> locations;  ///< Where the file system resolves each name.
+    std::map<std::string, FetchedArchive, std::less<>> archives;          ///< The archive each fetched name is unpacked from.
     std::map<std::string, DeclaredBuild, std::less<>> builds;             ///< How the first request of each dependency builds it.
     std::vector<Visit> visits;                                            ///< From the project to the one being read.
     DependencyGraph graph;
+    ArchiveObtainer obtainArchive;
 };
 
 /**
@@ -107,9 +109,6 @@ std::optional<UnbuiltKind> unbuiltKindOf(const Dependency& dependency)
 {
     if (std::holds_alternative<GitSource>(dependency.source)) {
         return UnbuiltKind::Git;
-    }
-    if (std::holds_alternative<UrlSource>(dependency.source)) {
-        return UnbuiltKind::Url;
     }
     if (dependency.buildsWithCmake) {
         return UnbuiltKind::Cmake;
@@ -197,7 +196,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                .standard = declarer.standard,
                                .cStandard = declarer.cStandard,
                                .listedSources = definition.sources,
-                               .takesStandardsOfDeclarer = true };
+                               .takesStandardsOfDeclarer = true,
+                               .fetched = std::nullopt };
 }
 
 /**
@@ -241,7 +241,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
                                .standard = manifest->package.standard,
                                .cStandard = manifest->package.cStandard,
                                .listedSources = std::nullopt,
-                               .takesStandardsOfDeclarer = false };
+                               .takesStandardsOfDeclarer = false,
+                               .fetched = std::nullopt };
 }
 
 /**
@@ -260,43 +261,111 @@ DependencyCycle cycleTo(const std::vector<Visit>& visits, const std::string& nam
 }
 
 /**
- * Take @p dependency, which @p declarer declares: a name already read is
- * checked against where it was read from and how it is built, and a new one
- * is read and visited next.
+ * How @p declarer asks for @p dependency, before anything is fetched for it.
  */
-std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
+DependencyRequest requestOf(const Declarer& declarer, const Dependency& dependency)
 {
-    const std::filesystem::path written = std::holds_alternative<PathSource>(dependency.source) ? std::get<PathSource>(dependency.source).path : std::filesystem::path{};
-    const DependencyRequest request{ .name = dependency.name, .requiredBy = declarer.name, .path = locate(declarer.root, written) };
-    if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
-        return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
+    if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
+        return DependencyRequest{ .name = dependency.name, .requiredBy = declarer.name, .path = {}, .url = url->url };
     }
+    const std::filesystem::path written = std::holds_alternative<PathSource>(dependency.source) ? std::get<PathSource>(dependency.source).path : std::filesystem::path{};
+    return DependencyRequest{ .name = dependency.name, .requiredBy = declarer.name, .path = locate(declarer.root, written), .url = std::nullopt };
+}
 
-    const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
+/**
+ * Where the file system resolves the directory of @p request.
+ */
+std::expected<std::filesystem::path, DependencyGraphError> locationOf(const Resolution& resolution, const DependencyRequest& request)
+{
     std::error_code ec;
-    const std::filesystem::path location = std::filesystem::weakly_canonical(directory, ec);
+    std::filesystem::path location = std::filesystem::weakly_canonical((resolution.projectRoot / request.path).lexically_normal(), ec);
     if (ec) {
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
     }
-    if (const auto known = resolution.locations.find(dependency.name); known != resolution.locations.end()) {
-        if (known->second != location) {
-            return std::unexpected(DependencyConflict{ .first = resolution.requests.at(dependency.name), .second = request });
-        }
-        if (std::ranges::contains(resolution.visits, dependency.name, nameOf)) {
-            return std::unexpected(cycleTo(resolution.visits, dependency.name));
-        }
-        if (resolution.builds.at(dependency.name) != buildOf(declarer, dependency)) {
-            return std::unexpected(DependencyBuiltTwoWays{ .first = resolution.requests.at(dependency.name), .second = request });
-        }
-        return {};
+    return location;
+}
+
+/**
+ * Whether @p dependency, declared again, names the project read for its name:
+ * the archive it was fetched as, or the directory it was read from.
+ */
+std::expected<bool, DependencyGraphError> namesTheSame(const Resolution& resolution, const Dependency& dependency, const DependencyRequest& request)
+{
+    const auto archive = resolution.archives.find(dependency.name);
+    if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
+        return archive != resolution.archives.end() && archive->second.url == url->url && url->sha256.value_or(archive->second.sha256) == archive->second.sha256;
+    }
+    if (archive != resolution.archives.end()) {
+        return false;
+    }
+    const auto location = locationOf(resolution, request);
+    if (! location.has_value()) {
+        return std::unexpected(location.error());
+    }
+    return resolution.locations.at(dependency.name) == *location;
+}
+
+/**
+ * Check @p dependency, which @p declarer declares again, against the project
+ * read for its name and how it is built.
+ */
+std::expected<void, DependencyGraphError> takeAgain(const Resolution& resolution, const Declarer& declarer, const Dependency& dependency, const DependencyRequest& request)
+{
+    const auto same = namesTheSame(resolution, dependency, request);
+    if (! same.has_value()) {
+        return std::unexpected(same.error());
+    }
+    if (! *same) {
+        return std::unexpected(DependencyConflict{ .first = resolution.requests.at(dependency.name), .second = request });
+    }
+    if (std::ranges::contains(resolution.visits, dependency.name, nameOf)) {
+        return std::unexpected(cycleTo(resolution.visits, dependency.name));
+    }
+    if (resolution.builds.at(dependency.name) != buildOf(declarer, dependency)) {
+        return std::unexpected(DependencyBuiltTwoWays{ .first = resolution.requests.at(dependency.name), .second = request });
+    }
+    return {};
+}
+
+/**
+ * Take @p dependency, which @p declarer declares: a name already read is
+ * checked against what was read for it, and a new one is fetched when it is
+ * fetched, read, and visited next.
+ */
+std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
+{
+    DependencyRequest request = requestOf(declarer, dependency);
+    if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
+        return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
+    }
+    if (resolution.requests.contains(dependency.name)) {
+        return takeAgain(resolution, declarer, dependency, request);
     }
 
+    std::optional<FetchedArchive> fetched;
+    if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
+        auto unpacked = resolution.obtainArchive(request, *url);
+        if (! unpacked.has_value()) {
+            return std::unexpected(DependencyNotFetched{ .request = request, .failure = std::move(unpacked.error()) });
+        }
+        request.path = unpacked->root;
+        fetched = FetchedArchive{ .url = url->url, .sha256 = std::move(unpacked->sha256) };
+    }
+    const auto location = locationOf(resolution, request);
+    if (! location.has_value()) {
+        return std::unexpected(location.error());
+    }
+    const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
     auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }
+    read->fetched = fetched;
     resolution.requests.emplace(dependency.name, request);
-    resolution.locations.emplace(dependency.name, location);
+    resolution.locations.emplace(dependency.name, *location);
+    if (fetched.has_value()) {
+        resolution.archives.emplace(dependency.name, std::move(*fetched));
+    }
     resolution.builds.emplace(dependency.name, buildOf(declarer, dependency));
     resolution.visits.push_back(Visit{ .dependency = std::move(*read), .next = 0 });
     return {};
@@ -304,21 +373,25 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
 
 }  // anonymous namespace
 
-std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot, const Manifest& manifest)
+std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot,
+                                                                            const Manifest& manifest,
+                                                                            const ArchiveObtainer& obtainArchive)
 {
     const std::string& name = manifest.package.name;
     Resolution resolution{ .projectRoot = projectRoot,
                            .requests = {},
                            .locations = {},
+                           .archives = {},
                            .builds = {},
                            .visits = {},
-                           .graph = {} };
+                           .graph = {},
+                           .obtainArchive = obtainArchive };
     std::error_code ec;
     std::filesystem::path location = std::filesystem::weakly_canonical(projectRoot, ec);
     if (ec) {
         return std::unexpected(ProjectUnresolved{ .root = projectRoot, .reason = ec.message() });
     }
-    resolution.requests.emplace(name, DependencyRequest{ .name = name, .requiredBy = {}, .path = "." });
+    resolution.requests.emplace(name, DependencyRequest{ .name = name, .requiredBy = {}, .path = ".", .url = std::nullopt });
     resolution.locations.emplace(name, std::move(location));
     ResolvedDependency project{};
     project.name = name;
