@@ -1,5 +1,6 @@
 #include "project/Lockfile.h"
 
+#include "project/DependencyGraph.h"
 #include "project/ManifestError.h"
 #include "support/TempDirectory.h"
 
@@ -10,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace scrap::Project;
 using scrap::TestSupport::TempDirectory;
@@ -18,13 +20,16 @@ namespace {
 
 constexpr std::string_view LockfilePath = "scrap.lock";
 
+/// A hash of an archive as the lockfile writes it.
+const std::string HashOfA = "sha256:" + std::string(64, 'a');
+
 /**
  * A lockfile with one dependency of each kind.
  */
 Lockfile lockfileOfEachKind()
 {
     return Lockfile{ .dependencies = {
-                         LockedDependency{ .name = "archive", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = "sha256:0123" } },
+                         LockedDependency{ .name = "archive", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },
                          LockedDependency{ .name = "cli11", .source = LockedGit{ .repository = "https://example.org/cli11.git", .commit = "89abcdef" } },
                          LockedDependency{ .name = "mylib", .source = LockedPath{ .path = "../mylib" } },
                      } };
@@ -87,6 +92,45 @@ TEST(LockfileTest, ReportsADependencyItCannotRead)
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\npath = 'p'\n"), "scrap.lock:2:1: error: dependency.name: required key is missing");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\npath = 'p'\nsha = 'x'\n"),
               "scrap.lock:5:7: error: dependency.sha: unknown key; expected one of name git commit url hash path");
+}
+
+/**
+ * The hash of an archive is sha256: and 64 lowercase hexadecimal digits, as
+ * it is written.
+ */
+TEST(LockfileTest, ReportsAHashOfAnotherForm)
+{
+    const auto faultOfHash = [](const std::string& hash) {
+        return faultOf("version = 1\n[[dependency]]\nname = 'a'\nurl = 'u'\nhash = '" + hash + "'\n");
+    };
+    const std::string fault = "scrap.lock:5:8: error: dependency.hash: must be sha256: followed by 64 lowercase hexadecimal digits";
+
+    EXPECT_EQ(faultOfHash(HashOfA), "<read>");
+    EXPECT_EQ(faultOfHash("sha256:0123"), fault);
+    EXPECT_EQ(faultOfHash(std::string(64, 'a')), fault);
+    EXPECT_EQ(faultOfHash("sha256:" + std::string(64, 'A')), fault);
+    EXPECT_EQ(faultOfHash("sha256:../../" + std::string(58, 'a')), fault);
+}
+
+/**
+ * A fetched dependency is fixed by the URL and the hash of its archive, and
+ * any other by its path.
+ */
+TEST(LockfileTest, FixesAFetchedDependencyByItsArchive)
+{
+    ResolvedDependency fetched{};
+    fetched.name = "a";
+    fetched.root = "/home/u/.scrap/sources/url/x";
+    fetched.fetched = FetchedArchive{ .url = "https://example.org/a.tar.gz", .sha256 = std::string(64, 'a') };
+    ResolvedDependency local{};
+    local.name = "b";
+    local.root = "../b";
+
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { local, fetched } });
+
+    EXPECT_EQ(lockfile.dependencies,
+              (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },
+                                              LockedDependency{ .name = "b", .source = LockedPath{ .path = "../b" } } }));
 }
 
 /**
