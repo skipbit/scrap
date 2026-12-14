@@ -43,6 +43,9 @@ struct ResolvedDependency {
     /// than its own.
     bool takesStandardsOfDeclarer = false;
     std::optional<FetchedArchive> fetched;  ///< What it is unpacked from, when it is fetched.
+    /// The name of the fetched dependency whose archive holds it, when one
+    /// does.
+    std::optional<std::string> partOf;
 };
 
 /**
@@ -167,6 +170,16 @@ struct DependencyNotFetched {
 };
 
 /**
+ * @brief A fetched dependency, or one its archive holds, declares a path
+ *        outside the root of that archive.
+ */
+struct DependencyOutsideFetched {
+    DependencyRequest request;
+    std::string fetched;                ///< The name of the fetched dependency.
+    std::filesystem::path fetchedRoot;  ///< Where it is unpacked.
+};
+
+/**
  * @brief A dependency uses, through its dependencies, the project that uses
  *        it.
  */
@@ -204,6 +217,7 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyBuiltTwoWays,
                                           DependencyCycle,
                                           DependencyNotFetched,
+                                          DependencyOutsideFetched,
                                           DependencyNotBuiltYet>;
 
 /**
@@ -219,7 +233,8 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * among them, compared by where the file system resolves it, or by its URL
  * and the SHA-256 of its archive, and every declaration of a name builds it
  * the same way. Each archive is obtained once, when its name is first asked
- * for.
+ * for. A path that a fetched dependency, or one its archive holds, declares
+ * must be inside the root of that archive, and names a part of it.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.

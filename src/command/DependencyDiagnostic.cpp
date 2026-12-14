@@ -225,6 +225,23 @@ std::string render(const Project::DependencyNotFetched& error)
     return text;
 }
 
+std::string render(const Project::DependencyOutsideFetched& error)
+{
+    const std::string fetched = printableName(error.fetched);
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " is outside the fetched dependency '";
+    text += fetched;
+    text += "'\nnote: '";
+    text += fetched;
+    text += "' is unpacked at '";
+    text += printablePath(error.fetchedRoot);
+    text += "'\nhint: fetch an archive of '";
+    text += fetched;
+    text += "' that holds every path dependency it declares\n";
+    return text;
+}
+
 /**
  * How @p kind asks a dependency to be built, in the words of the manifest.
  */

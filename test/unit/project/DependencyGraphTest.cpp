@@ -641,6 +641,85 @@ TEST(DependencyGraphTest, TakesAPathOfAFetchedDependencyAgainstItsRoot)
 }
 
 /**
+ * A path a fetched dependency declares, and one that declares in turn, is a
+ * part of the fetched dependency; neither the fetched dependency nor a path
+ * of the project is.
+ */
+TEST(DependencyGraphTest, MarksAPathInsideAFetchedDependencyAsPartOfIt)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA() + "m = { path = \"../m\" }\n");
+    writeLibrary(workspace, "m", "m");
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nb = { path = \"vendor/b\" }\n");
+    writeLibrary(workspace, "store/a/vendor/b", "b", "[dependencies]\nc = { path = \"../c\" }\n");
+    writeLibrary(workspace, "store/a/vendor/c", "c");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "c", "b", "a", "m" }));
+    EXPECT_EQ(graph->dependencies[0].partOf, "a");
+    EXPECT_EQ(graph->dependencies[1].partOf, "a");
+    EXPECT_FALSE(graph->dependencies[2].partOf.has_value());
+    EXPECT_FALSE(graph->dependencies[3].partOf.has_value());
+}
+
+/**
+ * A path outside the root of a fetched archive is reported with the fetched
+ * dependency, from the fetched dependency or from one it holds, however its
+ * directory is spelled and whether or not its name is known.
+ */
+TEST(DependencyGraphTest, ReportsAPathOutsideAFetchedDependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a/vendor/b", "b", "[dependencies]\nc = { path = \"../../../c\" }\n");
+    writeLibrary(workspace, "store/c", "c");
+    writeLibrary(workspace, "store/ab", "ab");
+    const auto outsideOf = [&](const std::string& declared) {
+        writeLibrary(workspace, "store/a", "a", "[dependencies]\n" + declared);
+        FakeArchives archives = archivesOfA(workspace);
+        const auto graph = graphOf(workspace, "app", archives.obtainer());
+        const auto* outside = graph.has_value() ? nullptr : std::get_if<DependencyOutsideFetched>(&graph.error());
+        EXPECT_NE(outside, nullptr) << declared;
+        return (outside != nullptr) ? *outside : DependencyOutsideFetched{};
+    };
+
+    const DependencyOutsideFetched ofA = outsideOf("c = { path = \"../c\" }\n");
+    EXPECT_EQ(ofA.request.name, "c");
+    EXPECT_EQ(ofA.request.requiredBy, "a");
+    EXPECT_EQ(ofA.fetched, "a");
+    EXPECT_EQ(ofA.fetchedRoot, workspace.path() / "store/a");
+    const DependencyOutsideFetched ofB = outsideOf("b = { path = \"vendor/b\" }\n");
+    EXPECT_EQ(ofB.request.requiredBy, "b");
+    EXPECT_EQ(ofB.fetched, "a");
+    EXPECT_EQ(outsideOf("ab = { path = \"../ab\" }\n").request.name, "ab");
+    EXPECT_EQ(outsideOf("app = { path = \"../../app\" }\n").request.name, "app");
+}
+
+/**
+ * A URL a fetched dependency declares is fetched on its own, not as a part
+ * of the dependency that declares it.
+ */
+TEST(DependencyGraphTest, TakesAUrlOfAFetchedDependencyAsAFetchedDependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nd = { url = \"https://example.org/d.tar.gz\" }\n");
+    writeLibrary(workspace, "store/d", "d");
+    FakeArchives archives = archivesOfA(workspace);
+    archives.byUrl.emplace("https://example.org/d.tar.gz", UnpackedArchive{ .root = workspace.path() / "store/d", .sha256 = std::string(64, 'd') });
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "d", "a" }));
+    EXPECT_TRUE(graph->dependencies[0].fetched.has_value());
+    EXPECT_FALSE(graph->dependencies[0].partOf.has_value());
+}
+
+/**
  * An archive is obtained once however many declare it, with or without its
  * hash.
  */

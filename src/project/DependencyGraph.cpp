@@ -53,6 +53,9 @@ struct Declarer {
     std::filesystem::path root;  ///< Where paths it declares are taken from.
     LanguageStandard standard;   ///< That at which a definition it declares is built.
     CStandard cStandard;         ///< That at which a definition it declares is built.
+    /// The name of the fetched dependency that is it or whose archive holds
+    /// it, when one is.
+    std::optional<std::string> fetchedOwner;
 };
 
 /**
@@ -197,7 +200,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                .cStandard = declarer.cStandard,
                                .listedSources = definition.sources,
                                .takesStandardsOfDeclarer = true,
-                               .fetched = std::nullopt };
+                               .fetched = std::nullopt,
+                               .partOf = std::nullopt };
 }
 
 /**
@@ -242,7 +246,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
                                .cStandard = manifest->package.cStandard,
                                .listedSources = std::nullopt,
                                .takesStandardsOfDeclarer = false,
-                               .fetched = std::nullopt };
+                               .fetched = std::nullopt,
+                               .partOf = std::nullopt };
 }
 
 /**
@@ -283,6 +288,26 @@ std::expected<std::filesystem::path, DependencyGraphError> locationOf(const Reso
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
     }
     return location;
+}
+
+/**
+ * Check that @p request, a path @p declarer declares, is inside the archive
+ * of the fetched dependency that holds @p declarer, when one does.
+ */
+std::expected<void, DependencyGraphError> checkInsideFetched(const Resolution& resolution, const Declarer& declarer, const DependencyRequest& request)
+{
+    if (! declarer.fetchedOwner.has_value()) {
+        return {};
+    }
+    const auto location = locationOf(resolution, request);
+    if (! location.has_value()) {
+        return std::unexpected(location.error());
+    }
+    const std::filesystem::path& root = resolution.locations.at(*declarer.fetchedOwner);
+    if (std::ranges::mismatch(root, *location).in1 == root.end()) {
+        return {};
+    }
+    return std::unexpected(DependencyOutsideFetched{ .request = request, .fetched = *declarer.fetchedOwner, .fetchedRoot = resolution.requests.at(*declarer.fetchedOwner).path });
 }
 
 /**
@@ -338,6 +363,11 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
     if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
         return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
     }
+    if (! std::holds_alternative<UrlSource>(dependency.source)) {
+        if (auto inside = checkInsideFetched(resolution, declarer, request); ! inside.has_value()) {
+            return std::unexpected(std::move(inside.error()));
+        }
+    }
     if (resolution.requests.contains(dependency.name)) {
         return takeAgain(resolution, declarer, dependency, request);
     }
@@ -360,6 +390,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }
+    read->partOf = fetched.has_value() ? std::nullopt : declarer.fetchedOwner;
     read->fetched = fetched;
     resolution.requests.emplace(dependency.name, request);
     resolution.locations.emplace(dependency.name, *location);
@@ -415,7 +446,8 @@ std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(cons
         const Declarer declarer{ .name = visit.dependency.name,
                                  .root = visit.dependency.root,
                                  .standard = visit.dependency.standard,
-                                 .cStandard = visit.dependency.cStandard };
+                                 .cStandard = visit.dependency.cStandard,
+                                 .fetchedOwner = visit.dependency.fetched.has_value() ? std::optional{ visit.dependency.name } : visit.dependency.partOf };
         if (auto taken = take(resolution, declarer, dependency); ! taken.has_value()) {
             return std::unexpected(std::move(taken.error()));
         }

@@ -69,6 +69,20 @@ TEST(DependencyDiagnosticTest, RendersADependencyNotFetched)
 }
 
 /**
+ * A path outside a fetched dependency names the declaration, the fetched
+ * dependency and where it is unpacked.
+ */
+TEST(DependencyDiagnosticTest, RendersAPathOutsideAFetchedDependency)
+{
+    const DependencyRequest request{ .name = "core", .requiredBy = "a", .path = "/home/u/.scrap/sources/url/other", .url = std::nullopt };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyOutsideFetched{ .request = request, .fetched = "a", .fetchedRoot = "/home/u/.scrap/sources/url/x" }),
+              "error: the dependency 'core' of 'a' at '/home/u/.scrap/sources/url/other' is outside the fetched dependency 'a'\n"
+              "note: 'a' is unpacked at '/home/u/.scrap/sources/url/x'\n"
+              "hint: fetch an archive of 'a' that holds every path dependency it declares\n");
+}
+
+/**
  * A dependency with nothing that says how to build it points at a
  * definition.
  */
