@@ -15,7 +15,7 @@ namespace scrap::Command {
  *
  * Reads scrap.lock, so one this version cannot read stops the build, and
  * resolves the graph of dependencies, fetching those fetched into the store
- * below the scrap home. Each target of the project then uses
+ * below the scrap home at the hashes it fixes. Each target of the project then uses
  * the libraries whose public settings reach it, and each executable links
  * every library of the graph. The library of each dependency follows the
  * targets of the project, built from its own sources at its own place.

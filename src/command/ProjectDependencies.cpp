@@ -68,11 +68,12 @@ std::expected<std::vector<Project::TargetSources>, int> withDependencies(const R
                                                                          const Project::LoadedProject& project,
                                                                          std::vector<Project::TargetSources> targets)
 {
-    if (const auto locked = Project::loadLockfile(project.root); ! locked.has_value()) {
+    const auto locked = Project::loadLockfile(project.root);
+    if (! locked.has_value()) {
         std::cerr << renderLockfileError(locked.error());
         return std::unexpected(1);
     }
-    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, archiveObtainerFor(env));
+    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, archiveObtainerFor(env, locked->value_or(Project::Lockfile{})));
     if (! graph.has_value()) {
         std::cerr << renderDependencyGraphError(graph.error());
         return std::unexpected(1);

@@ -5,6 +5,7 @@
 #include "fetch/FetchErrorText.h"
 #include "fetch/UrlFetch.h"
 #include "project/DependencyGraph.h"
+#include "project/Lockfile.h"
 #include "project/Manifest.h"
 #include "support/HttpTestServer.h"
 #include "support/StoredGz.h"
@@ -65,17 +66,26 @@ DependencyRequest libFrom(const std::string& url)
 }
 
 /**
- * What obtaining lib from @p server at /lib.tar.gz with @p sha256 gives, and
- * what it writes on standard error.
+ * What obtaining lib from @p server at /lib.tar.gz with @p sha256 gives, with
+ * what @p lockfile fixes, and what it writes on standard error.
  */
 std::pair<std::expected<UnpackedArchive, ArchiveNotObtained>, std::string> obtainLib(const RuntimeEnvironment& env,
                                                                                      const HttpTestServer& server,
-                                                                                     std::optional<std::string> sha256)
+                                                                                     std::optional<std::string> sha256,
+                                                                                     const Lockfile& lockfile = {})
 {
     const std::string url = server.url("/lib.tar.gz");
     testing::internal::CaptureStderr();
-    auto obtained = archiveObtainerFor(env)(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
+    auto obtained = archiveObtainerFor(env, lockfile)(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
     return { std::move(obtained), testing::internal::GetCapturedStderr() };
+}
+
+/**
+ * A lockfile that fixes lib from @p url at @p hex.
+ */
+Lockfile fixingLib(const std::string& url, const std::string& hex)
+{
+    return Lockfile{ .dependencies = { LockedDependency{ .name = "lib", .source = LockedUrl{ .url = url, .hash = "sha256:" + hex } } } };
 }
 
 }  // anonymous namespace
@@ -173,4 +183,69 @@ TEST(DependencyFetchTest, NeedsAScrapHome)
     ASSERT_FALSE(obtained.has_value());
     EXPECT_EQ(obtained.error().reason, "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it");
     EXPECT_TRUE(server.requestLines().empty());
+}
+
+/**
+ * A dependency whose manifest states no sha256 takes the one the lockfile
+ * fixes, and an archive that is not that one is refused with how to take it.
+ */
+TEST(DependencyFetchTest, RefusesAnArchiveTheLockfileDoesNotFix)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+    const std::string fixed(64, 'a');
+
+    const auto [obtained, warned] = obtainLib(environmentAt(home), server, std::nullopt, fixingLib(server.url("/lib.tar.gz"), fixed));
+
+    ASSERT_FALSE(obtained.has_value());
+    EXPECT_EQ(obtained.error().reason, "its archive has the SHA-256 " + sha256Of(Archive) + ", not " + fixed + " as scrap.lock fixes it");
+    EXPECT_EQ(obtained.error().hint, "hint: if the archive at the URL is meant to change, remove the dependency from scrap.lock and run the command again\n");
+}
+
+/**
+ * An archive the lockfile fixes is used without fetching once the store
+ * holds it, still with the warning that the manifest states no sha256.
+ */
+TEST(DependencyFetchTest, UsesWhatTheStoreHoldsAtTheHashTheLockfileFixes)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+    const Lockfile lockfile = fixingLib(server.url("/lib.tar.gz"), sha256Of(Archive));
+    ASSERT_TRUE(obtainLib(environmentAt(home), server, std::nullopt, lockfile).first.has_value());
+
+    const auto [obtained, warned] = obtainLib(environmentAt(home), server, std::nullopt, lockfile);
+
+    ASSERT_TRUE(obtained.has_value());
+    EXPECT_EQ(server.requestLines().size(), 1U);
+    EXPECT_NE(warned.find("states no sha256"), std::string::npos);
+}
+
+/**
+ * The sha256 a manifest states wins over the hash the lockfile fixes, as the
+ * manifest has changed since.
+ */
+TEST(DependencyFetchTest, TakesTheHashOfTheManifestOverTheLockfile)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+
+    const auto [obtained, warned] = obtainLib(environmentAt(home), server, sha256Of(Archive), fixingLib(server.url("/lib.tar.gz"), std::string(64, 'a')));
+
+    ASSERT_TRUE(obtained.has_value());
+    EXPECT_EQ(warned, "");
+}
+
+/**
+ * What the lockfile fixes for another URL is not used, as the manifest has
+ * moved the dependency since.
+ */
+TEST(DependencyFetchTest, IgnoresTheHashTheLockfileFixesForAnotherUrl)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+
+    const auto [obtained, warned] = obtainLib(environmentAt(home), server, std::nullopt, fixingLib(server.url("/old.tar.gz"), std::string(64, 'a')));
+
+    ASSERT_TRUE(obtained.has_value());
+    EXPECT_EQ(obtained->sha256, sha256Of(Archive));
 }
