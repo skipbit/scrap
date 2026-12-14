@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <string_view>
 #include <sys/types.h>
 #include <system_error>
@@ -133,6 +134,60 @@ std::expected<bool, DecodeError> feed(const int descriptor, const std::filesyste
     return received > 0;
 }
 
+/**
+ * Checks that the rest of @p file, from what @p stream holds on, is zeros
+ * alone.
+ */
+std::expected<void, DecodeError> checkOnlyZerosRemain(const int descriptor, const std::filesystem::path& file, std::vector<std::uint8_t>& encoded, z_stream& stream)
+{
+    while (true) {
+        const std::span<const std::uint8_t> held{ stream.next_in, stream.avail_in };
+        if (! std::ranges::all_of(held, [](const std::uint8_t byte) {
+            return byte == 0;
+        })) {
+            return std::unexpected(CorruptData{ file });
+        }
+        const auto fed = feed(descriptor, file, encoded, stream);
+        if (! fed) {
+            return std::unexpected(fed.error());
+        }
+        if (! *fed) {
+            return {};
+        }
+    }
+}
+
+/**
+ * Gives @p stream more of @p file when it has used what it held, and reads
+ * the zeros a file may end with after its last member.
+ *
+ * @return True while there is more to decode, false when the file ended
+ *         after a whole member.
+ */
+std::expected<bool, DecodeError> refill(const int descriptor, const std::filesystem::path& file, std::vector<std::uint8_t>& encoded, z_stream& stream, const bool betweenMembers)
+{
+    if (stream.avail_in == 0) {
+        const auto fed = feed(descriptor, file, encoded, stream);
+        if (! fed) {
+            return std::unexpected(fed.error());
+        }
+        if (! *fed && betweenMembers) {
+            return false;
+        }
+        if (! *fed) {
+            return std::unexpected(TruncatedData{ file });
+        }
+    }
+    // No member begins with a zero, so one there starts the padding.
+    if (betweenMembers && *stream.next_in == 0) {
+        if (auto zeros = checkOnlyZerosRemain(descriptor, file, encoded, stream); ! zeros) {
+            return std::unexpected(zeros.error());
+        }
+        return false;
+    }
+    return true;
+}
+
 DecodeError failureOf(const int result, const std::filesystem::path& file)
 {
     if (result == Z_MEM_ERROR) {
@@ -167,17 +222,12 @@ std::expected<void, DecodeError> decodeFile(const std::filesystem::path& file, c
     bool betweenMembers = false;
 
     while (true) {
-        if (stream.avail_in == 0) {
-            const auto fed = feed(input.descriptor(), file, encoded, stream);
-            if (! fed) {
-                return std::unexpected(fed.error());
-            }
-            if (! *fed && betweenMembers) {
-                return {};
-            }
-            if (! *fed) {
-                return std::unexpected(TruncatedData{ file });
-            }
+        const auto more = refill(input.descriptor(), file, encoded, stream, betweenMembers);
+        if (! more) {
+            return std::unexpected(more.error());
+        }
+        if (! *more) {
+            return {};
         }
 
         const int result = inflate(&stream, Z_NO_FLUSH);

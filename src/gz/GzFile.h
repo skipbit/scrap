@@ -57,7 +57,8 @@ using DecodeError = std::variant<CannotReadFile, NotAGzipFile, CorruptData, Trun
  *        piece.
  *
  * A file of several members one after the other decodes to their contents in
- * order.
+ * order. Zeros after the last member, as a file written in blocks is padded
+ * with, are left alone; any other bytes there are corrupt data.
  *
  * Bytes handed on before a failure were decoded from data whose integrity check
  * has not been reached, so a consumer discards them when this fails.

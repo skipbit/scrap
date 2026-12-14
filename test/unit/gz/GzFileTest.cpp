@@ -175,6 +175,26 @@ TEST_F(GzFileTest, ReportsBytesAfterTheLastMemberThatAreNotGzip)
     EXPECT_TRUE(std::holds_alternative<CorruptData>(result.error()));
 }
 
+TEST_F(GzFileTest, LeavesZerosAfterTheLastMemberAlone)
+{
+    std::string decoded;
+
+    const auto result = decodeFile(fileWith(bytesFromHex(OneMember) + std::string(512, '\0')), collectInto(decoded));
+
+    EXPECT_TRUE(result.has_value());
+    EXPECT_EQ(decoded, "hello, gz\n");
+}
+
+TEST_F(GzFileTest, ReportsBytesAfterZerosAfterTheLastMember)
+{
+    std::string decoded;
+
+    const auto result = decodeFile(fileWith(bytesFromHex(OneMember) + std::string(512, '\0') + "trailing"), collectInto(decoded));
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_TRUE(std::holds_alternative<CorruptData>(result.error()));
+}
+
 TEST_F(GzFileTest, StopsWhenTheConsumerAsks)
 {
     const auto result = decodeFile(fileWith(bytesFromHex(OneMember)), [](std::string_view) {
