@@ -113,8 +113,8 @@ TEST(LockfileTest, ReportsAHashOfAnotherForm)
 }
 
 /**
- * A fetched dependency is fixed by the URL and the hash of its archive, and
- * any other by its path.
+ * A fetched dependency is fixed by the URL and the hash of its archive, which
+ * fixes what it holds too, and any other by its path.
  */
 TEST(LockfileTest, FixesAFetchedDependencyByItsArchive)
 {
@@ -125,8 +125,12 @@ TEST(LockfileTest, FixesAFetchedDependencyByItsArchive)
     ResolvedDependency local{};
     local.name = "b";
     local.root = "../b";
+    ResolvedDependency held{};
+    held.name = "c";
+    held.root = "/home/u/.scrap/sources/url/x/vendor/c";
+    held.partOf = "a";
 
-    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { local, fetched } });
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { held, local, fetched } });
 
     EXPECT_EQ(lockfile.dependencies,
               (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },

@@ -71,8 +71,8 @@ struct Lockfile {
 
 /**
  * @brief What scrap.lock holds for @p graph: the URL and the hash of the
- *        archive of each fetched dependency and the path of any other, in
- *        the order of their names.
+ *        archive of each fetched dependency and the path of any other that
+ *        no archive holds, in the order of their names.
  */
 [[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
 

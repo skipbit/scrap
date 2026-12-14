@@ -187,6 +187,9 @@ Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
     for (const ResolvedDependency& dependency : graph.dependencies) {
+        if (dependency.partOf.has_value()) {
+            continue;
+        }
         if (dependency.fetched.has_value()) {
             lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedUrl{ .url = dependency.fetched->url, .hash = Digest::sha256Digest(dependency.fetched->sha256) } });
         } else {
