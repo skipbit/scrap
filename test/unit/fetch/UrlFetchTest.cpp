@@ -21,16 +21,12 @@
 using namespace scrap::Fetch;
 using scrap::File::readWholeFile;
 using scrap::File::writeNewFile;
+using scrap::TestSupport::answerWith;
 using scrap::TestSupport::HttpTestResponse;
 using scrap::TestSupport::HttpTestServer;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
-
-HttpTestResponse content(std::string body)
-{
-    return { .status = 200, .headers = {}, .body = std::move(body), .stalls = false };
-}
 
 HttpTestResponse redirectTo(const std::string& location, const int status = 302)
 {
@@ -86,7 +82,7 @@ TEST(UrlFetchTest, PutsTheBytesOfTheResponseAtTheDestination)
     std::string body(3U * 1024U * 1024U, 'x');
     body[0] = '\0';
     body.back() = '\xff';
-    const HttpTestServer server{ { { "/file", content(body) } } };
+    const HttpTestServer server{ { { "/file", answerWith(body) } } };
 
     const auto fetched = fetchToFile(requestFor(server.url("/file"), temp.path() / "out"));
 
@@ -98,7 +94,7 @@ TEST(UrlFetchTest, PutsTheBytesOfTheResponseAtTheDestination)
 TEST(UrlFetchTest, PutsAnEmptyFileForAnEmptyResponse)
 {
     const TempDirectory temp;
-    const HttpTestServer server{ { { "/empty", content("") } } };
+    const HttpTestServer server{ { { "/empty", answerWith("") } } };
 
     ASSERT_TRUE(fetchToFile(requestFor(server.url("/empty"), temp.path() / "out")).has_value());
 
@@ -108,7 +104,7 @@ TEST(UrlFetchTest, PutsAnEmptyFileForAnEmptyResponse)
 TEST(UrlFetchTest, AcceptsLocalhostByName)
 {
     const TempDirectory temp;
-    const HttpTestServer server{ { { "/file", content("by name") } } };
+    const HttpTestServer server{ { { "/file", answerWith("by name") } } };
     const std::string url = "http://localhost:" + std::to_string(server.port()) + "/file";
 
     ASSERT_TRUE(fetchToFile(requestFor(url, temp.path() / "out")).has_value());
@@ -246,7 +242,7 @@ TEST(UrlFetchTest, FollowsRedirectsAndKeepsOnlyTheLastBody)
     const HttpTestServer server{ {
         { "/first", redirectTo("/second", 301) },
         { "/second", redirectTo("third", 307) },
-        { "/third", content("arrived") },
+        { "/third", answerWith("arrived") },
     } };
 
     ASSERT_TRUE(fetchToFile(requestFor(server.url("/first"), temp.path() / "out")).has_value());
@@ -260,7 +256,7 @@ TEST(UrlFetchTest, SendsTheHeadersToTheServerOfTheUrl)
     const TempDirectory temp;
     const HttpTestServer server{ {
         { "/first", redirectTo("/second") },
-        { "/second", content("arrived") },
+        { "/second", answerWith("arrived") },
     } };
     FetchRequest request = requestFor(server.url("/first"), temp.path() / "out");
     request.headers = { "Authorization: Bearer secret", "Accept: text/plain" };
@@ -280,7 +276,7 @@ TEST(UrlFetchTest, KeepsTheHeadersFromAnotherServerARedirectLeadsTo)
     const TempDirectory temp;
     HttpTestServer server{ {} };
     server.respond("/first", redirectTo("http://localhost:" + std::to_string(server.port()) + "/second"));
-    server.respond("/second", content("arrived"));
+    server.respond("/second", answerWith("arrived"));
     FetchRequest request = requestFor(server.url("/first"), temp.path() / "out");
     request.headers = { "Authorization: Bearer secret" };
 
@@ -351,7 +347,7 @@ TEST(UrlFetchTest, FollowsAsManyRedirectsAsTheLimit)
     for (int hop = 0; hop < 10; ++hop) {
         responses.emplace("/" + std::to_string(hop), redirectTo("/" + std::to_string(hop + 1)));
     }
-    responses.emplace("/10", content("arrived"));
+    responses.emplace("/10", answerWith("arrived"));
     const HttpTestServer server{ std::move(responses) };
 
     ASSERT_TRUE(fetchToFile(requestFor(server.url("/0"), temp.path() / "out")).has_value());
@@ -405,7 +401,7 @@ TEST(UrlFetchTest, ReportsAConnectionThatCannotBeMade)
 TEST(UrlFetchTest, ReportsADestinationThatCannotBeWritten)
 {
     const TempDirectory temp;
-    const HttpTestServer server{ { { "/file", content("body") } } };
+    const HttpTestServer server{ { { "/file", answerWith("body") } } };
 
     const auto fetched = fetchToFile(requestFor(server.url("/file"), temp.path() / "missing" / "out"));
 
@@ -420,7 +416,7 @@ TEST(UrlFetchTest, ReportsADestinationThatCannotBeWritten)
 TEST(UrlFetchTest, ReportsADestinationThatCannotBeReplaced)
 {
     const TempDirectory temp;
-    const HttpTestServer server{ { { "/file", content("body") } } };
+    const HttpTestServer server{ { { "/file", answerWith("body") } } };
     std::filesystem::create_directory(temp.path() / "directory");
     ASSERT_FALSE(writeNewFile(temp.path() / "directory" / "held", "").operator bool());
 
@@ -435,7 +431,7 @@ TEST(UrlFetchTest, ReachesThisMachineDirectlyWhenAProxyIsSet)
 {
     const TempDirectory temp;
     const HttpTestServer proxy{ {} };
-    const HttpTestServer server{ { { "/file", content("direct") } } };
+    const HttpTestServer server{ { { "/file", answerWith("direct") } } };
     const ScopedVariable variable{ "http_proxy", proxy.url("") };
 
     ASSERT_TRUE(fetchToFile(requestFor(server.url("/file"), temp.path() / "out")).has_value());
@@ -466,7 +462,7 @@ TEST(UrlFetchTest, GoesThroughAProxyTheEnvironmentNames)
 TEST(UrlFetchTest, TakesContentOfExactlyTheSizeLimit)
 {
     const TempDirectory directory;
-    const HttpTestServer server({ { "/file", content("12345") } });
+    const HttpTestServer server({ { "/file", answerWith("12345") } });
     const std::filesystem::path destination = directory.path() / "file";
 
     FetchRequest request = requestFor(server.url("/file"), destination);
@@ -479,7 +475,7 @@ TEST(UrlFetchTest, TakesContentOfExactlyTheSizeLimit)
 TEST(UrlFetchTest, RefusesContentPastTheSizeLimitAndLeavesTheDestinationAlone)
 {
     const TempDirectory directory;
-    const HttpTestServer server({ { "/file", content("123456") } });
+    const HttpTestServer server({ { "/file", answerWith("123456") } });
     const std::filesystem::path destination = directory.writeFile("file", "before");
 
     FetchRequest request = requestFor(server.url("/file"), destination);
@@ -497,7 +493,7 @@ TEST(UrlFetchTest, RefusesContentPastTheSizeLimitAndLeavesTheDestinationAlone)
 TEST(UrlFetchTest, CountsOnlyTheContentAgainstTheSizeLimit)
 {
     const TempDirectory directory;
-    const HttpTestServer server({ { "/from", redirectTo("/to") }, { "/to", content("12345") } });
+    const HttpTestServer server({ { "/from", redirectTo("/to") }, { "/to", answerWith("12345") } });
     const std::filesystem::path destination = directory.path() / "file";
 
     FetchRequest request = requestFor(server.url("/from"), destination);
@@ -510,7 +506,7 @@ TEST(UrlFetchTest, CountsOnlyTheContentAgainstTheSizeLimit)
 TEST(UrlFetchTextTest, GivesTheBytesOfTheResponse)
 {
     const std::string body{ "a\0b\xff", 4 };
-    const HttpTestServer server{ { { "/text", content(body) } } };
+    const HttpTestServer server{ { { "/text", answerWith(body) } } };
 
     const auto fetched = fetchToString(textRequestFor(server.url("/text")));
 
@@ -520,7 +516,7 @@ TEST(UrlFetchTextTest, GivesTheBytesOfTheResponse)
 
 TEST(UrlFetchTextTest, RefusesContentPastTheSizeLimit)
 {
-    const HttpTestServer server({ { "/text", content("123456") } });
+    const HttpTestServer server({ { "/text", answerWith("123456") } });
 
     const auto fetched = fetchToString(textRequestFor(server.url("/text"), 5));
 
@@ -534,7 +530,7 @@ TEST(UrlFetchTextTest, FollowsARedirectAndKeepsOnlyTheLastBody)
 {
     const HttpTestServer server{ {
         { "/first", redirectTo("/second") },
-        { "/second", content("arrived") },
+        { "/second", answerWith("arrived") },
     } };
 
     const auto fetched = fetchToString(textRequestFor(server.url("/first")));
@@ -547,7 +543,7 @@ TEST(UrlFetchTextTest, KeepsTheHeadersFromAnotherServerARedirectLeadsTo)
 {
     HttpTestServer server{ {} };
     server.respond("/first", redirectTo("http://localhost:" + std::to_string(server.port()) + "/second"));
-    server.respond("/second", content("arrived"));
+    server.respond("/second", answerWith("arrived"));
     FetchTextRequest request = textRequestFor(server.url("/first"));
     request.headers = { "Authorization: Bearer secret" };
 

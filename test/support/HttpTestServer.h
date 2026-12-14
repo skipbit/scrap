@@ -27,6 +27,11 @@ struct HttpTestResponse {
 };
 
 /**
+ * @brief The answer of status 200 with @p body.
+ */
+[[nodiscard]] HttpTestResponse answerWith(std::string body);
+
+/**
  * @brief An HTTP server on this machine, for a test's lifetime, that answers
  *        each path with a response the test gave. Any other path gets 404.
  *

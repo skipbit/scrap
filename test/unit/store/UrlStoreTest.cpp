@@ -21,7 +21,7 @@ using scrap::Store::UrlHashMismatch;
 using scrap::Store::UrlNotFetched;
 using scrap::Store::UrlNotUnpacked;
 using scrap::Store::UrlStoreRequest;
-using scrap::TestSupport::HttpTestResponse;
+using scrap::TestSupport::answerWith;
 using scrap::TestSupport::HttpTestServer;
 using scrap::TestSupport::storedGz;
 using scrap::TestSupport::TempDirectory;
@@ -40,11 +40,6 @@ std::string sha256Of(const std::string_view bytes)
 
 const std::string Archive = storedGz(directoryEntry("lib-1.0/") + fileEntry("lib-1.0/lib.h", "int f();\n") + endMarker());
 
-HttpTestResponse serving(std::string body)
-{
-    return { .status = 200, .headers = {}, .body = std::move(body), .stalls = false };
-}
-
 UrlStoreRequest requestFor(const TempDirectory& home, const HttpTestServer& server, std::optional<std::string> sha256)
 {
     return { .scrapHome = home.path(), .url = server.url("/lib.tar.gz"), .sha256 = std::move(sha256), .certificateBundle = std::nullopt };
@@ -60,7 +55,7 @@ bool isEmptyOrMissing(const std::filesystem::path& directory)
 TEST(UrlStoreTest, FetchesAndUnpacksAnArchiveWhoseHashIsGiven)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
 
     const auto stored = obtainUrl(requestFor(home, server, sha256Of(Archive)));
 
@@ -73,7 +68,7 @@ TEST(UrlStoreTest, FetchesAndUnpacksAnArchiveWhoseHashIsGiven)
 TEST(UrlStoreTest, LearnsTheHashOfAnArchiveWhenNoneIsGiven)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
 
     const auto stored = obtainUrl(requestFor(home, server, std::nullopt));
 
@@ -85,7 +80,7 @@ TEST(UrlStoreTest, LearnsTheHashOfAnArchiveWhenNoneIsGiven)
 TEST(UrlStoreTest, UsesWhatItHoldsWithoutFetchingWhenTheHashIsGiven)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
     ASSERT_TRUE(obtainUrl(requestFor(home, server, sha256Of(Archive))).has_value());
 
     const auto stored = obtainUrl(requestFor(home, server, sha256Of(Archive)));
@@ -97,7 +92,7 @@ TEST(UrlStoreTest, UsesWhatItHoldsWithoutFetchingWhenTheHashIsGiven)
 TEST(UrlStoreTest, KeepsWhatItHoldsWhenFetchingToLearnTheHash)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
     const auto first = obtainUrl(requestFor(home, server, std::nullopt));
     ASSERT_TRUE(first.has_value());
     const auto placedAt = std::filesystem::last_write_time(first->directory);
@@ -113,7 +108,7 @@ TEST(UrlStoreTest, KeepsWhatItHoldsWhenFetchingToLearnTheHash)
 TEST(UrlStoreTest, RefusesAnArchiveWhoseHashDiffers)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
     const std::string expected(64, '0');
 
     const auto stored = obtainUrl(requestFor(home, server, expected));
@@ -131,7 +126,7 @@ TEST(UrlStoreTest, ReportsAnArchiveThatCannotBeUnpacked)
 {
     const TempDirectory home;
     const std::string notAnArchive = "not an archive";
-    const HttpTestServer server({ { "/lib.tar.gz", serving(notAnArchive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(notAnArchive) } });
 
     const auto stored = obtainUrl(requestFor(home, server, std::nullopt));
 
@@ -157,7 +152,7 @@ TEST(UrlStoreTest, ReportsAnArchiveThatCannotBeFetched)
 TEST(UrlStoreTest, LeavesNoWorkBehind)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
 
     ASSERT_TRUE(obtainUrl(requestFor(home, server, std::nullopt)).has_value());
     ASSERT_FALSE(obtainUrl(requestFor(home, server, std::string(64, '0'))).has_value());
@@ -168,7 +163,7 @@ TEST(UrlStoreTest, LeavesNoWorkBehind)
 TEST(UrlStoreTest, FetchesOnceForTwoThatAskAtOnce)
 {
     const TempDirectory home;
-    const HttpTestServer server({ { "/lib.tar.gz", serving(Archive) } });
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
     const UrlStoreRequest request = requestFor(home, server, sha256Of(Archive));
     bool firstObtained = false;
     bool secondObtained = false;

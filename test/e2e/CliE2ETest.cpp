@@ -6673,14 +6673,6 @@ std::string tarBelow(const std::string& top, const std::map<std::string, std::st
 }
 
 /**
- * An answer of 200 with @p body.
- */
-scrap::TestSupport::HttpTestResponse served(std::string body)
-{
-    return { .status = 200, .headers = {}, .body = std::move(body), .stalls = false };
-}
-
-/**
  * The tree of the library mylib as its release wraps it.
  */
 std::string mylibRelease()
@@ -6703,7 +6695,7 @@ TEST_F(CliE2ETest, BuildsADependencyFetchedFromAUrl)
 {
     const std::string gz = scrap::TestSupport::storedGz(mylibRelease());
     const std::string xz = scrap::TestSupport::storedXz(mylibRelease());
-    scrap::TestSupport::HttpTestServer server({ { "/mylib.tar.gz", served(gz) }, { "/mylib.tar.xz", served(xz) } });
+    scrap::TestSupport::HttpTestServer server({ { "/mylib.tar.gz", scrap::TestSupport::answerWith(gz) }, { "/mylib.tar.xz", scrap::TestSupport::answerWith(xz) } });
     const std::string gzUrl = server.url("/mylib.tar.gz");
     writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + gzUrl + "\" }\n");
     writeFile("app/src/main.cpp", MylibUser);
@@ -6758,7 +6750,7 @@ TEST_F(CliE2ETest, BuildsAPathInsideAFetchedDependencyAsPartOfIt)
                    { "libs/core/src/half.cpp", "#include <core/half.h>\nnamespace core { int half() { return 21; } }\n" } }));
     const std::string outside = scrap::TestSupport::storedGz(
         tarBelow("mylib-0.1.0", { { "scrap.toml", std::string{ MylibManifest } + "\n[dependencies]\ncore = { path = \"../other\" }\n" } }));
-    scrap::TestSupport::HttpTestServer server({ { "/inside.tar.gz", served(inside) }, { "/outside.tar.gz", served(outside) } });
+    scrap::TestSupport::HttpTestServer server({ { "/inside.tar.gz", scrap::TestSupport::answerWith(inside) }, { "/outside.tar.gz", scrap::TestSupport::answerWith(outside) } });
     const std::string insideUrl = server.url("/inside.tar.gz");
     writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + insideUrl + "\", sha256 = \"" + sha256Of(inside) + "\" }\n");
     writeFile("app/src/main.cpp", MylibUser);
