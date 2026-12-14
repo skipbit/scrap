@@ -77,6 +77,13 @@ struct Lockfile {
 [[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
 
 /**
+ * @brief The SHA-256, in hexadecimal digits, that @p lockfile fixes for the
+ *        archive of the dependency @p name from @p url, or nothing when it
+ *        fixes none for that name and URL.
+ */
+[[nodiscard]] std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, std::string_view name, std::string_view url);
+
+/**
  * @brief Read lockfile text.
  *
  * A version this scrap does not read is reported with the advice to update

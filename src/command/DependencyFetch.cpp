@@ -3,7 +3,6 @@
 #include "command/FetchFailureHint.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
-#include "digest/DigestText.h"
 #include "fetch/CertificateBundle.h"
 #include "fetch/FetchErrorText.h"
 #include "project/DependencyGraph.h"
@@ -11,7 +10,6 @@
 #include "project/Manifest.h"
 #include "store/UrlStore.h"
 
-#include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
@@ -19,7 +17,6 @@
 #include <string>
 #include <utility>
 #include <variant>
-#include <vector>
 
 namespace scrap::Command {
 
@@ -65,25 +62,6 @@ Project::ArchiveNotObtained describeLocked(const Store::UrlHashMismatch& error)
 }
 
 /**
- * The SHA-256, in hexadecimal, that @p dependencies fix for the archive
- * @p request asks for from @p source, if any.
- */
-std::optional<std::string> lockedHash(const std::vector<Project::LockedDependency>& dependencies,
-                                      const Project::DependencyRequest& request,
-                                      const Project::UrlSource& source)
-{
-    const auto locked = std::ranges::find(dependencies, request.name, &Project::LockedDependency::name);
-    if (locked == dependencies.end()) {
-        return std::nullopt;
-    }
-    const auto* url = std::get_if<Project::LockedUrl>(&locked->source);
-    if (url == nullptr || url->url != source.url) {
-        return std::nullopt;
-    }
-    return url->hash.substr(Digest::Sha256Prefix.size());
-}
-
-/**
  * The warning for @p request, whose manifest states no sha256, with the one
  * its archive has.
  */
@@ -105,20 +83,27 @@ std::string missingHashWarning(const Project::DependencyRequest& request, const 
 
 Project::ArchiveObtainer archiveObtainerFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile)
 {
-    return [scrapHome = env.scrapHome, certificateFile = env.certificateFile, locked = lockfile.dependencies](
+    return [scrapHome = env.scrapHome, certificateFile = env.certificateFile, locked = lockfile](
                const Project::DependencyRequest& request,
                const Project::UrlSource& source) -> std::expected<Project::UnpackedArchive, Project::ArchiveNotObtained> {
         if (! scrapHome.has_value()) {
             return std::unexpected(Project::ArchiveNotObtained{ .reason = "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it",
                                                                 .hint = "hint: set SCRAP_HOME to the directory to keep it in, and run the command again\n" });
         }
-        const std::optional<std::string> pinned = source.sha256.has_value() ? std::nullopt : lockedHash(locked, request, source);
+        std::optional<std::string> expectedSha256 = source.sha256;
+        bool fromLockfile = false;
+        if (! expectedSha256.has_value()) {
+            expectedSha256 = Project::lockedSha256Of(locked, request.name, source.url);
+            fromLockfile = expectedSha256.has_value();
+        }
         const auto stored = Store::obtainUrl(Store::UrlStoreRequest{ .scrapHome = *scrapHome,
                                                                      .url = source.url,
-                                                                     .sha256 = source.sha256.has_value() ? source.sha256 : pinned,
+                                                                     .sha256 = expectedSha256,
                                                                      .certificateBundle = Fetch::findCertificateBundle(certificateFile, Fetch::knownCertificateBundles()) });
-        if (const auto* mismatch = stored.has_value() ? nullptr : std::get_if<Store::UrlHashMismatch>(&stored.error()); mismatch != nullptr && pinned.has_value()) {
-            return std::unexpected(describeLocked(*mismatch));
+        if (fromLockfile && ! stored.has_value()) {
+            if (const auto* mismatch = std::get_if<Store::UrlHashMismatch>(&stored.error()); mismatch != nullptr) {
+                return std::unexpected(describeLocked(*mismatch));
+            }
         }
         if (! stored.has_value()) {
             return std::unexpected(std::visit(

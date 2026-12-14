@@ -188,3 +188,18 @@ TEST(LockfileTest, LeavesALockfileThatHoldsTheSameText)
 
     EXPECT_EQ(std::filesystem::last_write_time(file), before - std::chrono::hours{ 1 });
 }
+
+/**
+ * The hash of an archive is what the lockfile fixes for that name at that URL
+ * alone.
+ */
+TEST(LockfileTest, FixesTheHashOfAnArchiveForItsNameAndUrl)
+{
+    const Lockfile lockfile = lockfileOfEachKind();
+
+    EXPECT_EQ(lockedSha256Of(lockfile, "archive", "https://example.org/a.tar.gz"), std::string(64, 'a'));
+    EXPECT_EQ(lockedSha256Of(lockfile, "archive", "https://example.org/b.tar.gz"), std::nullopt);
+    EXPECT_EQ(lockedSha256Of(lockfile, "other", "https://example.org/a.tar.gz"), std::nullopt);
+    EXPECT_EQ(lockedSha256Of(lockfile, "mylib", "../mylib"), std::nullopt);
+    EXPECT_EQ(lockedSha256Of(lockfile, "cli11", "https://example.org/cli11.git"), std::nullopt);
+}

@@ -183,6 +183,19 @@ std::expected<Lockfile, ManifestError> parseLockfile(const std::string_view text
     return Lockfile{ .dependencies = std::move(*dependencies) };
 }
 
+std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, const std::string_view name, const std::string_view url)
+{
+    const auto locked = std::ranges::find(lockfile.dependencies, name, &LockedDependency::name);
+    if (locked == lockfile.dependencies.end()) {
+        return std::nullopt;
+    }
+    const auto* archive = std::get_if<LockedUrl>(&locked->source);
+    if (archive == nullptr || archive->url != url) {
+        return std::nullopt;
+    }
+    return Digest::sha256HexOf(archive->hash);
+}
+
 Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
