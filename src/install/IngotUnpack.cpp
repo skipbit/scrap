@@ -1,16 +1,14 @@
 #include "install/IngotUnpack.h"
 
+#include "tar/DecodedExtract.h"
 #include "tar/TarErrorText.h"
 #include "tar/TarExtractor.h"
 #include "xz/XzFile.h"
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
-#include <optional>
-#include <string_view>
 #include <system_error>
 #include <type_traits>
-#include <utility>
 #include <variant>
 
 namespace scrap::Install {
@@ -45,29 +43,16 @@ IngotNotUnpacked unpackFailure(const Xz::DecodeError& error)
 
 std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot, const std::filesystem::path& directory)
 {
-    auto extractor = Tar::Extractor::into(directory);
-    if (! extractor.has_value()) {
-        return std::unexpected(unpackFailure(extractor.error()));
-    }
-    std::optional<Tar::ExtractError> extractFailure;
-    const auto decoded = Xz::decodeFile(ingot, [&extractor, &extractFailure](const std::string_view piece) {
-        auto fed = extractor->feed(piece);
-        if (! fed.has_value()) {
-            extractFailure = std::move(fed.error());
-            return false;
-        }
-        return true;
+    const auto extracted = Tar::extractDecoded<Xz::DecodeError>(directory, [&ingot](const auto& consume) {
+        return Xz::decodeFile(ingot, consume);
     });
-    if (extractFailure.has_value()) {
+    if (extracted.has_value()) {
+        return {};
+    }
+    if (const auto* extractFailure = std::get_if<Tar::ExtractError>(&extracted.error())) {
         return std::unexpected(unpackFailure(*extractFailure));
     }
-    if (! decoded.has_value()) {
-        return std::unexpected(unpackFailure(decoded.error()));
-    }
-    if (auto finished = extractor->finish(); ! finished.has_value()) {
-        return std::unexpected(unpackFailure(finished.error()));
-    }
-    return {};
+    return std::unexpected(unpackFailure(std::get<Xz::DecodeError>(extracted.error())));
 }
 
 }  // namespace scrap::Install

@@ -2,6 +2,7 @@
 
 #include "file/PosixFile.h"
 #include "gz/GzFile.h"
+#include "tar/DecodedExtract.h"
 #include "tar/Descriptor.h"
 #include "tar/TarErrorText.h"
 #include "tar/TarExtractor.h"
@@ -16,14 +17,12 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <functional>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <sys/types.h>
 #include <system_error>
 #include <type_traits>
 #include <unistd.h>
-#include <utility>
 #include <variant>
 
 namespace scrap::Archive {
@@ -109,29 +108,16 @@ using Decoder = std::function<std::expected<void, DecodeError>(const std::filesy
 template <typename DecodeError>
 std::expected<void, NotUnpacked> extract(const std::filesystem::path& file, const std::filesystem::path& directory, const Decoder<DecodeError>& decode)
 {
-    auto extractor = Tar::Extractor::into(directory);
-    if (! extractor.has_value()) {
-        return std::unexpected(unpackFailure(extractor.error()));
-    }
-    std::optional<Tar::ExtractError> extractFailure;
-    const auto decoded = decode(file, [&extractor, &extractFailure](const std::string_view piece) {
-        auto fed = extractor->feed(piece);
-        if (! fed.has_value()) {
-            extractFailure = std::move(fed.error());
-            return false;
-        }
-        return true;
+    const auto extracted = Tar::extractDecoded<DecodeError>(directory, [&file, &decode](const auto& consume) {
+        return decode(file, consume);
     });
-    if (extractFailure.has_value()) {
+    if (extracted.has_value()) {
+        return {};
+    }
+    if (const auto* extractFailure = std::get_if<Tar::ExtractError>(&extracted.error())) {
         return std::unexpected(unpackFailure(*extractFailure));
     }
-    if (! decoded.has_value()) {
-        return std::unexpected(unpackFailure(decoded.error()));
-    }
-    if (auto finished = extractor->finish(); ! finished.has_value()) {
-        return std::unexpected(unpackFailure(finished.error()));
-    }
-    return {};
+    return std::unexpected(unpackFailure(std::get<DecodeError>(extracted.error())));
 }
 
 }  // anonymous namespace
