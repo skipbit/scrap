@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <sys/types.h>
 #include <system_error>
@@ -106,9 +107,9 @@ template <typename DecodeError>
 using Decoder = std::function<std::expected<void, DecodeError>(const std::filesystem::path&, const std::function<bool(std::string_view)>&)>;
 
 template <typename DecodeError>
-std::expected<void, NotUnpacked> extract(const std::filesystem::path& file, const std::filesystem::path& directory, const Decoder<DecodeError>& decode)
+std::expected<void, NotUnpacked> extract(const std::filesystem::path& file, const std::filesystem::path& directory, const std::uint64_t sizeLimit, const Decoder<DecodeError>& decode)
 {
-    const auto extracted = Tar::extractDecoded<DecodeError>(directory, [&file, &decode](const auto& consume) {
+    const auto extracted = Tar::extractDecoded<DecodeError>(directory, sizeLimit, [&file, &decode](const auto& consume) {
         return decode(file, consume);
     });
     if (extracted.has_value()) {
@@ -117,12 +118,15 @@ std::expected<void, NotUnpacked> extract(const std::filesystem::path& file, cons
     if (const auto* extractFailure = std::get_if<Tar::ExtractError>(&extracted.error())) {
         return std::unexpected(unpackFailure(*extractFailure));
     }
+    if (const auto* tooLarge = std::get_if<Tar::DecodedTooLarge>(&extracted.error())) {
+        return std::unexpected(NotUnpacked{ .reason = "the archive holds more than " + std::to_string(tooLarge->limit) + " bytes once unpacked", .code = {} });
+    }
     return std::unexpected(unpackFailure(std::get<DecodeError>(extracted.error())));
 }
 
 }  // anonymous namespace
 
-std::expected<void, NotUnpacked> unpack(const std::filesystem::path& file, const std::filesystem::path& directory)
+std::expected<void, NotUnpacked> unpack(const std::filesystem::path& file, const std::filesystem::path& directory, const std::uint64_t sizeLimit)
 {
     const auto compression = compressionOf(file);
     if (! compression.has_value()) {
@@ -130,9 +134,9 @@ std::expected<void, NotUnpacked> unpack(const std::filesystem::path& file, const
     }
     switch (*compression) {
     case Compression::Xz:
-        return extract<Xz::DecodeError>(file, directory, Xz::decodeFile);
+        return extract<Xz::DecodeError>(file, directory, sizeLimit, Xz::decodeFile);
     case Compression::Gzip:
-        return extract<Gz::DecodeError>(file, directory, Gz::decodeFile);
+        return extract<Gz::DecodeError>(file, directory, sizeLimit, Gz::decodeFile);
     case Compression::Unknown:
         break;
     }

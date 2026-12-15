@@ -32,6 +32,7 @@ namespace scrap::Install {
 namespace {
 
 constexpr std::uint64_t IngotSizeLimit = std::uint64_t{ 8 } * 1024 * 1024 * 1024;
+constexpr std::uint64_t UnpackedSizeLimit = std::uint64_t{ 32 } * 1024 * 1024 * 1024;
 
 /**
  * Put @p finished at @p destination, moving aside what is there to
@@ -167,7 +168,7 @@ std::expected<std::filesystem::path, IngotInstallFailure> prepareToolchain(const
     if (ec) {
         return std::unexpected(IngotNotPlaced{ .path = stage, .code = ec });
     }
-    if (auto unpacked = unpack(ingot, stage); ! unpacked.has_value()) {
+    if (auto unpacked = unpack(ingot, stage, UnpackedSizeLimit); ! unpacked.has_value()) {
         return std::unexpected(std::move(unpacked.error()));
     }
 

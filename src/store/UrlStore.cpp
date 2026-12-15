@@ -18,6 +18,7 @@ namespace scrap::Store {
 namespace {
 
 constexpr std::uint64_t ArchiveSizeLimit = std::uint64_t{ 8 } * 1024 * 1024 * 1024;
+constexpr std::uint64_t UnpackedSizeLimit = std::uint64_t{ 32 } * 1024 * 1024 * 1024;
 
 std::filesystem::path urlEntries(const std::filesystem::path& scrapHome)
 {
@@ -77,7 +78,7 @@ std::expected<void, UrlStoreError> unpackAt(const UrlStoreRequest& request, cons
     if (ec) {
         return std::unexpected(StoreNotWritable{ .path = unpacked, .code = ec });
     }
-    if (auto done = Archive::unpack(archive, unpacked); ! done.has_value()) {
+    if (auto done = Archive::unpack(archive, unpacked, UnpackedSizeLimit); ! done.has_value()) {
         return std::unexpected(UrlNotUnpacked{ .url = request.url, .failure = std::move(done.error()) });
     }
     std::filesystem::rename(unpacked, entry, ec);

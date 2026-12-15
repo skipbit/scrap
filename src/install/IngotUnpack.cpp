@@ -5,8 +5,10 @@
 #include "tar/TarExtractor.h"
 #include "xz/XzFile.h"
 
+#include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <string>
 #include <system_error>
 #include <type_traits>
 #include <variant>
@@ -41,9 +43,9 @@ IngotNotUnpacked unpackFailure(const Xz::DecodeError& error)
 
 }  // anonymous namespace
 
-std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot, const std::filesystem::path& directory)
+std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot, const std::filesystem::path& directory, const std::uint64_t sizeLimit)
 {
-    const auto extracted = Tar::extractDecoded<Xz::DecodeError>(directory, [&ingot](const auto& consume) {
+    const auto extracted = Tar::extractDecoded<Xz::DecodeError>(directory, sizeLimit, [&ingot](const auto& consume) {
         return Xz::decodeFile(ingot, consume);
     });
     if (extracted.has_value()) {
@@ -51,6 +53,9 @@ std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot,
     }
     if (const auto* extractFailure = std::get_if<Tar::ExtractError>(&extracted.error())) {
         return std::unexpected(unpackFailure(*extractFailure));
+    }
+    if (const auto* tooLarge = std::get_if<Tar::DecodedTooLarge>(&extracted.error())) {
+        return std::unexpected(IngotNotUnpacked{ .reason = "the ingot holds more than " + std::to_string(tooLarge->limit) + " bytes once unpacked", .code = {} });
     }
     return std::unexpected(unpackFailure(std::get<Xz::DecodeError>(extracted.error())));
 }

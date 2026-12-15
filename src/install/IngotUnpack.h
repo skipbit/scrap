@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <string>
@@ -19,8 +20,10 @@ struct IngotNotUnpacked {
  * @brief Decode the xz file @p ingot and extract the archive in it into the
  *        existing directory @p directory.
  *
+ * An archive of more than @p sizeLimit bytes is not extracted to its end.
+ *
  * @return Nothing on success, or why it could not be unpacked.
  */
-[[nodiscard]] std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot, const std::filesystem::path& directory);
+[[nodiscard]] std::expected<void, IngotNotUnpacked> unpack(const std::filesystem::path& ingot, const std::filesystem::path& directory, std::uint64_t sizeLimit);
 
 }  // namespace scrap::Install
