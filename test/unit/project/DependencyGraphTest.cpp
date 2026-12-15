@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -37,15 +38,74 @@ void writeLibrary(const TempDirectory& workspace, const std::string& directory, 
     workspace.writeFile(directory + "/scrap.toml", manifest);
 }
 
+/// The URL the tests fetch a dependency from.
+constexpr std::string_view UrlOfA = "https://example.org/a.tar.gz";
+
+/// The SHA-256 the tests give the archive at UrlOfA.
+const std::string HashOfA(64, 'a');
+
 /**
- * The graph of the project at @p directory below @p workspace.
+ * Archives unpacked below a workspace, and how many times one was obtained.
  */
-std::expected<DependencyGraph, DependencyGraphError> graphOf(const TempDirectory& workspace, const std::string& directory)
+struct FakeArchives {
+    std::map<std::string, UnpackedArchive, std::less<>> byUrl;
+    int obtained = 0;
+
+    /**
+     * What obtains each archive of byUrl, and fails for any other.
+     */
+    ArchiveObtainer obtainer()
+    {
+        return [this](const DependencyRequest& /*request*/, const UrlSource& source) -> std::expected<UnpackedArchive, ArchiveNotObtained> {
+            ++obtained;
+            const auto found = byUrl.find(source.url);
+            if (found == byUrl.end()) {
+                return std::unexpected(ArchiveNotObtained{ .reason = "not found", .hint = "hint: check the url\n" });
+            }
+            return found->second;
+        };
+    }
+};
+
+/**
+ * What obtains no archive, failing the test that asks it for one.
+ */
+ArchiveObtainer obtainsNothing()
+{
+    return [](const DependencyRequest& request, const UrlSource& /*source*/) -> std::expected<UnpackedArchive, ArchiveNotObtained> {
+        ADD_FAILURE() << "fetched " << request.name;
+        return std::unexpected(ArchiveNotObtained{});
+    };
+}
+
+/**
+ * The graph of the project at @p directory below @p workspace, fetching with
+ * @p obtainArchive.
+ */
+std::expected<DependencyGraph, DependencyGraphError> graphOf(const TempDirectory& workspace, const std::string& directory, const ArchiveObtainer& obtainArchive = obtainsNothing())
 {
     const std::filesystem::path root = workspace.path() / directory;
     const auto manifest = loadManifest(root / "scrap.toml");
     EXPECT_TRUE(manifest.has_value()) << describe(manifest.error());
-    return resolveDependencyGraph(root, *manifest);
+    return resolveDependencyGraph(root, *manifest, obtainArchive);
+}
+
+/**
+ * Archives that hold, at UrlOfA, the directory store/a below @p workspace.
+ */
+FakeArchives archivesOfA(const TempDirectory& workspace)
+{
+    FakeArchives archives;
+    archives.byUrl.emplace(UrlOfA, UnpackedArchive{ .root = workspace.path() / "store/a", .sha256 = HashOfA });
+    return archives;
+}
+
+/**
+ * The declaration of a, fetched from UrlOfA, with @p rest added to it.
+ */
+std::string fetchedA(const std::string& rest = {})
+{
+    return "a = { url = \"" + std::string{ UrlOfA } + "\"" + rest + " }\n";
 }
 
 /**
@@ -534,7 +594,212 @@ TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
     writeLibrary(workspace, "lib", "lib");
 
     EXPECT_EQ(kindOf("a = { git = \"https://example.org/a.git\" }\n"), UnbuiltKind::Git);
-    EXPECT_EQ(kindOf("a = { url = \"https://example.org/a.tar.gz\" }\n"), UnbuiltKind::Url);
     EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
     EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
+}
+
+/**
+ * A fetched dependency is read at the root its archive is unpacked at, and
+ * carries the archive.
+ */
+TEST(DependencyGraphTest, ReadsAFetchedDependencyWhereItIsUnpacked)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a", "a");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "a" }));
+    const ResolvedDependency& a = graph->dependencies[0];
+    EXPECT_EQ(a.root, workspace.path() / "store/a");
+    ASSERT_TRUE(a.fetched.has_value());
+    EXPECT_EQ(a.fetched->url, UrlOfA);
+    EXPECT_EQ(a.fetched->sha256, HashOfA);
+}
+
+/**
+ * A path a fetched dependency declares is taken against where it is
+ * unpacked.
+ */
+TEST(DependencyGraphTest, TakesAPathOfAFetchedDependencyAgainstItsRoot)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nb = { path = \"vendor/b\" }\n");
+    writeLibrary(workspace, "store/a/vendor/b", "b");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "b", "a" }));
+    EXPECT_EQ(graph->dependencies[0].root, workspace.path() / "store/a/vendor/b");
+    EXPECT_FALSE(graph->dependencies[0].fetched.has_value());
+}
+
+/**
+ * A path a fetched dependency declares, and one that declares in turn, is a
+ * part of the fetched dependency; neither the fetched dependency nor a path
+ * of the project is.
+ */
+TEST(DependencyGraphTest, MarksAPathInsideAFetchedDependencyAsPartOfIt)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA() + "m = { path = \"../m\" }\n");
+    writeLibrary(workspace, "m", "m");
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nb = { path = \"vendor/b\" }\n");
+    writeLibrary(workspace, "store/a/vendor/b", "b", "[dependencies]\nc = { path = \"../c\" }\n");
+    writeLibrary(workspace, "store/a/vendor/c", "c");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "c", "b", "a", "m" }));
+    EXPECT_EQ(graph->dependencies[0].partOf, "a");
+    EXPECT_EQ(graph->dependencies[1].partOf, "a");
+    EXPECT_FALSE(graph->dependencies[2].partOf.has_value());
+    EXPECT_FALSE(graph->dependencies[3].partOf.has_value());
+}
+
+/**
+ * A path outside the root of a fetched archive is reported with the fetched
+ * dependency, from the fetched dependency or from one it holds, however its
+ * directory is spelled and whether or not its name is known.
+ */
+TEST(DependencyGraphTest, ReportsAPathOutsideAFetchedDependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a/vendor/b", "b", "[dependencies]\nc = { path = \"../../../c\" }\n");
+    writeLibrary(workspace, "store/c", "c");
+    writeLibrary(workspace, "store/ab", "ab");
+    const auto outsideOf = [&](const std::string& declared) {
+        writeLibrary(workspace, "store/a", "a", "[dependencies]\n" + declared);
+        FakeArchives archives = archivesOfA(workspace);
+        const auto graph = graphOf(workspace, "app", archives.obtainer());
+        const auto* outside = graph.has_value() ? nullptr : std::get_if<DependencyOutsideFetched>(&graph.error());
+        EXPECT_NE(outside, nullptr) << declared;
+        return (outside != nullptr) ? *outside : DependencyOutsideFetched{};
+    };
+
+    const DependencyOutsideFetched ofA = outsideOf("c = { path = \"../c\" }\n");
+    EXPECT_EQ(ofA.request.name, "c");
+    EXPECT_EQ(ofA.request.requiredBy, "a");
+    EXPECT_EQ(ofA.fetched, "a");
+    EXPECT_EQ(ofA.fetchedRoot, workspace.path() / "store/a");
+    const DependencyOutsideFetched ofB = outsideOf("b = { path = \"vendor/b\" }\n");
+    EXPECT_EQ(ofB.request.requiredBy, "b");
+    EXPECT_EQ(ofB.fetched, "a");
+    EXPECT_EQ(outsideOf("ab = { path = \"../ab\" }\n").request.name, "ab");
+    EXPECT_EQ(outsideOf("app = { path = \"../../app\" }\n").request.name, "app");
+}
+
+/**
+ * A URL a fetched dependency declares is fetched on its own, not as a part
+ * of the dependency that declares it.
+ */
+TEST(DependencyGraphTest, TakesAUrlOfAFetchedDependencyAsAFetchedDependency)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nd = { url = \"https://example.org/d.tar.gz\" }\n");
+    writeLibrary(workspace, "store/d", "d");
+    FakeArchives archives = archivesOfA(workspace);
+    archives.byUrl.emplace("https://example.org/d.tar.gz", UnpackedArchive{ .root = workspace.path() / "store/d", .sha256 = std::string(64, 'd') });
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "d", "a" }));
+    EXPECT_TRUE(graph->dependencies[0].fetched.has_value());
+    EXPECT_FALSE(graph->dependencies[0].partOf.has_value());
+}
+
+/**
+ * An archive is obtained once however many declare it, with or without its
+ * hash.
+ */
+TEST(DependencyGraphTest, ObtainsAnArchiveOnce)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA() + "m = { path = \"../m\" }\n");
+    writeLibrary(workspace, "m", "m", "[dependencies]\n" + fetchedA(", sha256 = \"" + HashOfA + "\""));
+    writeLibrary(workspace, "store/a", "a");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_TRUE(graph.has_value());
+    EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "a", "m" }));
+    EXPECT_EQ(archives.obtained, 1);
+}
+
+/**
+ * A fetched name declared again from another URL, with another hash or at a
+ * path names two projects.
+ */
+TEST(DependencyGraphTest, ReportsAFetchedNameAskedForElsewhere)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "store/a", "a");
+    writeLibrary(workspace, "a", "a");
+    const auto conflictOf = [&](const std::string& again) {
+        writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA() + "m = { path = \"../m\" }\n");
+        writeLibrary(workspace, "m", "m", "[dependencies]\n" + again);
+        FakeArchives archives = archivesOfA(workspace);
+        const auto graph = graphOf(workspace, "app", archives.obtainer());
+        const auto* conflict = graph.has_value() ? nullptr : std::get_if<DependencyConflict>(&graph.error());
+        EXPECT_NE(conflict, nullptr) << again;
+        EXPECT_EQ(archives.obtained, 1) << again;
+        return (conflict != nullptr) ? conflict->second : DependencyRequest{};
+    };
+
+    EXPECT_EQ(conflictOf("a = { url = \"https://example.org/other.tar.gz\" }\n").url, "https://example.org/other.tar.gz");
+    EXPECT_EQ(conflictOf(fetchedA(", sha256 = \"" + std::string(64, 'b') + "\"")).url, UrlOfA);
+    EXPECT_EQ(conflictOf("a = { path = \"../a\" }\n").path, std::filesystem::path{ "../a" });
+}
+
+/**
+ * An archive that cannot be obtained is reported with why, before anything is
+ * unpacked for it.
+ */
+TEST(DependencyGraphTest, ReportsAnArchiveThatCannotBeObtained)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    FakeArchives archives;
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* failure = std::get_if<DependencyNotFetched>(&graph.error());
+    ASSERT_NE(failure, nullptr);
+    EXPECT_EQ(failure->request.url, UrlOfA);
+    EXPECT_TRUE(failure->request.path.empty());
+    EXPECT_EQ(failure->failure.reason, "not found");
+    EXPECT_EQ(failure->failure.hint, "hint: check the url\n");
+}
+
+/**
+ * A report on what a fetched dependency holds names its URL and where it is
+ * unpacked.
+ */
+TEST(DependencyGraphTest, ReportsWhatAFetchedDependencyHoldsWithWhereItIsUnpacked)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + fetchedA());
+    writeLibrary(workspace, "store/a", "other");
+    FakeArchives archives = archivesOfA(workspace);
+
+    const auto graph = graphOf(workspace, "app", archives.obtainer());
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* named = std::get_if<DependencyNamedOtherwise>(&graph.error());
+    ASSERT_NE(named, nullptr);
+    EXPECT_EQ(named->request.url, UrlOfA);
+    EXPECT_EQ(named->request.path, workspace.path() / "store/a");
 }

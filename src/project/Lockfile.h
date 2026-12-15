@@ -70,10 +70,18 @@ struct Lockfile {
 };
 
 /**
- * @brief What scrap.lock holds for @p graph: where each dependency is, in
- *        the order of their names.
+ * @brief What scrap.lock holds for @p graph: the URL and the hash of the
+ *        archive of each fetched dependency and the path of any other that
+ *        no archive holds, in the order of their names.
  */
 [[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
+
+/**
+ * @brief The SHA-256, in hexadecimal digits, that @p lockfile fixes for the
+ *        archive of the dependency @p name from @p url, or nothing when it
+ *        fixes none for that name and URL.
+ */
+[[nodiscard]] std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, std::string_view name, std::string_view url);
 
 /**
  * @brief Read lockfile text.

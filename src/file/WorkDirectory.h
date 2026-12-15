@@ -5,7 +5,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace scrap::Install {
+namespace scrap::File {
 
 /**
  * @brief A work directory that could not be made.
@@ -59,4 +59,4 @@ private:
  */
 void discardAbandonedWork(const std::filesystem::path& workDirectory, std::filesystem::file_time_type now);
 
-}  // namespace scrap::Install
+}  // namespace scrap::File

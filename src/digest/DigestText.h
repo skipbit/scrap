@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,5 +23,11 @@ inline constexpr std::string_view Sha256Prefix = "sha256:";
  * @brief The text of the digest whose hexadecimal digits are @p hex.
  */
 [[nodiscard]] std::string sha256Digest(std::string_view hex);
+
+/**
+ * @brief The hexadecimal digits of @p digest, or nothing when @p digest is not
+ *        the text of a SHA-256 digest.
+ */
+[[nodiscard]] std::optional<std::string> sha256HexOf(std::string_view digest);
 
 }  // namespace scrap::Digest

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -31,6 +32,14 @@ bool isSha256Digest(const std::string_view text)
 std::string sha256Digest(const std::string_view hex)
 {
     return std::string{ Sha256Prefix }.append(hex);
+}
+
+std::optional<std::string> sha256HexOf(const std::string_view digest)
+{
+    if (! isSha256Digest(digest)) {
+        return std::nullopt;
+    }
+    return std::string{ digest.substr(Sha256Prefix.size()) };
 }
 
 }  // namespace scrap::Digest

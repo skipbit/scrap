@@ -56,6 +56,11 @@ std::string requestedPath(const std::string& requestLine)
 
 }  // anonymous namespace
 
+HttpTestResponse answerWith(std::string body)
+{
+    return { .status = 200, .headers = {}, .body = std::move(body), .stalls = false };
+}
+
 HttpTestServer::HttpTestServer(std::map<std::string, HttpTestResponse> responses)
     : _responses(std::move(responses))
 {

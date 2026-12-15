@@ -1,4 +1,4 @@
-#include "install/WorkDirectory.h"
+#include "file/WorkDirectory.h"
 
 #include "support/TempDirectory.h"
 
@@ -7,7 +7,7 @@
 #include <chrono>
 #include <filesystem>
 
-using namespace scrap::Install;
+using namespace scrap::File;
 using scrap::TestSupport::TempDirectory;
 
 TEST(DiscardAbandonedWorkTest, RemovesOnlyWhatIsADayOld)

@@ -1,6 +1,6 @@
 #include "install/ToolchainRemoval.h"
 
-#include "install/WorkDirectory.h"
+#include "file/WorkDirectory.h"
 #include "toolchain/ScrapHomeLayout.h"
 
 #include <expected>  // IWYU pragma: keep
@@ -36,8 +36,8 @@ void removeEmptyUpTo(std::filesystem::path directory, const std::filesystem::pat
 std::expected<ToolchainRemoved, ToolchainNotRemoved> removeInstalledToolchain(const std::filesystem::path& scrapHome, const std::filesystem::path& directory)
 {
     const std::filesystem::path workRoot = Toolchain::temporaryDirectory(scrapHome);
-    discardAbandonedWork(workRoot, std::filesystem::file_time_type::clock::now());
-    auto work = WorkDirectory::below(workRoot, "uninstall");
+    File::discardAbandonedWork(workRoot, std::filesystem::file_time_type::clock::now());
+    auto work = File::WorkDirectory::below(workRoot, "uninstall");
     if (! work.has_value()) {
         return std::unexpected(ToolchainNotRemoved{ .path = directory, .code = work.error().code, .workDirectory = work.error().path });
     }

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cerrno>
+#include <optional>
 #include <string>
 #include <system_error>
 
@@ -24,7 +25,7 @@ namespace {
  */
 DependencyRequest mylibOfApp()
 {
-    return DependencyRequest{ .name = "mylib", .requiredBy = "app", .path = "../mylib" };
+    return DependencyRequest{ .name = "mylib", .requiredBy = "app", .path = "../mylib", .url = std::nullopt };
 }
 
 }  // namespace
@@ -38,6 +39,47 @@ TEST(DependencyDiagnosticTest, RendersADependencyNamedOtherwise)
     EXPECT_EQ(renderDependencyGraphError(DependencyNamedOtherwise{ .request = mylibOfApp(), .packageName = "mylib2" }),
               "error: the dependency 'mylib' of 'app' at '../mylib' is the project 'mylib2'\n"
               "hint: name the dependency 'mylib2', or point path at the project 'mylib'\n");
+}
+
+/**
+ * A fetched dependency is named by its URL, and a report on what it holds
+ * says where it is unpacked.
+ */
+TEST(DependencyDiagnosticTest, RendersAFetchedDependencyByItsUrl)
+{
+    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = "/home/u/.scrap/sources/url/x", .url = "https://example.org/mylib.tar.gz" };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyNamedOtherwise{ .request = request, .packageName = "mylib2" }),
+              "error: the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz' is the project 'mylib2'\n"
+              "note: it is unpacked at '/home/u/.scrap/sources/url/x'\n"
+              "hint: name the dependency 'mylib2', or point url at the project 'mylib'\n");
+}
+
+/**
+ * A dependency that cannot be fetched says why, and what the one that
+ * fetches it says to do next.
+ */
+TEST(DependencyDiagnosticTest, RendersADependencyNotFetched)
+{
+    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .url = "https://example.org/mylib.tar.gz" };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .reason = "timed out", .hint = "hint: try again\n" } }),
+              "error: cannot fetch the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz': timed out\n"
+              "hint: try again\n");
+}
+
+/**
+ * A path outside a fetched dependency names the declaration, the fetched
+ * dependency and where it is unpacked.
+ */
+TEST(DependencyDiagnosticTest, RendersAPathOutsideAFetchedDependency)
+{
+    const DependencyRequest request{ .name = "core", .requiredBy = "a", .path = "/home/u/.scrap/sources/url/other", .url = std::nullopt };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyOutsideFetched{ .request = request, .fetched = "a", .fetchedRoot = "/home/u/.scrap/sources/url/x" }),
+              "error: the dependency 'core' of 'a' at '/home/u/.scrap/sources/url/other' is outside the fetched dependency 'a'\n"
+              "note: 'a' is unpacked at '/home/u/.scrap/sources/url/x'\n"
+              "hint: fetch an archive of 'a' that holds every path dependency it declares\n");
 }
 
 /**
@@ -57,8 +99,8 @@ TEST(DependencyDiagnosticTest, RendersADependencyWithoutABuild)
  */
 TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
 {
-    const DependencyRequest project{ .name = "app", .requiredBy = {}, .path = "." };
-    const DependencyRequest other{ .name = "app", .requiredBy = "mylib", .path = "../app" };
+    const DependencyRequest project{ .name = "app", .requiredBy = {}, .path = ".", .url = std::nullopt };
+    const DependencyRequest other{ .name = "app", .requiredBy = "mylib", .path = "../app", .url = std::nullopt };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyConflict{ .first = project, .second = other }),
               "error: the name 'app' names two projects: the project 'app' itself, and the dependency 'app' of 'mylib' at '../app'\n"
@@ -71,8 +113,8 @@ TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
  */
 TEST(DependencyDiagnosticTest, RendersADependencyBuiltTwoWays)
 {
-    const DependencyRequest first{ .name = "x", .requiredBy = "app", .path = "../x" };
-    const DependencyRequest second{ .name = "x", .requiredBy = "mid", .path = "../x" };
+    const DependencyRequest first{ .name = "x", .requiredBy = "app", .path = "../x", .url = std::nullopt };
+    const DependencyRequest second{ .name = "x", .requiredBy = "mid", .path = "../x", .url = std::nullopt };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyBuiltTwoWays{ .first = first, .second = second }),
               "error: two declarations build the dependency 'x' differently: the dependency 'x' of 'app' at '../x', and the dependency 'x' of 'mid' at '../x'\n"

@@ -6,10 +6,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test)
 
 # Helpers shared by the tests of more than one module
 add_library(scrap_test_support STATIC
+    support/Crc32.cpp
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
+    support/StoredGz.cpp
     support/StoredXz.cpp
     support/TarArchiveBuilder.cpp
     support/TempDirectory.cpp
@@ -55,6 +57,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/DefaultHelpRendererTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
     unit/command/DependencyDiagnosticTest.cpp
+    unit/command/DependencyFetchTest.cpp
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
@@ -125,8 +128,10 @@ scrap_add_unit_test(environment SOURCES
 )
 
 scrap_add_unit_test(file SOURCES
+    unit/file/FileLockTest.cpp
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
+    unit/file/WorkDirectoryTest.cpp
 )
 
 scrap_add_unit_test(digest SOURCES
@@ -136,6 +141,7 @@ scrap_add_unit_test(digest SOURCES
 )
 
 scrap_add_unit_test(tar SOURCES
+    unit/tar/TarErrorTextTest.cpp
     unit/tar/TarExtractorTest.cpp
     unit/tar/TarPathTest.cpp
     unit/tar/TarReaderTest.cpp
@@ -148,6 +154,14 @@ scrap_add_unit_test(json SOURCES
 
 scrap_add_unit_test(xz SOURCES
     unit/xz/XzFileTest.cpp
+)
+
+scrap_add_unit_test(archive SOURCES
+    unit/archive/ArchiveTest.cpp
+)
+
+scrap_add_unit_test(gz SOURCES
+    unit/gz/GzFileTest.cpp
 )
 
 # The fetch tests wait on a server that stalls and on a real host; a transfer
@@ -173,8 +187,12 @@ scrap_add_unit_test(install SOURCES
     unit/install/IndexCopyTest.cpp
     unit/install/IngotInstallerTest.cpp
     unit/install/ToolchainRemovalTest.cpp
-    unit/install/WorkDirectoryTest.cpp
     unit/install/UnpackedToolchainTest.cpp
+    PROPERTIES TIMEOUT 120
+)
+
+scrap_add_unit_test(store SOURCES
+    unit/store/UrlStoreTest.cpp
     PROPERTIES TIMEOUT 120
 )
 

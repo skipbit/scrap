@@ -1,5 +1,6 @@
 #include "project/Lockfile.h"
 
+#include "digest/DigestText.h"
 #include "file/WholeFile.h"
 #include "project/DependencyGraph.h"
 #include "project/ManifestError.h"
@@ -99,6 +100,9 @@ std::expected<LockedDependency, ManifestError> parseLocked(const std::filesystem
         if (! url.has_value()) {
             return std::unexpected(url.error());
         }
+        if (! Digest::isSha256Digest(url->second)) {
+            return std::unexpected(errorAt(file, *table.get("hash"), "dependency.hash", "must be sha256: followed by 64 lowercase hexadecimal digits"));
+        }
         locked.source = LockedUrl{ .url = std::move(url->first), .hash = std::move(url->second) };
         return locked;
     }
@@ -179,11 +183,31 @@ std::expected<Lockfile, ManifestError> parseLockfile(const std::string_view text
     return Lockfile{ .dependencies = std::move(*dependencies) };
 }
 
+std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, const std::string_view name, const std::string_view url)
+{
+    const auto locked = std::ranges::find(lockfile.dependencies, name, &LockedDependency::name);
+    if (locked == lockfile.dependencies.end()) {
+        return std::nullopt;
+    }
+    const auto* archive = std::get_if<LockedUrl>(&locked->source);
+    if (archive == nullptr || archive->url != url) {
+        return std::nullopt;
+    }
+    return Digest::sha256HexOf(archive->hash);
+}
+
 Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
     for (const ResolvedDependency& dependency : graph.dependencies) {
-        lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } });
+        if (dependency.partOf.has_value()) {
+            continue;
+        }
+        if (dependency.fetched.has_value()) {
+            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedUrl{ .url = dependency.fetched->url, .hash = Digest::sha256Digest(dependency.fetched->sha256) } });
+        } else {
+            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } });
+        }
     }
     std::ranges::sort(lockfile.dependencies, {}, &LockedDependency::name);
     return lockfile;

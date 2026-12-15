@@ -5,6 +5,7 @@
 #include "digest/Sha256.h"
 #include "support/FakeOciRegistry.h"
 #include "support/HttpTestServer.h"
+#include "support/StoredGz.h"
 #include "support/StoredXz.h"
 #include "support/TarArchiveBuilder.h"
 #include "support/TempDirectory.h"
@@ -6654,4 +6655,121 @@ TEST_F(CliE2ETest, CheckLeavesTheSourcesOfDependenciesUnanalyzed)
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
     EXPECT_EQ(readFile("check-calls"), "--quiet -p=build/debug src/main.cpp\n");
     EXPECT_NE(readFile("app/build/debug/compile_commands.json").find("\"file\": \"../mylib/src/answer.cpp\""), std::string::npos);
+}
+
+namespace {
+
+/**
+ * A tar file that holds each of @p files, by its path below the directory
+ * @p top, as the archive of a release wraps its tree.
+ */
+std::string tarBelow(const std::string& top, const std::map<std::string, std::string>& files)
+{
+    std::string tar = scrap::TestTar::directoryEntry(top + "/");
+    for (const auto& [path, content] : files) {
+        tar += scrap::TestTar::fileEntry(top + "/" + path, content);
+    }
+    return tar + scrap::TestTar::endMarker();
+}
+
+/**
+ * The tree of the library mylib as its release wraps it.
+ */
+std::string mylibRelease()
+{
+    return tarBelow("mylib-0.1.0",
+                    { { "scrap.toml", std::string{ MylibManifest } },
+                      { "include/mylib/answer.h", "namespace mylib { int answer(); }\n" },
+                      { "src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return 42; } }\n" } });
+}
+
+}  // namespace
+
+/**
+ * A dependency fetched from a URL is unpacked below SCRAP_HOME and built:
+ * without its sha256 it is used with a warning and scrap.lock fixes the hash
+ * of its archive, another sha256 refuses it, and an xz archive of the same
+ * tree is read as the gzip one is.
+ */
+TEST_F(CliE2ETest, BuildsADependencyFetchedFromAUrl)
+{
+    const std::string gz = scrap::TestSupport::storedGz(mylibRelease());
+    const std::string xz = scrap::TestSupport::storedXz(mylibRelease());
+    scrap::TestSupport::HttpTestServer server({ { "/mylib.tar.gz", scrap::TestSupport::answerWith(gz) }, { "/mylib.tar.xz", scrap::TestSupport::answerWith(xz) } });
+    const std::string gzUrl = server.url("/mylib.tar.gz");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + gzUrl + "\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    const std::string warning = "warning: the dependency 'mylib' of 'app' from '" + gzUrl + "' states no sha256, so its archive is used as fetched\n";
+    const std::string hint = "hint: add sha256 = \"" + sha256Of(gz) + "\" to it to have the archive checked\n";
+    EXPECT_NE(result.stderrText.find(warning + hint), std::string::npos) << result.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\nhash = 'sha256:" + sha256Of(gz) + "'\nname = 'mylib'\nurl = '" + gzUrl + "'\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+
+    const std::string other(64, '0');
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + gzUrl + "\", sha256 = \"" + other + "\" }\n");
+    std::filesystem::remove_all(app / "build");
+    std::filesystem::remove_all(_root / "sources");
+    auto refused = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(refused.exitedNormally) << refused.stderrText;
+    EXPECT_NE(refused.exitCode, 0);
+    EXPECT_NE(refused.stderrText.find("error: cannot fetch the dependency 'mylib' of 'app' from '" + gzUrl + "': its archive has the SHA-256 " + sha256Of(gz) + ", not " + other + "\n"),
+              std::string::npos)
+        << refused.stderrText;
+
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + server.url("/mylib.tar.xz") + "\", sha256 = \"" + sha256Of(xz) + "\" }\n");
+    auto fromXz = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(fromXz.exitedNormally) << fromXz.stderrText;
+    ASSERT_EQ(fromXz.exitCode, 0) << fromXz.stderrText;
+    EXPECT_EQ(fromXz.stderrText.find("warning:"), std::string::npos) << fromXz.stderrText;
+}
+
+/**
+ * A path a fetched dependency declares inside its archive is built as a part
+ * of it, with no line of its own in scrap.lock; one outside its archive
+ * stops the build, naming the declaration.
+ */
+TEST_F(CliE2ETest, BuildsAPathInsideAFetchedDependencyAsPartOfIt)
+{
+    const std::string inside = scrap::TestSupport::storedGz(
+        tarBelow("mylib-0.1.0",
+                 { { "scrap.toml", std::string{ MylibManifest } + "\n[dependencies]\ncore = { path = \"libs/core\" }\n" },
+                   { "include/mylib/answer.h", "namespace mylib { int answer(); }\n" },
+                   { "src/answer.cpp", "#include <core/half.h>\n#include <mylib/answer.h>\nnamespace mylib { int answer() { return core::half() * 2; } }\n" },
+                   { "libs/core/scrap.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"core\"\n" },
+                   { "libs/core/include/core/half.h", "namespace core { int half(); }\n" },
+                   { "libs/core/src/half.cpp", "#include <core/half.h>\nnamespace core { int half() { return 21; } }\n" } }));
+    const std::string outside = scrap::TestSupport::storedGz(
+        tarBelow("mylib-0.1.0", { { "scrap.toml", std::string{ MylibManifest } + "\n[dependencies]\ncore = { path = \"../other\" }\n" } }));
+    scrap::TestSupport::HttpTestServer server({ { "/inside.tar.gz", scrap::TestSupport::answerWith(inside) }, { "/outside.tar.gz", scrap::TestSupport::answerWith(outside) } });
+    const std::string insideUrl = server.url("/inside.tar.gz");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + insideUrl + "\", sha256 = \"" + sha256Of(inside) + "\" }\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\nhash = 'sha256:" + sha256Of(inside) + "'\nname = 'mylib'\nurl = '" + insideUrl + "'\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { url = \"" + server.url("/outside.tar.gz") + "\", sha256 = \"" + sha256Of(outside) + "\" }\n");
+    auto stopped = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(stopped.exitedNormally) << stopped.stderrText;
+    EXPECT_NE(stopped.exitCode, 0);
+    EXPECT_NE(stopped.stderrText.find("' is outside the fetched dependency 'mylib'\n"), std::string::npos) << stopped.stderrText;
+    EXPECT_NE(stopped.stderrText.find("error: the dependency 'core' of 'mylib' at '"), std::string::npos) << stopped.stderrText;
 }

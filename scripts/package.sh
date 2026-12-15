@@ -48,8 +48,8 @@ check_banner "$binary"
 deps="$(dirname "$binary")/../_deps"
 
 # Each line names a library and its license file below the _deps directory. The
-# libcurl of macOS comes with the system, and Mbed TLS only serves the libcurl
-# built in on Linux.
+# libcurl and zlib of macOS come with the system, and Mbed TLS only serves the
+# libcurl built in on Linux.
 third_party_licenses() {
   echo "CLI11 cli11-src/LICENSE"
   echo "toml++ tomlplusplus-src/LICENSE"
@@ -59,6 +59,7 @@ third_party_licenses() {
       echo "libcurl curl-src/COPYING"
       echo "Mbed-TLS mbedtls-src/LICENSE"
       echo "TF-PSA-Crypto mbedtls-src/tf-psa-crypto/LICENSE"
+      echo "zlib zlib-src/LICENSE"
       ;;
   esac
 }

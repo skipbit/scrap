@@ -26,15 +26,18 @@ find_package(TomlPlusPlus REQUIRED)
 find_package(Threads REQUIRED)
 find_package(LibCurl REQUIRED)
 find_package(Xz REQUIRED)
+find_package(Zlib REQUIRED)
 
 # Each module is built once as a library, and the binary and the tests link
 # against it.
 
-# Reading and writing whole files
+# Files and directories on disk, depending on nothing else in scrap
 add_library(scrap_file STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/FileLock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/PosixFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/StagedFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/WholeFile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/WorkDirectory.cpp
 )
 target_include_directories(scrap_file PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 scrap_apply_compile_settings(scrap_file WARNINGS_AS_ERRORS)
@@ -56,9 +59,18 @@ target_include_directories(scrap_xz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_xz PRIVATE scrap_liblzma)
 scrap_apply_compile_settings(scrap_xz WARNINGS_AS_ERRORS)
 
+# Reading gzip files, depending on nothing else in scrap
+add_library(scrap_gz STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/gz/GzFile.cpp
+)
+target_include_directories(scrap_gz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_gz PRIVATE scrap_zlib)
+scrap_apply_compile_settings(scrap_gz WARNINGS_AS_ERRORS)
+
 # Reading tar archives and extracting them, depending on nothing else in scrap
 add_library(scrap_tar STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/tar/Descriptor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tar/TarErrorText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tar/TarExtractor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tar/TarPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tar/TarReader.cpp
@@ -129,7 +141,7 @@ add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/driver/DiskProjectFileSystem.cpp
 )
 target_include_directories(scrap_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scrap_project PRIVATE scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
+target_link_libraries(scrap_project PRIVATE scrap_digest scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
 scrap_apply_compile_settings(scrap_project WARNINGS_AS_ERRORS)
 
 # Running other programs
@@ -207,7 +219,6 @@ add_library(scrap_install STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/install/IngotUnpack.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/install/UnpackedToolchain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/install/UtcTime.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/install/WorkDirectory.cpp
 )
 target_include_directories(scrap_install PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_install
@@ -215,6 +226,25 @@ target_link_libraries(scrap_install
     PRIVATE scrap_digest scrap_file scrap_registry scrap_tar scrap_xz
 )
 scrap_apply_compile_settings(scrap_install WARNINGS_AS_ERRORS)
+
+# Unpacking a dependency fetched as a compressed tar archive
+add_library(scrap_archive STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/archive/Archive.cpp
+)
+target_include_directories(scrap_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_archive PRIVATE scrap_file scrap_gz scrap_tar scrap_xz)
+scrap_apply_compile_settings(scrap_archive WARNINGS_AS_ERRORS)
+
+# Keeping the archives of URL dependencies below the scrap home
+add_library(scrap_store STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/store/UrlStore.cpp
+)
+target_include_directories(scrap_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_store
+    PUBLIC scrap_archive scrap_fetch
+    PRIVATE scrap_digest scrap_file
+)
+scrap_apply_compile_settings(scrap_store WARNINGS_AS_ERRORS)
 
 # Compile commands
 add_library(scrap_compile STATIC
@@ -282,6 +312,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DefaultHelpRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DefaultVersionRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyDiagnostic.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyFetch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalMetadataProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
@@ -333,7 +364,7 @@ target_include_directories(scrap_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # only headers used within the command library may name them.
 target_link_libraries(scrap_command
     PUBLIC scrap_project scrap_compile scrap_build
-    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_format scrap_check scrap_tool scrap_environment CLI11::CLI11
+    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_store scrap_format scrap_check scrap_tool scrap_environment CLI11::CLI11
 )
 add_dependencies(scrap_command scrap_version_source)
 scrap_apply_compile_settings(scrap_command WARNINGS_AS_ERRORS)

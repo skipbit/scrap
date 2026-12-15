@@ -21,8 +21,8 @@ namespace scrap::Command {
 namespace {
 
 /**
- * "the dependency '<name>' of '<project>' at '<path>'", naming the
- * dependency @p request asks for.
+ * "the dependency '<name>' of '<project>' at '<path>'", or "from '<url>'"
+ * for one fetched, naming the dependency @p request asks for.
  */
 std::string describeRequest(const Project::DependencyRequest& request)
 {
@@ -30,10 +30,38 @@ std::string describeRequest(const Project::DependencyRequest& request)
     text += printableName(request.name);
     text += "' of '";
     text += printableName(request.requiredBy);
-    text += "' at '";
-    text += printablePath(request.path);
+    if (request.url.has_value()) {
+        text += "' from '";
+        text += printableText(*request.url);
+    } else {
+        text += "' at '";
+        text += printablePath(request.path);
+    }
     text += '\'';
     return text;
+}
+
+/**
+ * The line that says where a fetched dependency is unpacked, for a report on
+ * what it holds; nothing for any other.
+ */
+std::string unpackedNote(const Project::DependencyRequest& request)
+{
+    if (! request.url.has_value() || request.path.empty()) {
+        return {};
+    }
+    std::string text = "note: it is unpacked at '";
+    text += printablePath(request.path);
+    text += "'\n";
+    return text;
+}
+
+/**
+ * The key of the manifest that says where @p request is: url or path.
+ */
+std::string_view sourceKeyOf(const Project::DependencyRequest& request)
+{
+    return request.url.has_value() ? "url" : "path";
 }
 
 /**
@@ -67,7 +95,11 @@ std::string render(const Project::DependencyUnreadable& error)
     text += describeRequest(error.request);
     text += ": ";
     text += error.reason;
-    text += "\nhint: point path at the directory of the dependency\n";
+    text += '\n';
+    text += unpackedNote(error.request);
+    text += "hint: point ";
+    text += sourceKeyOf(error.request);
+    text += " at the directory of the dependency\n";
     return text;
 }
 
@@ -78,7 +110,9 @@ std::string render(const Project::DependencyManifestInvalid& error)
     text += Project::ManifestFileName;
     text += " of ";
     text += describeRequest(error.request);
-    text += "\nhint: correct the ";
+    text += '\n';
+    text += unpackedNote(error.request);
+    text += "hint: correct the ";
     text += Project::ManifestFileName;
     text += " of the dependency and run the command again\n";
     return text;
@@ -90,9 +124,13 @@ std::string render(const Project::DependencyWithoutBuild& error)
     text += describeRequest(error.request);
     text += ": it has no ";
     text += Project::ManifestFileName;
-    text += " or CMakeLists.txt\nhint: define how to build it in [dependencies.";
+    text += " or CMakeLists.txt\n";
+    text += unpackedNote(error.request);
+    text += "hint: define how to build it in [dependencies.";
     text += printableName(error.request.name);
-    text += ".lib], or point path at a scrap project\n";
+    text += ".lib], or point ";
+    text += sourceKeyOf(error.request);
+    text += " at a scrap project\n";
     return text;
 }
 
@@ -102,9 +140,13 @@ std::string render(const Project::DependencyNamedOtherwise& error)
     text += describeRequest(error.request);
     text += " is the project '";
     text += printableName(error.packageName);
-    text += "'\nhint: name the dependency '";
+    text += "'\n";
+    text += unpackedNote(error.request);
+    text += "hint: name the dependency '";
     text += printableName(error.packageName);
-    text += "', or point path at the project '";
+    text += "', or point ";
+    text += sourceKeyOf(error.request);
+    text += " at the project '";
     text += printableName(error.request.name);
     text += "'\n";
     return text;
@@ -114,7 +156,9 @@ std::string render(const Project::DependencyWithoutLibrary& error)
 {
     std::string text = "error: ";
     text += describeRequest(error.request);
-    text += " builds no library\nhint: add a [[lib]] section to the ";
+    text += " builds no library\n";
+    text += unpackedNote(error.request);
+    text += "hint: add a [[lib]] section to the ";
     text += Project::ManifestFileName;
     text += " of the dependency\n";
     return text;
@@ -124,7 +168,9 @@ std::string render(const Project::DependencyWithSeveralLibraries& error)
 {
     std::string text = "error: ";
     text += describeRequest(error.request);
-    text += " builds more than one library\nhint: build the other libraries of the dependency as projects of their own\n";
+    text += " builds more than one library\n";
+    text += unpackedNote(error.request);
+    text += "hint: build the other libraries of the dependency as projects of their own\n";
     return text;
 }
 
@@ -168,6 +214,34 @@ std::string render(const Project::DependencyCycle& error)
     return text;
 }
 
+std::string render(const Project::DependencyNotFetched& error)
+{
+    std::string text = "error: cannot fetch ";
+    text += describeRequest(error.request);
+    text += ": ";
+    text += printableText(error.failure.reason);
+    text += '\n';
+    text += error.failure.hint;
+    return text;
+}
+
+std::string render(const Project::DependencyOutsideFetched& error)
+{
+    const std::string fetched = printableName(error.fetched);
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " is outside the fetched dependency '";
+    text += fetched;
+    text += "'\nnote: '";
+    text += fetched;
+    text += "' is unpacked at '";
+    text += printablePath(error.fetchedRoot);
+    text += "'\nhint: fetch an archive of '";
+    text += fetched;
+    text += "' that holds every path dependency it declares\n";
+    return text;
+}
+
 /**
  * How @p kind asks a dependency to be built, in the words of the manifest.
  */
@@ -176,8 +250,6 @@ std::string_view describeKind(const Project::UnbuiltKind kind)
     switch (kind) {
     case Project::UnbuiltKind::Git:
         return "is written with git";
-    case Project::UnbuiltKind::Url:
-        return "is written with url";
     case Project::UnbuiltKind::Cmake:
         return "is built with CMake";
     }
@@ -192,6 +264,7 @@ std::string render(const Project::DependencyNotBuiltYet& error)
     text += ' ';
     text += describeKind(error.kind);
     text += ", which this version of scrap does not build yet\n";
+    text += unpackedNote(error.request);
     text += "hint: use a path dependency on a scrap project instead\n";
     return text;
 }

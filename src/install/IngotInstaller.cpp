@@ -3,10 +3,10 @@
 #include "digest/Sha256File.h"
 #include "fetch/UrlFetch.h"
 #include "file/WholeFile.h"
+#include "file/WorkDirectory.h"
 #include "install/IngotUnpack.h"
 #include "install/UnpackedToolchain.h"
 #include "install/UtcTime.h"
-#include "install/WorkDirectory.h"
 #include "registry/IngotLocation.h"
 #include "registry/RegistryFetch.h"
 #include "toolchain/IngotSelection.h"
@@ -205,8 +205,8 @@ std::expected<std::filesystem::path, IngotInstallFailure> installIngot(const Ing
 {
     const Toolchain::SelectedIngot& selected = request.selected;
     const std::filesystem::path workRoot = Toolchain::temporaryDirectory(request.scrapHome);
-    discardAbandonedWork(workRoot, std::filesystem::file_time_type::clock::now());
-    auto work = WorkDirectory::below(workRoot, "install");
+    File::discardAbandonedWork(workRoot, std::filesystem::file_time_type::clock::now());
+    auto work = File::WorkDirectory::below(workRoot, "install");
     if (! work.has_value()) {
         return std::unexpected(IngotNotPlaced{ .path = std::move(work.error().path), .code = work.error().code });
     }
