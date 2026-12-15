@@ -1,17 +1,15 @@
 #include "command/DependencyFetch.h"
 
-#include "command/FetchFailureHint.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
+#include "command/UrlStoreText.h"
 #include "fetch/CertificateBundle.h"
-#include "fetch/FetchErrorText.h"
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
 #include "project/Manifest.h"
 #include "store/UrlStore.h"
 
 #include <expected>  // IWYU pragma: keep
-#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -21,30 +19,6 @@
 namespace scrap::Command {
 
 namespace {
-
-Project::ArchiveNotObtained describe(const Store::UrlNotFetched& error)
-{
-    return { .reason = Fetch::describeFetchError(error.error), .hint = hintForFetchError(error.error) };
-}
-
-Project::ArchiveNotObtained describe(const Store::UrlHashMismatch& error)
-{
-    return { .reason = "its archive has the SHA-256 " + error.actual + ", not " + error.expected,
-             .hint = "hint: check that sha256 names the archive the URL serves\n" };
-}
-
-Project::ArchiveNotObtained describe(const Store::UrlNotUnpacked& error)
-{
-    if (error.failure.code) {
-        return { .reason = error.failure.reason, .hint = hintForWriteFailure(error.failure.code) };
-    }
-    return { .reason = error.failure.reason, .hint = "hint: point url at a .tar.xz or .tar.gz archive\n" };
-}
-
-Project::ArchiveNotObtained describe(const Store::StoreNotWritable& error)
-{
-    return { .reason = "cannot write '" + error.path.string() + "': " + error.code.message(), .hint = hintForWriteFailure(error.code) };
-}
 
 /**
  * That the archive is not the one scrap.lock fixes, and how to take the one
@@ -106,11 +80,7 @@ Project::ArchiveObtainer archiveObtainerFor(const RuntimeEnvironment& env, const
             }
         }
         if (! stored.has_value()) {
-            return std::unexpected(std::visit(
-                [](const auto& each) {
-                return describe(each);
-            },
-                stored.error()));
+            return std::unexpected(describeStoreFailure(stored.error()));
         }
         if (! source.sha256.has_value()) {
             std::cerr << missingHashWarning(request, source, stored->sha256);
