@@ -142,6 +142,7 @@ scrap_add_unit_test(digest SOURCES
 )
 
 scrap_add_unit_test(tar SOURCES
+    unit/tar/DecodedExtractTest.cpp
     unit/tar/TarErrorTextTest.cpp
     unit/tar/TarExtractorTest.cpp
     unit/tar/TarPathTest.cpp
