@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -19,6 +20,8 @@ using scrap::TestTar::endMarker;
 using scrap::TestTar::fileEntry;
 
 namespace {
+
+constexpr std::uint64_t AmpleSizeLimit = 1024 * 1024;
 
 std::string helloTar()
 {
@@ -33,7 +36,7 @@ TEST(ArchiveTest, UnpacksAnXzFile)
     const auto file = temp.writeFile("source.tar.xz", storedXz(helloTar()));
     const auto into = temp.makeDirectory("into");
 
-    ASSERT_TRUE(unpack(file, into).has_value());
+    ASSERT_TRUE(unpack(file, into, AmpleSizeLimit).has_value());
 
     EXPECT_EQ(temp.readFile(into / "hello.txt"), "hello\n");
 }
@@ -44,7 +47,7 @@ TEST(ArchiveTest, UnpacksAGzipFile)
     const auto file = temp.writeFile("source.tar.gz", storedGz(helloTar()));
     const auto into = temp.makeDirectory("into");
 
-    ASSERT_TRUE(unpack(file, into).has_value());
+    ASSERT_TRUE(unpack(file, into, AmpleSizeLimit).has_value());
 
     EXPECT_EQ(temp.readFile(into / "hello.txt"), "hello\n");
 }
@@ -57,8 +60,8 @@ TEST(ArchiveTest, TellsTheCompressionByTheContentAlone)
     const auto first = temp.makeDirectory("first");
     const auto second = temp.makeDirectory("second");
 
-    ASSERT_TRUE(unpack(gzipNamedXz, first).has_value());
-    ASSERT_TRUE(unpack(xzNamedOtherwise, second).has_value());
+    ASSERT_TRUE(unpack(gzipNamedXz, first, AmpleSizeLimit).has_value());
+    ASSERT_TRUE(unpack(xzNamedOtherwise, second, AmpleSizeLimit).has_value());
 
     EXPECT_EQ(temp.readFile(first / "hello.txt"), "hello\n");
     EXPECT_EQ(temp.readFile(second / "hello.txt"), "hello\n");
@@ -70,7 +73,7 @@ TEST(ArchiveTest, RefusesAFileThatIsNeitherXzNorGzip)
     const auto file = temp.writeFile("source.tar", helloTar());
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(file, into);
+    const auto unpacked = unpack(file, into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive is neither an xz nor a gzip file");
@@ -84,7 +87,7 @@ TEST(ArchiveTest, RefusesAnEmptyFile)
     const auto file = temp.writeFile("source.tar.gz", "");
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(file, into);
+    const auto unpacked = unpack(file, into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive is neither an xz nor a gzip file");
@@ -95,7 +98,7 @@ TEST(ArchiveTest, ReportsAFileThatCannotBeRead)
     const TempDirectory temp;
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(temp.path() / "missing.tar.gz", into);
+    const auto unpacked = unpack(temp.path() / "missing.tar.gz", into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().code, std::make_error_code(std::errc::no_such_file_or_directory));
@@ -110,7 +113,7 @@ TEST(ArchiveTest, ReportsACorruptGzipFile)
     const auto file = temp.writeFile("source.tar.gz", content);
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(file, into);
+    const auto unpacked = unpack(file, into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive is corrupt");
@@ -125,7 +128,7 @@ TEST(ArchiveTest, ReportsAGzipFileThatEndsTooSoon)
     const auto file = temp.writeFile("source.tar.gz", content);
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(file, into);
+    const auto unpacked = unpack(file, into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive ends too soon");
@@ -137,7 +140,7 @@ TEST(ArchiveTest, ReportsWhatTheTarArchiveHolds)
     const auto file = temp.writeFile("source.tar.xz", storedXz(fileEntry("../escape.txt", "out\n") + endMarker()));
     const auto into = temp.makeDirectory("into");
 
-    const auto unpacked = unpack(file, into);
+    const auto unpacked = unpack(file, into, AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive holds the unsafe path '../escape.txt'");
@@ -149,8 +152,34 @@ TEST(ArchiveTest, ReportsADirectoryThatCannotBeOpened)
     const TempDirectory temp;
     const auto file = temp.writeFile("source.tar.gz", storedGz(helloTar()));
 
-    const auto unpacked = unpack(file, temp.path() / "missing");
+    const auto unpacked = unpack(file, temp.path() / "missing", AmpleSizeLimit);
 
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().code, std::make_error_code(std::errc::no_such_file_or_directory));
+}
+
+TEST(ArchiveTest, UnpacksATarArchiveOfExactlyTheSizeLimit)
+{
+    const TempDirectory temp;
+    const auto file = temp.writeFile("source.tar.xz", storedXz(helloTar()));
+    const auto into = temp.makeDirectory("into");
+
+    ASSERT_TRUE(unpack(file, into, helloTar().size()).has_value());
+
+    EXPECT_EQ(temp.readFile(into / "hello.txt"), "hello\n");
+}
+
+TEST(ArchiveTest, ReportsATarArchivePastTheSizeLimit)
+{
+    const TempDirectory temp;
+    const auto file = temp.writeFile("source.tar.gz", storedGz(helloTar()));
+    const auto into = temp.makeDirectory("into");
+    const std::uint64_t limit = helloTar().size() - 1;
+
+    const auto unpacked = unpack(file, into, limit);
+
+    ASSERT_FALSE(unpacked.has_value());
+    EXPECT_EQ(unpacked.error().reason, "the archive holds more than " + std::to_string(limit) + " bytes once unpacked");
+    EXPECT_FALSE(unpacked.error().code);
+    EXPECT_EQ(unpacked.error().sizeLimit, limit);
 }

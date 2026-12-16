@@ -85,6 +85,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/ToolOutputTest.cpp
     unit/command/ToolTextTest.cpp
     unit/command/ToolchainUninstallTextTest.cpp
+    unit/command/UrlStoreTextTest.cpp
     unit/command/ToolchainDetailsTest.cpp
     unit/command/ToolchainDetailsTextTest.cpp
     unit/command/IndexUpdateReportTest.cpp
@@ -141,6 +142,7 @@ scrap_add_unit_test(digest SOURCES
 )
 
 scrap_add_unit_test(tar SOURCES
+    unit/tar/DecodedExtractTest.cpp
     unit/tar/TarErrorTextTest.cpp
     unit/tar/TarExtractorTest.cpp
     unit/tar/TarPathTest.cpp
@@ -186,6 +188,7 @@ scrap_add_unit_test(registry SOURCES
 scrap_add_unit_test(install SOURCES
     unit/install/IndexCopyTest.cpp
     unit/install/IngotInstallerTest.cpp
+    unit/install/IngotUnpackTest.cpp
     unit/install/ToolchainRemovalTest.cpp
     unit/install/UnpackedToolchainTest.cpp
     PROPERTIES TIMEOUT 120
