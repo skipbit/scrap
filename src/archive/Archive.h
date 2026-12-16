@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 
@@ -12,8 +13,9 @@ namespace scrap::Archive {
  * @brief The archive could not be read or unpacked.
  */
 struct NotUnpacked {
-    std::string reason;    ///< Why, in words such as "the archive is corrupt".
-    std::error_code code;  ///< What the operating system reported, when it reported anything.
+    std::string reason;                      ///< Why, in words such as "the archive is corrupt".
+    std::error_code code;                    ///< What the operating system reported, when it reported anything.
+    std::optional<std::uint64_t> sizeLimit;  ///< The size limit the tar archive went past, when it went past it.
 };
 
 /**

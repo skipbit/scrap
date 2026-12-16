@@ -181,4 +181,5 @@ TEST(ArchiveTest, ReportsATarArchivePastTheSizeLimit)
     ASSERT_FALSE(unpacked.has_value());
     EXPECT_EQ(unpacked.error().reason, "the archive holds more than " + std::to_string(limit) + " bytes once unpacked");
     EXPECT_FALSE(unpacked.error().code);
+    EXPECT_EQ(unpacked.error().sizeLimit, limit);
 }

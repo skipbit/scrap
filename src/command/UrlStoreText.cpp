@@ -5,6 +5,7 @@
 #include "project/DependencyGraph.h"
 #include "store/UrlStore.h"
 
+#include <string>
 #include <variant>
 
 namespace scrap::Command {
@@ -26,6 +27,9 @@ Project::ArchiveNotObtained describe(const Store::UrlNotUnpacked& error)
 {
     if (error.failure.code) {
         return { .reason = error.failure.reason, .hint = hintForWriteFailure(error.failure.code) };
+    }
+    if (error.failure.sizeLimit.has_value()) {
+        return { .reason = error.failure.reason, .hint = "hint: point url at an archive that unpacks to " + std::to_string(*error.failure.sizeLimit) + " bytes or less\n" };
     }
     return { .reason = error.failure.reason, .hint = "hint: point url at a .tar.xz or .tar.gz archive\n" };
 }
