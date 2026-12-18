@@ -18,6 +18,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -349,6 +350,13 @@ protected:
         return Lockfile{ .dependencies = { LockedDependency{ .name = "lib", .source = LockedGit{ .source = source, .commit = commit } } } };
     }
 
+    /// A repository beside the one the fixture makes, whose submodules on this machine git may fetch.
+    [[nodiscard]] GitTestRepository makeRepository(const std::string& name) const
+    {
+        std::ofstream(_temp.path() / "home" / ".gitconfig") << "[protocol \"file\"]\n\tallow = always\n";
+        return GitTestRepository{ _temp.path() / name };
+    }
+
     [[nodiscard]] const std::string& first() const
     {
         return _first;
@@ -438,6 +446,52 @@ TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheStoreHoldsWhenOffline)
     EXPECT_EQ(commitOf(at(GitPointKind::Commit, first()), {}, offline), first());
     EXPECT_EQ(commitOf(branch, {}, offline), "the commit it names is not known, and --offline forbids using the network");
     EXPECT_EQ(obtain(branch, {}, offline).error().hint, "hint: run the command once without --offline to fetch it\n");
+}
+
+/**
+ * A commit the lockfile fixes that the repository no longer has is reported
+ * with how to take the one its tag or branch is at now. One the manifest
+ * names is not.
+ */
+TEST_F(GitDependencyFetchTest, SaysHowToReplaceACommitTheLockfileFixes)
+{
+    const std::string lost(40, '1');
+    const auto failureOf = [&](const GitSource& source) {
+        return obtain(source, fixing(source, lost)).error_or(SourceNotObtained{});
+    };
+    const auto hintFor = [](const std::string& ref) {
+        return "hint: to use the commit " + ref + " is at now, remove the dependency from scrap.lock and run the command again\n";
+    };
+
+    const SourceNotObtained branch = failureOf(at(GitPointKind::Branch, "main"));
+    EXPECT_EQ(branch.reason, "the repository has no commit " + lost + ", which scrap.lock fixes");
+    EXPECT_EQ(branch.hint, hintFor("branch 'main'"));
+    EXPECT_EQ(failureOf(at(GitPointKind::Tag, "v1")).hint, hintFor("tag 'v1'"));
+    EXPECT_EQ(failureOf(at(GitPointKind::DefaultBranch, "")).hint, hintFor("the default branch"));
+
+    const SourceNotObtained named = failureOf(at(GitPointKind::Commit, lost));
+    EXPECT_EQ(named.reason, "the repository has no commit " + lost);
+    EXPECT_EQ(named.hint, "hint: check that the repository still has the commit the dependency names\n");
+}
+
+/**
+ * A commit of a submodule that its repository lacks is told of the submodule,
+ * though the lockfile fixes the commit that has it.
+ */
+TEST_F(GitDependencyFetchTest, TellsALostCommitOfASubmoduleFromTheOneTheLockfileFixes)
+{
+    const std::string lost(40, '1');
+    const GitTestRepository outer = makeRepository("outer");
+    outer.write(".gitmodules", "[submodule \"part\"]\n\tpath = part\n\turl = ../repository\n");
+    outer.git("add .gitmodules");
+    outer.git("update-index --add --cacheinfo 160000," + lost + ",part");
+    outer.git("commit -q -m part");
+    const GitSource branch{ .repository = outer.url(), .point = GitPointKind::Branch, .pointName = "main" };
+
+    const SourceNotObtained failure = obtain(branch, fixing(branch, outer.git("rev-parse HEAD"))).error_or(SourceNotObtained{});
+
+    EXPECT_TRUE(failure.reason.contains("its submodule from '")) << failure.reason;
+    EXPECT_FALSE(failure.reason.contains("scrap.lock")) << failure.reason;
 }
 
 /**

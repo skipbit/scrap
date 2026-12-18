@@ -187,6 +187,48 @@ Git::RefKind refKindOf(const Project::GitPointKind point)
 }
 
 /**
+ * What @p source names instead of a commit, as a message names it.
+ */
+std::string describeRef(const Project::GitSource& source)
+{
+    switch (refKindOf(source.point)) {
+    case Git::RefKind::Tag:
+        return "tag '" + printableText(source.pointName) + "'";
+    case Git::RefKind::Branch:
+        return "branch '" + printableText(source.pointName) + "'";
+    case Git::RefKind::DefaultBranch:
+        break;
+    }
+    return "the default branch";
+}
+
+/**
+ * That the repository of @p source no longer has @p commit, which scrap.lock
+ * fixes, and how to take the one it has now.
+ */
+Project::SourceNotObtained describeLostCommit(const Project::GitSource& source, const std::string& commit)
+{
+    std::string reason = "the repository has no commit " + commit + ", which ";
+    reason += Project::LockfileName;
+    reason += " fixes";
+    std::string hint = "hint: to use the commit " + describeRef(source) + " is at now, remove the dependency from ";
+    hint += Project::LockfileName;
+    hint += " and run the command again\n";
+    return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .note = {}, .hint = std::move(hint) };
+}
+
+/**
+ * Whether @p error is that @p repository itself, rather than that of a
+ * submodule, lacks the commit asked for.
+ */
+bool lacksTheCommit(const Store::GitStoreError& error, const std::string& repository)
+{
+    const auto* git = std::get_if<Git::GitError>(&error);
+    const auto* lost = (git != nullptr) ? std::get_if<Git::CommitNotFound>(git) : nullptr;
+    return (lost != nullptr) && (lost->repository == repository);
+}
+
+/**
  * The commit of @p source to use, or nothing when the repository has to be
  * asked for it.
  */
@@ -244,6 +286,10 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
         commit = std::move(*resolved);
     }
     auto stored = Store::obtainGitCommit(from, *commit);
+    const bool fromLockfile = (source.point != Project::GitPointKind::Commit) && named->has_value();
+    if (fromLockfile && ! stored.has_value() && lacksTheCommit(stored.error(), source.repository)) {
+        return std::unexpected(describeLostCommit(source, *commit));
+    }
     if (! stored.has_value()) {
         return failed(stored.error());
     }
