@@ -25,6 +25,16 @@ std::string describeReadError(const ReadError& error)
     }, error);
 }
 
+/**
+ * Whether @p code comes from what the archive holds, such as a member listed
+ * twice or a hard link to a missing one: members go to a directory of their own.
+ */
+bool isFaultOfArchive(const std::error_code& code)
+{
+    return (code == std::errc::file_exists) || (code == std::errc::no_such_file_or_directory) || (code == std::errc::not_a_directory) || (code == std::errc::is_a_directory)
+           || (code == std::errc::filename_too_long);
+}
+
 }  // anonymous namespace
 
 std::string describeExtractError(const ExtractError& error)
@@ -47,8 +57,10 @@ std::string describeExtractError(const ExtractError& error)
 std::error_code systemFailureOf(const ExtractError& error)
 {
     return std::visit([]<typename Alternative>(const Alternative& alternative) -> std::error_code {
-        if constexpr (std::is_same_v<Alternative, CannotOpenDirectory> || std::is_same_v<Alternative, CannotWriteMember>) {
+        if constexpr (std::is_same_v<Alternative, CannotOpenDirectory>) {
             return alternative.code;
+        } else if constexpr (std::is_same_v<Alternative, CannotWriteMember>) {
+            return isFaultOfArchive(alternative.code) ? std::error_code{} : alternative.code;
         } else {
             return {};
         }
