@@ -361,18 +361,26 @@ std::error_code openPipe(std::array<int, 2>& ends)
 }
 
 /**
+ * The name of @p variable, which is NAME=value or a name alone.
+ */
+std::string_view nameOf(const std::string_view variable)
+{
+    return variable.substr(0, variable.find('='));
+}
+
+/**
  * The environment of this process with @p changes made, each variable as
  * NAME=value.
  */
 std::vector<std::string> environmentWith(const EnvironmentChanges& changes)
 {
-    const auto nameOf = [](const std::string_view variable) {
-        return variable.substr(0, variable.find('='));
-    };
     std::vector<std::string> variables = changes.given;
     if (environ != nullptr) {
         const auto isReplaced = [&](const std::string_view variable) {
-            return std::ranges::contains(changes.withheld, nameOf(variable)) || std::ranges::contains(changes.given, nameOf(variable), nameOf);
+            const auto isSameName = [name = nameOf(variable)](const std::string_view other) {
+                return nameOf(other) == name;
+            };
+            return std::ranges::any_of(changes.withheld, isSameName) || std::ranges::any_of(changes.given, isSameName);
         };
         const auto isEntry = [](const char* entry) {
             return entry != nullptr;
