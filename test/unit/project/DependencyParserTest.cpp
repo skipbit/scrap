@@ -203,6 +203,26 @@ TEST(DependencyParserTest, ReportsARevThatIsNotAFullCommitId)
 }
 
 /**
+ * A repository is named by a URL, as git@host:path or by an absolute path; a
+ * relative one, which git would take from where it runs, points at path.
+ */
+TEST(DependencyParserTest, ReportsARepositoryNamedByARelativePath)
+{
+    const auto faultOfGit = [](const std::string& repository) {
+        return faultOf("[dependencies]\na = { git = \"" + repository + "\" }\n");
+    };
+    const std::string fault = "scrap.toml:5:13: error: dependencies.a.git: must be the URL of a repository; write a directory of this machine with path";
+
+    EXPECT_EQ(faultOfGit("../a"), fault);
+    EXPECT_EQ(faultOfGit("a"), fault);
+    EXPECT_EQ(faultOfGit("a/b:c"), fault);
+    EXPECT_EQ(faultOfGit("~/a"), fault);
+    for (const std::string repository : { "https://example.org/a.git", "git@example.org:a.git", "example.org:group/a", "/srv/a.git" }) {
+        EXPECT_NE(faultOfGit(repository), fault) << repository;
+    }
+}
+
+/**
  * What an entry says of how the dependency is built is checked as the
  * targets of the project are.
  */

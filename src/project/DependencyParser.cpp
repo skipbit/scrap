@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
@@ -129,6 +130,16 @@ GitPointKind pointKindOf(const std::string_view key)
 }
 
 /**
+ * Whether git would take @p repository for a directory relative to where it
+ * runs: what is neither a URL, nor host:path, nor an absolute path.
+ */
+bool isRelativeRepository(const std::string_view repository)
+{
+    const std::size_t slash = repository.find('/');
+    return (slash != 0) && ! repository.substr(0, slash).contains(':');
+}
+
+/**
  * @p text with its ASCII capitals in lower case.
  */
 std::string lowercased(std::string text)
@@ -204,9 +215,14 @@ std::expected<DependencySource, ManifestError> parseSource(const std::filesystem
     }
 
     if (source == "git") {
-        return parseGitSource(file, table, prefix).transform([](GitSource git) {
-            return DependencySource{ std::move(git) };
-        });
+        auto git = parseGitSource(file, table, prefix);
+        if (! git.has_value()) {
+            return std::unexpected(git.error());
+        }
+        if (isRelativeRepository(git->repository)) {
+            return std::unexpected(errorAt(file, *table.get("git"), dotted(prefix, "git"), "must be the URL of a repository; write a directory of this machine with path"));
+        }
+        return DependencySource{ std::move(*git) };
     }
     if (source == "url") {
         return parseUrl(file, table, prefix).transform([](UrlSource url) {
