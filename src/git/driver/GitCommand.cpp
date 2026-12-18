@@ -128,14 +128,14 @@ private:
 
     [[nodiscard]] std::vector<std::string> forRepository(std::vector<std::string> arguments) const
     {
-        std::vector<std::string> all{ "--git-dir=" + _gitDirectory.string(), "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false" };
+        std::vector<std::string> all{ "--git-dir=" + _gitDirectory.string(), "-c", "gc.auto=0", "-c", "maintenance.auto=false" };
         all.insert(all.end(), std::make_move_iterator(arguments.begin()), std::make_move_iterator(arguments.end()));
         return all;
     }
 
     [[nodiscard]] std::expected<std::string, GitError> run(std::vector<std::string> arguments, const Process::OutputCapture capture) const
     {
-        arguments.insert(arguments.begin(), _program.string());
+        arguments.insert(arguments.begin(), { _program.string(), "-c", "core.hooksPath=/dev/null" });
         auto completion = Process::runProgram(arguments,
                                               { .workingDirectory = _workDirectory,
                                                 .capture = capture,
