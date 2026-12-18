@@ -870,6 +870,26 @@ TEST(CompilePlannerTest, ArchivesAndLinksTheLibraryOfADependency)
 }
 
 /**
+ * A library of a dependency with no sources reaches what uses it with its
+ * public settings, and is neither archived nor linked.
+ */
+TEST(CompilePlannerTest, GivesOnlyThePublicSettingsOfALibraryOfHeadersAlone)
+{
+    std::vector<TargetSources> targets = executableUsingADependency();
+    targets[1].sources.clear();
+
+    EXPECT_TRUE(planArchiveCommands(settingsFor(Gcc13), "/usr/bin/ar", targets).empty());
+    const auto compiles = planCompileCommands(settingsFor(Gcc13), targets);
+    ASSERT_EQ(compiles.size(), 1);
+    EXPECT_EQ(compiles[0].searchedDirectories, (std::vector<std::filesystem::path>{ "include", "../mylib/include", "../mylib/public" }));
+    const auto links = planLinkCommands(settingsFor(Gcc13), targets);
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o" }));
+    const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
+    EXPECT_EQ(tail, (std::vector<std::string>{ "-lm", "-o", "build/debug/bin/app" }));
+}
+
+/**
  * A library of a dependency is told apart from the library of the project
  * that has the same name: each is linked from where it is written, and only
  * the one named passes on its public settings.

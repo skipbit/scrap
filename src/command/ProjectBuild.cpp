@@ -59,16 +59,13 @@ std::expected<void, int> finishWithNothingToBuild(const Project::LoadedProject& 
 /**
  * The commands that archive the libraries among @p targets, with the
  * archiver the compiler names. An archiver that cannot be found is reported;
- * without a library, none is looked for.
+ * without a library to archive, none is looked for.
  */
 std::expected<std::vector<Compile::ArchiveCommand>, int> planArchives(const RuntimeEnvironment& env,
                                                                       const Compile::BuildSettings& settings,
                                                                       const std::vector<Project::TargetSources>& targets)
 {
-    const auto isLibrary = [](const Project::TargetSources& each) {
-        return each.target.kind == Project::TargetKind::Library;
-    };
-    if (std::ranges::none_of(targets, isLibrary)) {
+    if (std::ranges::none_of(targets, Project::isArchived)) {
         return std::vector<Compile::ArchiveCommand>{};
     }
     const auto archiver = Toolchain::findArchiver(settings.cxx.compiler, env.systemSearchPaths);

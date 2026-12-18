@@ -43,8 +43,9 @@ std::expected<Project::TargetSources, int> collectedLibraryTarget(const Project:
 
 /**
  * The library target of @p dependency with its sources, placed where the
- * dependency is. Sources that cannot be decided, or a library left with
- * nothing to build it from, are reported.
+ * dependency is. Sources that cannot be decided, or a scrap project left with
+ * nothing to build its library from, are reported; a definition that lists no
+ * sources describes a library of headers alone.
  */
 std::expected<Project::TargetSources, int> libraryTargetOf(const Project::LoadedProject& project,
                                                            const Project::ResolvedDependency& dependency,
@@ -55,7 +56,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
         return std::unexpected(library.error());
     }
     Project::TargetSources entry = std::move(*library);
-    if (entry.sources.empty()) {
+    if (entry.sources.empty() && ! dependency.listedSources.has_value()) {
         std::cerr << renderLibraryWithoutSources(entry.target.name);
         return std::unexpected(1);
     }
