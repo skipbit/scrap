@@ -132,34 +132,6 @@ GitPointKind pointKindOf(const std::string_view key)
 }
 
 /**
- * Read a git dependency: the repository, and the commit tag, branch or rev
- * names, or the head of the default branch.
- */
-std::expected<GitSource, ManifestError> parseGit(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
-{
-    auto repository = requireString(file, table, prefix, "git");
-    if (! repository.has_value()) {
-        return std::unexpected(repository.error());
-    }
-    auto point = theOneOf(file, table, prefix, GitPointKeys);
-    if (! point.has_value()) {
-        return std::unexpected(point.error());
-    }
-    GitSource source{ .repository = std::move(repository->value), .point = GitPointKind::DefaultBranch, .pointName = {} };
-    const std::optional<std::string_view> key = *point;
-    if (! key.has_value()) {
-        return source;
-    }
-    auto name = requireString(file, table, prefix, *key);
-    if (! name.has_value()) {
-        return std::unexpected(name.error());
-    }
-    source.point = pointKindOf(*key);
-    source.pointName = std::move(name->value);
-    return source;
-}
-
-/**
  * Read the SHA-256 of a URL dependency, in lower case.
  */
 std::expected<std::string, ManifestError> parseSha256(const std::filesystem::path& file, const toml::node& node, const std::string_view prefix)
@@ -229,7 +201,7 @@ std::expected<DependencySource, ManifestError> parseSource(const std::filesystem
     }
 
     if (source == "git") {
-        return parseGit(file, table, prefix).transform([](GitSource git) {
+        return parseGitSource(file, table, prefix).transform([](GitSource git) {
             return DependencySource{ std::move(git) };
         });
     }
@@ -389,6 +361,45 @@ std::expected<Dependency, ManifestError> parseEntry(const std::filesystem::path&
 }
 
 }  // anonymous namespace
+
+std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
+{
+    auto repository = requireString(file, table, prefix, "git");
+    if (! repository.has_value()) {
+        return std::unexpected(repository.error());
+    }
+    auto point = theOneOf(file, table, prefix, GitPointKeys);
+    if (! point.has_value()) {
+        return std::unexpected(point.error());
+    }
+    GitSource source{ .repository = std::move(repository->value), .point = GitPointKind::DefaultBranch, .pointName = {} };
+    const std::optional<std::string_view> key = *point;
+    if (! key.has_value()) {
+        return source;
+    }
+    auto name = requireString(file, table, prefix, *key);
+    if (! name.has_value()) {
+        return std::unexpected(name.error());
+    }
+    source.point = pointKindOf(*key);
+    source.pointName = std::move(name->value);
+    return source;
+}
+
+std::optional<std::string_view> gitPointKeyOf(const GitPointKind point)
+{
+    switch (point) {
+    case GitPointKind::Tag:
+        return "tag";
+    case GitPointKind::Branch:
+        return "branch";
+    case GitPointKind::Commit:
+        return "rev";
+    case GitPointKind::DefaultBranch:
+        break;
+    }
+    return std::nullopt;
+}
 
 std::expected<std::vector<Dependency>, ManifestError> parseDependencies(const std::filesystem::path& file, const toml::table& root)
 {

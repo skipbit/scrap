@@ -1,6 +1,7 @@
 #include "project/Lockfile.h"
 
 #include "project/DependencyGraph.h"
+#include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "support/TempDirectory.h"
 
@@ -23,6 +24,11 @@ constexpr std::string_view LockfilePath = "scrap.lock";
 /// A hash of an archive as the lockfile writes it.
 const std::string HashOfA = "sha256:" + std::string(64, 'a');
 
+/// A commit as the lockfile writes it.
+const std::string CommitOfB(40, 'b');
+
+constexpr std::string_view Repository = "https://example.org/cli11.git";
+
 /**
  * A lockfile with one dependency of each kind.
  */
@@ -30,7 +36,7 @@ Lockfile lockfileOfEachKind()
 {
     return Lockfile{ .dependencies = {
                          LockedDependency{ .name = "archive", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },
-                         LockedDependency{ .name = "cli11", .source = LockedGit{ .repository = "https://example.org/cli11.git", .commit = "89abcdef" } },
+                         LockedDependency{ .name = "cli11", .source = LockedGit{ .source = { .repository = std::string{ Repository }, .point = GitPointKind::Tag, .pointName = "v2.5.0" }, .commit = CommitOfB } },
                          LockedDependency{ .name = "mylib", .source = LockedPath{ .path = "../mylib" } },
                      } };
 }
@@ -54,6 +60,47 @@ TEST(LockfileTest, WritesAPathDependencyWithItsPathAlone)
     const Lockfile lockfile{ .dependencies = { LockedDependency{ .name = "mylib", .source = LockedPath{ .path = "../mylib" } } } };
 
     EXPECT_EQ(renderLockfile(lockfile), "version = 1\n\n[[dependency]]\nname = 'mylib'\npath = '../mylib'\n");
+}
+
+/**
+ * A git dependency is written with the tag, branch or commit its manifest
+ * names, if any, and read back with it.
+ */
+TEST(LockfileTest, KeepsWhatAGitDependencyNames)
+{
+    const auto lockfileWith = [](const GitPointKind point, const std::string& name) {
+        return Lockfile{ .dependencies = { LockedDependency{ .name = "cli11", .source = LockedGit{ .source = { .repository = std::string{ Repository }, .point = point, .pointName = name }, .commit = CommitOfB } } } };
+    };
+    const auto expectKept = [](const Lockfile& lockfile, const std::string& line) {
+        const std::string text = renderLockfile(lockfile);
+        EXPECT_TRUE(text.contains(line)) << text;
+        const auto read = parseLockfile(text, LockfilePath);
+        ASSERT_TRUE(read.has_value()) << describe(read.error());
+        EXPECT_EQ(*read, lockfile);
+    };
+
+    expectKept(lockfileWith(GitPointKind::Tag, "v2.5.0"), "\ntag = 'v2.5.0'\n");
+    expectKept(lockfileWith(GitPointKind::Branch, "main"), "\nbranch = 'main'\n");
+    expectKept(lockfileWith(GitPointKind::Commit, "89abcdef"), "\nrev = '89abcdef'\n");
+    EXPECT_EQ(renderLockfile(lockfileWith(GitPointKind::DefaultBranch, {})),
+              "version = 1\n\n[[dependency]]\ncommit = '" + CommitOfB + "'\ngit = 'https://example.org/cli11.git'\nname = 'cli11'\n");
+}
+
+/**
+ * The commit is a full id, as it names a place in the store.
+ */
+TEST(LockfileTest, ReportsACommitOfAnotherForm)
+{
+    const auto faultOfCommit = [](const std::string& commit) {
+        return faultOf("version = 1\n[[dependency]]\nname = 'a'\ngit = 'g'\ncommit = '" + commit + "'\n");
+    };
+    const std::string fault = "scrap.lock:5:10: error: dependency.commit: must be 40 or 64 lowercase hexadecimal digits";
+
+    EXPECT_EQ(faultOfCommit(CommitOfB), "<read>");
+    EXPECT_EQ(faultOfCommit(std::string(64, 'b')), "<read>");
+    EXPECT_EQ(faultOfCommit("89abcdef"), fault);
+    EXPECT_EQ(faultOfCommit(std::string(40, 'B')), fault);
+    EXPECT_EQ(faultOfCommit("../../" + std::string(34, 'b')), fault);
 }
 
 /**
@@ -91,7 +138,7 @@ TEST(LockfileTest, ReportsADependencyItCannotRead)
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\ngit = 'g'\n"), "scrap.lock:2:1: error: dependency.commit: required key is missing");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\npath = 'p'\n"), "scrap.lock:2:1: error: dependency.name: required key is missing");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\npath = 'p'\nsha = 'x'\n"),
-              "scrap.lock:5:7: error: dependency.sha: unknown key; expected one of name git commit url hash path");
+              "scrap.lock:5:7: error: dependency.sha: unknown key; expected one of name git tag branch rev commit url hash path");
 }
 
 /**

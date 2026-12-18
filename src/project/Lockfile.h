@@ -1,6 +1,7 @@
 #pragma once
 
 #include "project/DependencyGraph.h"
+#include "project/Manifest.h"
 #include "project/ManifestError.h"
 
 #include <cstdint>
@@ -22,11 +23,11 @@ inline constexpr std::string_view LockfileName = "scrap.lock";
 inline constexpr std::int64_t LockfileVersion = 1;
 
 /**
- * @brief A git dependency fixed at the commit it resolved to.
+ * @brief A git dependency fixed at the commit its source resolved to.
  */
 struct LockedGit {
-    std::string repository;
-    std::string commit;
+    GitSource source;    ///< As the manifest declares it, to tell when that changes.
+    std::string commit;  ///< In lowercase hexadecimal.
 
     friend bool operator==(const LockedGit&, const LockedGit&) = default;
 };
