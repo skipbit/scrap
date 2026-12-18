@@ -60,9 +60,20 @@ TEST(TarErrorTextTest, DescribesAnUnsafeLink)
 
 TEST(TarErrorTextTest, DescribesAMemberThatCannotBeWrittenWithWhatTheSystemSaid)
 {
-    const auto taken = std::make_error_code(std::errc::file_exists);
-    const ExtractError error = CannotWriteMember{ .path = "a", .code = taken };
+    const auto full = std::make_error_code(std::errc::no_space_on_device);
+    const ExtractError error = CannotWriteMember{ .path = "a", .code = full };
 
-    EXPECT_EQ(describeExtractError(error), "cannot write 'a': " + taken.message());
-    EXPECT_EQ(systemFailureOf(error), taken);
+    EXPECT_EQ(describeExtractError(error), "cannot write 'a': " + full.message());
+    EXPECT_EQ(systemFailureOf(error), full);
+}
+
+TEST(TarErrorTextTest, BlamesTheArchiveForAMemberItsOwnContentsRefuse)
+{
+    for (const std::errc fault : { std::errc::file_exists, std::errc::no_such_file_or_directory, std::errc::not_a_directory, std::errc::is_a_directory, std::errc::filename_too_long }) {
+        const auto code = std::make_error_code(fault);
+        const ExtractError error = CannotWriteMember{ .path = "a", .code = code };
+
+        EXPECT_EQ(describeExtractError(error), "cannot write 'a': " + code.message());
+        EXPECT_FALSE(systemFailureOf(error)) << code.message();
+    }
 }

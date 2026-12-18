@@ -33,7 +33,6 @@ std::filesystem::path workRoot(const std::filesystem::path& scrapHome)
 std::expected<File::WorkDirectory, UrlStoreError> makeWork(const std::filesystem::path& scrapHome)
 {
     const std::filesystem::path root = workRoot(scrapHome);
-    File::discardAbandonedWork(root, std::filesystem::file_time_type::clock::now());
     auto work = File::WorkDirectory::below(root, "url");
     if (! work.has_value()) {
         return std::unexpected(StoreNotWritable{ .path = std::move(work.error().path), .code = work.error().code });
@@ -157,6 +156,12 @@ std::expected<StoredUrl, UrlStoreError> obtainUnknown(const UrlStoreRequest& req
 std::expected<StoredUrl, UrlStoreError> obtainUrl(const UrlStoreRequest& request)
 {
     const std::filesystem::path entries = urlEntries(request.scrapHome);
+    File::discardAbandonedWork(workRoot(request.scrapHome), std::filesystem::file_time_type::clock::now());
+    // An entry appears whole by a rename and is never rewritten, so one held
+    // is used without the lock or a place to work.
+    if (request.sha256.has_value() && isHeld(entries / *request.sha256)) {
+        return StoredUrl{ .directory = entries / *request.sha256, .sha256 = *request.sha256 };
+    }
     std::error_code ec;
     std::filesystem::create_directories(entries, ec);
     if (ec) {

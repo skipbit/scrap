@@ -14,7 +14,6 @@ namespace {
 
 constexpr std::string_view NetworkHint = "hint: check the network connection and run the command again\n";
 constexpr std::string_view CertificateHint = "hint: install the root certificates of the system, such as the ca-certificates package, or set SSL_CERT_FILE to a file holding them\n";
-constexpr std::string_view OneFileSystemHint = "hint: keep everything below the toolchains directory on one file system\n";
 
 std::string hintFor([[maybe_unused]] const Fetch::UrlRefused& error)
 {
@@ -60,9 +59,6 @@ std::string hintFor(const Fetch::CannotWriteDestination& error)
 
 std::string hintForWriteFailure(const std::error_code& code)
 {
-    if (code == std::errc::cross_device_link) {
-        return std::string{ OneFileSystemHint };
-    }
     return std::string{ sharedWriteHint(code).value_or(RetryHint) };
 }
 

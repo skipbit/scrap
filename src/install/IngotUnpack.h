@@ -13,7 +13,7 @@ namespace scrap::Install {
  */
 struct IngotNotUnpacked {
     std::string reason;
-    std::error_code code;  ///< What the operating system reported, when it reported anything.
+    std::error_code code;  ///< What the operating system reported, when the ingot is not at fault.
 };
 
 /**

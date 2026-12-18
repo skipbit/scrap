@@ -14,7 +14,7 @@ namespace scrap::Archive {
  */
 struct NotUnpacked {
     std::string reason;                      ///< Why, in words such as "the archive is corrupt".
-    std::error_code code;                    ///< What the operating system reported, when it reported anything.
+    std::error_code code;                    ///< What the operating system reported, when the archive is not at fault.
     std::optional<std::uint64_t> sizeLimit;  ///< The size limit the tar archive went past, when it went past it.
 };
 

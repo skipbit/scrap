@@ -77,10 +77,19 @@ struct UnpackedArchive {
 };
 
 /**
+ * @brief What obtaining an archive was doing when it failed.
+ */
+enum class ObtainStep : std::uint8_t {
+    Fetch,  ///< Getting the archive the URL serves.
+    Store,  ///< Keeping it on this machine.
+};
+
+/**
  * @brief Why an archive could not be obtained, in the words of its report.
  */
 struct ArchiveNotObtained {
-    std::string reason;  ///< To follow "cannot fetch ...:".
+    ObtainStep step = ObtainStep::Fetch;
+    std::string reason;  ///< To follow "cannot fetch ...:" or "cannot store ...:".
     std::string hint;    ///< The lines that say what to do next, each ending in a newline.
 };
 

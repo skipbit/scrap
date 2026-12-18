@@ -60,7 +60,7 @@ struct FakeArchives {
             ++obtained;
             const auto found = byUrl.find(source.url);
             if (found == byUrl.end()) {
-                return std::unexpected(ArchiveNotObtained{ .reason = "not found", .hint = "hint: check the url\n" });
+                return std::unexpected(ArchiveNotObtained{ .step = ObtainStep::Fetch, .reason = "not found", .hint = "hint: check the url\n" });
             }
             return found->second;
         };
