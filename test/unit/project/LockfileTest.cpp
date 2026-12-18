@@ -250,3 +250,42 @@ TEST(LockfileTest, FixesTheHashOfAnArchiveForItsNameAndUrl)
     EXPECT_EQ(lockedSha256Of(lockfile, "mylib", "../mylib"), std::nullopt);
     EXPECT_EQ(lockedSha256Of(lockfile, "cli11", "https://example.org/cli11.git"), std::nullopt);
 }
+
+/**
+ * A git dependency is fixed by its commit, with what named it.
+ */
+TEST(LockfileTest, FixesAGitDependencyByItsCommit)
+{
+    const GitSource source{ .repository = "https://example.org/a.git", .point = GitPointKind::Branch, .pointName = "main" };
+    ResolvedDependency fetched{};
+    fetched.name = "a";
+    fetched.root = "/home/u/.scrap/sources/git/x";
+    fetched.fetched = FetchedCommit{ .source = source, .commit = std::string(40, 'a') };
+
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { fetched } });
+
+    EXPECT_EQ(lockfile.dependencies, (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedGit{ .source = source, .commit = std::string(40, 'a') } } }));
+}
+
+/**
+ * A commit is fixed for the name, the repository and what named it alone.
+ */
+TEST(LockfileTest, FixesACommitForItsNameAndSource)
+{
+    const GitSource source{ .repository = "https://example.org/a.git", .point = GitPointKind::Tag, .pointName = "v1" };
+    const Lockfile lockfile{ .dependencies = { LockedDependency{ .name = "a", .source = LockedGit{ .source = source, .commit = std::string(40, 'a') } },
+                                               LockedDependency{ .name = "b", .source = LockedPath{ .path = "../b" } } } };
+    GitSource moved = source;
+    moved.repository = "https://example.org/b.git";
+    GitSource branch = source;
+    branch.point = GitPointKind::Branch;
+    GitSource later = source;
+    later.pointName = "v2";
+
+    EXPECT_EQ(lockedCommitOf(lockfile, "a", source), std::string(40, 'a'));
+    EXPECT_EQ(lockedCommitOf(lockfile, "a", moved), std::nullopt);
+    EXPECT_EQ(lockedCommitOf(lockfile, "a", branch), std::nullopt);
+    EXPECT_EQ(lockedCommitOf(lockfile, "a", later), std::nullopt);
+    EXPECT_EQ(lockedCommitOf(lockfile, "b", source), std::nullopt);
+    EXPECT_EQ(lockedCommitOf(lockfile, "c", source), std::nullopt);
+}

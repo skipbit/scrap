@@ -7,6 +7,7 @@
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
 #include "project/Manifest.h"
+#include "support/GitTestRepository.h"
 #include "support/HttpTestServer.h"
 #include "support/StoredGz.h"
 #include "support/TarArchiveBuilder.h"
@@ -15,14 +16,18 @@
 #include <gtest/gtest.h>
 
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
 using namespace scrap::Project;
-using scrap::Command::archiveObtainerFor;
 using scrap::Command::RuntimeEnvironment;
+using scrap::Command::sourceObtainersFor;
+using scrap::TestSupport::directoriesOfPath;
+using scrap::TestSupport::GitTestRepository;
+using scrap::TestSupport::GitTestSettings;
 using scrap::TestSupport::HttpTestResponse;
 using scrap::TestSupport::HttpTestServer;
 using scrap::TestSupport::storedGz;
@@ -62,7 +67,7 @@ RuntimeEnvironment environmentAt(const TempDirectory& home)
  */
 DependencyRequest libFrom(const std::string& url)
 {
-    return DependencyRequest{ .name = "lib", .requiredBy = "app", .path = {}, .url = url };
+    return DependencyRequest{ .name = "lib", .requiredBy = "app", .path = {}, .remote = UrlSource{ .url = url, .sha256 = std::nullopt } };
 }
 
 /**
@@ -76,7 +81,7 @@ std::pair<std::expected<UnpackedArchive, SourceNotObtained>, std::string> obtain
 {
     const std::string url = server.url("/lib.tar.gz");
     testing::internal::CaptureStderr();
-    auto obtained = archiveObtainerFor(env, lockfile)(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
+    auto obtained = sourceObtainersFor(env, lockfile).archive(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
     return { std::move(obtained), testing::internal::GetCapturedStderr() };
 }
 
@@ -249,4 +254,119 @@ TEST(DependencyFetchTest, IgnoresTheHashTheLockfileFixesForAnotherUrl)
 
     ASSERT_TRUE(obtained.has_value());
     EXPECT_EQ(obtained->sha256, sha256Of(Archive));
+}
+
+namespace {
+
+/**
+ * A repository with the tag v1 on its first commit and the branch main on its
+ * second, and a scrap home to keep them in.
+ */
+class GitDependencyFetchTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        _repository.write("version", "1");
+        _first = _repository.commit();
+        _repository.git("tag v1");
+        _repository.write("version", "2");
+        _second = _repository.commit();
+    }
+
+    [[nodiscard]] GitSource at(const GitPointKind point, const std::string& name) const
+    {
+        return { .repository = _repository.url(), .point = point, .pointName = name };
+    }
+
+    /// What obtaining lib from @p source gives, with what @p lockfile fixes.
+    [[nodiscard]] std::expected<StoredCommit, SourceNotObtained> obtain(const GitSource& source, const Lockfile& lockfile = {}) const
+    {
+        RuntimeEnvironment env;
+        env.scrapHome = _temp.path() / "scrap";
+        env.systemSearchPaths = directoriesOfPath();
+        return sourceObtainersFor(env, lockfile).commit(DependencyRequest{ .name = "lib", .requiredBy = "app", .path = {}, .remote = source }, source);
+    }
+
+    /// The commit obtained from @p source, or the reason there is none.
+    [[nodiscard]] std::string commitOf(const GitSource& source, const Lockfile& lockfile = {}) const
+    {
+        const auto obtained = obtain(source, lockfile);
+        return obtained.has_value() ? obtained->commit : obtained.error().reason;
+    }
+
+    /// A lockfile that fixes lib from @p source at @p commit.
+    static Lockfile fixing(const GitSource& source, const std::string& commit)
+    {
+        return Lockfile{ .dependencies = { LockedDependency{ .name = "lib", .source = LockedGit{ .source = source, .commit = commit } } } };
+    }
+
+    [[nodiscard]] const std::string& first() const
+    {
+        return _first;
+    }
+
+    [[nodiscard]] const std::string& second() const
+    {
+        return _second;
+    }
+
+    [[nodiscard]] std::filesystem::path commits() const
+    {
+        return _temp.path() / "scrap" / "sources" / "git";
+    }
+
+private:
+    TempDirectory _temp;
+    GitTestSettings _settings{ _temp.makeDirectory("home") };
+    GitTestRepository _repository{ _temp.path() / "repository" };
+    std::string _first;
+    std::string _second;
+};
+
+}  // anonymous namespace
+
+/**
+ * Each way to name a commit gives the one it stands for, whose files are the
+ * root of the dependency.
+ */
+TEST_F(GitDependencyFetchTest, ObtainsTheCommitAManifestNames)
+{
+    EXPECT_EQ(commitOf(at(GitPointKind::Tag, "v1")), first());
+    EXPECT_EQ(commitOf(at(GitPointKind::Branch, "main")), second());
+    EXPECT_EQ(commitOf(at(GitPointKind::Commit, first())), first());
+    EXPECT_EQ(commitOf(at(GitPointKind::DefaultBranch, "")), second());
+
+    const auto obtained = obtain(at(GitPointKind::Tag, "v1"));
+    ASSERT_TRUE(obtained.has_value());
+    EXPECT_EQ(obtained->root, commits() / first());
+}
+
+/**
+ * A commit the lockfile fixes is used though the branch has moved, and one it
+ * fixes for another point is not.
+ */
+TEST_F(GitDependencyFetchTest, KeepsTheCommitTheLockfileFixes)
+{
+    const GitSource branch = at(GitPointKind::Branch, "main");
+
+    EXPECT_EQ(commitOf(branch, fixing(branch, first())), first());
+    EXPECT_EQ(commitOf(branch, fixing(at(GitPointKind::Tag, "v1"), first())), second());
+}
+
+/**
+ * A repository that cannot be reached, and a name it does not have, say so.
+ */
+TEST_F(GitDependencyFetchTest, SaysWhyACommitCannotBeObtained)
+{
+    EXPECT_EQ(commitOf(at(GitPointKind::Tag, "v2")), "the repository has no tag 'v2'");
+    EXPECT_EQ(commitOf(at(GitPointKind::Commit, std::string(40, '1'))), "the repository has no commit " + std::string(40, '1'));
+
+    const auto nowhere = obtain(GitSource{ .repository = "file:///nowhere", .point = GitPointKind::DefaultBranch, .pointName = {} });
+    ASSERT_FALSE(nowhere.has_value());
+    EXPECT_EQ(nowhere.error().step, ObtainStep::Fetch);
+    EXPECT_TRUE(nowhere.error().note.contains("nowhere")) << nowhere.error().note;
+
+    const auto homeless = sourceObtainersFor(RuntimeEnvironment{}, {}).commit({}, at(GitPointKind::Tag, "v1"));
+    ASSERT_FALSE(homeless.has_value());
+    EXPECT_EQ(homeless.error().step, ObtainStep::Store);
 }

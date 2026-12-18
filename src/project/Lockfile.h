@@ -71,9 +71,10 @@ struct Lockfile {
 };
 
 /**
- * @brief What scrap.lock holds for @p graph: the URL and the hash of the
- *        archive of each fetched dependency and the path of any other that
- *        no archive holds, in the order of their names.
+ * @brief What scrap.lock holds for @p graph: the URL and the hash of each
+ *        archive, what names each commit and its id, and the path of any
+ *        other dependency that no fetched one holds, in the order of their
+ *        names.
  */
 [[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
 
@@ -83,6 +84,13 @@ struct Lockfile {
  *        fixes none for that name and URL.
  */
 [[nodiscard]] std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, std::string_view name, std::string_view url);
+
+/**
+ * @brief The commit that @p lockfile fixes for the dependency @p name from
+ *        @p source, or nothing when it fixes none for that name, repository
+ *        and tag, branch or commit.
+ */
+[[nodiscard]] std::optional<std::string> lockedCommitOf(const Lockfile& lockfile, std::string_view name, const GitSource& source);
 
 /**
  * @brief Read lockfile text.

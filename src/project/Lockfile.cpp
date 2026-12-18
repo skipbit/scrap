@@ -200,6 +200,19 @@ std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, const std::s
     return Digest::sha256HexOf(archive->hash);
 }
 
+std::optional<std::string> lockedCommitOf(const Lockfile& lockfile, const std::string_view name, const GitSource& source)
+{
+    const auto locked = std::ranges::find(lockfile.dependencies, name, &LockedDependency::name);
+    if (locked == lockfile.dependencies.end()) {
+        return std::nullopt;
+    }
+    const auto* git = std::get_if<LockedGit>(&locked->source);
+    if (git == nullptr || git->source != source) {
+        return std::nullopt;
+    }
+    return git->commit;
+}
+
 Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
@@ -207,11 +220,16 @@ Lockfile lockfileOf(const DependencyGraph& graph)
         if (dependency.partOf.has_value()) {
             continue;
         }
+        LockedDependency locked{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } };
         if (dependency.fetched.has_value()) {
-            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedUrl{ .url = dependency.fetched->url, .hash = Digest::sha256Digest(dependency.fetched->sha256) } });
-        } else {
-            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } });
+            if (const auto* git = std::get_if<FetchedCommit>(&*dependency.fetched); git != nullptr) {
+                locked.source = LockedGit{ .source = git->source, .commit = git->commit };
+            } else {
+                const auto& archive = std::get<FetchedArchive>(*dependency.fetched);
+                locked.source = LockedUrl{ .url = archive.url, .hash = Digest::sha256Digest(archive.sha256) };
+            }
         }
+        lockfile.dependencies.push_back(std::move(locked));
     }
     std::ranges::sort(lockfile.dependencies, {}, &LockedDependency::name);
     return lockfile;

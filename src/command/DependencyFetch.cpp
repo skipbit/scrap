@@ -1,12 +1,15 @@
 #include "command/DependencyFetch.h"
 
+#include "command/GitStoreText.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/UrlStoreText.h"
 #include "fetch/CertificateBundle.h"
+#include "git/GitFetch.h"
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
 #include "project/Manifest.h"
+#include "store/GitStore.h"
 #include "store/UrlStore.h"
 
 #include <expected>  // IWYU pragma: keep
@@ -53,42 +56,108 @@ std::string missingHashWarning(const Project::DependencyRequest& request, const 
     return text;
 }
 
+/**
+ * That there is nowhere to keep what is fetched.
+ */
+Project::SourceNotObtained nowhereToKeep()
+{
+    return { .step = Project::ObtainStep::Store,
+             .reason = "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it",
+             .note = {},
+             .hint = "hint: set SCRAP_HOME to the directory to keep it in, and run the command again\n" };
+}
+
+/**
+ * The archive of @p source, unpacked, for @p request.
+ */
+std::expected<Project::UnpackedArchive, Project::SourceNotObtained> obtainArchive(const RuntimeEnvironment& env,
+                                                                                  const Project::Lockfile& lockfile,
+                                                                                  const Project::DependencyRequest& request,
+                                                                                  const Project::UrlSource& source)
+{
+    if (! env.scrapHome.has_value()) {
+        return std::unexpected(nowhereToKeep());
+    }
+    std::optional<std::string> expectedSha256 = source.sha256;
+    bool fromLockfile = false;
+    if (! expectedSha256.has_value()) {
+        expectedSha256 = Project::lockedSha256Of(lockfile, request.name, source.url);
+        fromLockfile = expectedSha256.has_value();
+    }
+    const auto stored = Store::obtainUrl(Store::UrlStoreRequest{ .scrapHome = *env.scrapHome,
+                                                                 .url = source.url,
+                                                                 .sha256 = expectedSha256,
+                                                                 .certificateBundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles()) });
+    if (fromLockfile && ! stored.has_value()) {
+        if (const auto* mismatch = std::get_if<Store::UrlHashMismatch>(&stored.error()); mismatch != nullptr) {
+            return std::unexpected(describeLocked(*mismatch));
+        }
+    }
+    if (! stored.has_value()) {
+        return std::unexpected(describeStoreFailure(stored.error()));
+    }
+    if (! source.sha256.has_value()) {
+        std::cerr << missingHashWarning(request, source, stored->sha256);
+    }
+    return Project::UnpackedArchive{ .root = Store::dependencyRoot(stored->directory), .sha256 = stored->sha256 };
+}
+
+/**
+ * What @p point is called where a repository is asked for it.
+ */
+Git::RefKind refKindOf(const Project::GitPointKind point)
+{
+    switch (point) {
+    case Project::GitPointKind::Tag:
+        return Git::RefKind::Tag;
+    case Project::GitPointKind::Branch:
+        return Git::RefKind::Branch;
+    case Project::GitPointKind::Commit:
+    case Project::GitPointKind::DefaultBranch:
+        break;
+    }
+    return Git::RefKind::DefaultBranch;
+}
+
+/**
+ * The commit of @p source, with its files in place, for @p request.
+ */
+std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(const RuntimeEnvironment& env,
+                                                                              const Project::Lockfile& lockfile,
+                                                                              const Project::DependencyRequest& request,
+                                                                              const Project::GitSource& source)
+{
+    if (! env.scrapHome.has_value()) {
+        return std::unexpected(nowhereToKeep());
+    }
+    const Store::GitStoreSource from{ .scrapHome = *env.scrapHome, .repository = source.repository, .searchPaths = env.systemSearchPaths };
+    const auto failed = [&](const Store::GitStoreError& error) {
+        return std::unexpected(describeGitFailure(error, source.repository));
+    };
+    std::optional<std::string> commit = source.point == Project::GitPointKind::Commit ? std::optional{ source.pointName } : Project::lockedCommitOf(lockfile, request.name, source);
+    if (! commit.has_value()) {
+        auto resolved = Store::resolveGitRef(from, refKindOf(source.point), source.pointName);
+        if (! resolved.has_value()) {
+            return failed(resolved.error());
+        }
+        commit = std::move(*resolved);
+    }
+    auto stored = Store::obtainGitCommit(from, *commit);
+    if (! stored.has_value()) {
+        return failed(stored.error());
+    }
+    return Project::StoredCommit{ .root = std::move(*stored), .commit = std::move(*commit) };
+}
+
 }  // anonymous namespace
 
-Project::ArchiveObtainer archiveObtainerFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile)
+Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile)
 {
-    return [scrapHome = env.scrapHome, certificateFile = env.certificateFile, locked = lockfile](
-               const Project::DependencyRequest& request,
-               const Project::UrlSource& source) -> std::expected<Project::UnpackedArchive, Project::SourceNotObtained> {
-        if (! scrapHome.has_value()) {
-            return std::unexpected(Project::SourceNotObtained{ .step = Project::ObtainStep::Store,
-                                                               .reason = "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it",
-                                                               .note = {},
-                                                               .hint = "hint: set SCRAP_HOME to the directory to keep it in, and run the command again\n" });
-        }
-        std::optional<std::string> expectedSha256 = source.sha256;
-        bool fromLockfile = false;
-        if (! expectedSha256.has_value()) {
-            expectedSha256 = Project::lockedSha256Of(locked, request.name, source.url);
-            fromLockfile = expectedSha256.has_value();
-        }
-        const auto stored = Store::obtainUrl(Store::UrlStoreRequest{ .scrapHome = *scrapHome,
-                                                                     .url = source.url,
-                                                                     .sha256 = expectedSha256,
-                                                                     .certificateBundle = Fetch::findCertificateBundle(certificateFile, Fetch::knownCertificateBundles()) });
-        if (fromLockfile && ! stored.has_value()) {
-            if (const auto* mismatch = std::get_if<Store::UrlHashMismatch>(&stored.error()); mismatch != nullptr) {
-                return std::unexpected(describeLocked(*mismatch));
-            }
-        }
-        if (! stored.has_value()) {
-            return std::unexpected(describeStoreFailure(stored.error()));
-        }
-        if (! source.sha256.has_value()) {
-            std::cerr << missingHashWarning(request, source, stored->sha256);
-        }
-        return Project::UnpackedArchive{ .root = Store::dependencyRoot(stored->directory), .sha256 = stored->sha256 };
-    };
+    return { .archive = [env, lockfile](const Project::DependencyRequest& request, const Project::UrlSource& source) {
+        return obtainArchive(env, lockfile, request, source);
+    }, .commit = [env, lockfile](const Project::DependencyRequest& request, const Project::GitSource& source) {
+        return obtainCommit(env, lockfile, request, source);
+    } };
 }
 
 }  // namespace scrap::Command

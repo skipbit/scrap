@@ -2,6 +2,7 @@
 
 #include "project/DependencyGraph.h"
 #include "project/LanguageStandard.h"
+#include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/SourceCollector.h"
 
@@ -25,7 +26,7 @@ namespace {
  */
 DependencyRequest mylibOfApp()
 {
-    return DependencyRequest{ .name = "mylib", .requiredBy = "app", .path = "../mylib", .url = std::nullopt };
+    return DependencyRequest{ .name = "mylib", .requiredBy = "app", .path = "../mylib", .remote = std::nullopt };
 }
 
 }  // namespace
@@ -43,16 +44,36 @@ TEST(DependencyDiagnosticTest, RendersADependencyNamedOtherwise)
 
 /**
  * A fetched dependency is named by its URL, and a report on what it holds
- * says where it is unpacked.
+ * says where it is kept.
  */
 TEST(DependencyDiagnosticTest, RendersAFetchedDependencyByItsUrl)
 {
-    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = "/home/u/.scrap/sources/url/x", .url = "https://example.org/mylib.tar.gz" };
+    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = "/home/u/.scrap/sources/url/x", .remote = UrlSource{ .url = "https://example.org/mylib.tar.gz", .sha256 = std::nullopt } };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyNamedOtherwise{ .request = request, .packageName = "mylib2" }),
               "error: the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz' is the project 'mylib2'\n"
-              "note: it is unpacked at '/home/u/.scrap/sources/url/x'\n"
+              "note: it is kept at '/home/u/.scrap/sources/url/x'\n"
               "hint: name the dependency 'mylib2', or point url at the project 'mylib'\n");
+}
+
+/**
+ * A git dependency is named by its repository and what it names there.
+ */
+TEST(DependencyDiagnosticTest, RendersAGitDependencyByWhatItNames)
+{
+    const auto request = [](const std::string& requiredBy, const GitPointKind point, const std::string& name) {
+        return DependencyRequest{ .name = "z", .requiredBy = requiredBy, .path = {}, .remote = GitSource{ .repository = "https://example.org/z.git", .point = point, .pointName = name } };
+    };
+
+    EXPECT_EQ(renderDependencyGraphError(DependencyConflict{ .first = request("x", GitPointKind::Tag, "v1"), .second = request("y", GitPointKind::DefaultBranch, "") }),
+              "error: the name 'z' names two projects: the dependency 'z' of 'x' from 'https://example.org/z.git' at tag 'v1', and the dependency 'z' of 'y' from 'https://example.org/z.git'\n"
+              "hint: point every dependency of that name at one project\n");
+    DependencyRequest kept = request("x", GitPointKind::Branch, "main");
+    kept.path = "/home/u/.scrap/sources/git/c";
+    EXPECT_EQ(renderDependencyGraphError(DependencyWithoutBuild{ .request = kept }),
+              "error: nothing says how to build the dependency 'z' of 'x' from 'https://example.org/z.git' at branch 'main': it has no scrap.toml or CMakeLists.txt\n"
+              "note: it is kept at '/home/u/.scrap/sources/git/c'\n"
+              "hint: define how to build it in [dependencies.z.lib], or point git at a scrap project\n");
 }
 
 /**
@@ -61,7 +82,7 @@ TEST(DependencyDiagnosticTest, RendersAFetchedDependencyByItsUrl)
  */
 TEST(DependencyDiagnosticTest, RendersADependencyNotFetched)
 {
-    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .url = "https://example.org/mylib.tar.gz" };
+    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .remote = UrlSource{ .url = "https://example.org/mylib.tar.gz", .sha256 = std::nullopt } };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Fetch, .reason = "timed out", .note = {}, .hint = "hint: try again\n" } }),
               "error: cannot fetch the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz': timed out\n"
@@ -74,7 +95,7 @@ TEST(DependencyDiagnosticTest, RendersADependencyNotFetched)
  */
 TEST(DependencyDiagnosticTest, RendersADependencyNotStored)
 {
-    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .url = "https://example.org/mylib.tar.gz" };
+    const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .remote = UrlSource{ .url = "https://example.org/mylib.tar.gz", .sha256 = std::nullopt } };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Store, .reason = "cannot write '/x'", .note = {}, .hint = "hint: free it\n" } }),
               "error: cannot store the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz': cannot write '/x'\n"
@@ -83,16 +104,16 @@ TEST(DependencyDiagnosticTest, RendersADependencyNotStored)
 
 /**
  * A path outside a fetched dependency names the declaration, the fetched
- * dependency and where it is unpacked.
+ * dependency and where it is kept.
  */
 TEST(DependencyDiagnosticTest, RendersAPathOutsideAFetchedDependency)
 {
-    const DependencyRequest request{ .name = "core", .requiredBy = "a", .path = "/home/u/.scrap/sources/url/other", .url = std::nullopt };
+    const DependencyRequest request{ .name = "core", .requiredBy = "a", .path = "/home/u/.scrap/sources/url/other", .remote = std::nullopt };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyOutsideFetched{ .request = request, .fetched = "a", .fetchedRoot = "/home/u/.scrap/sources/url/x" }),
               "error: the dependency 'core' of 'a' at '/home/u/.scrap/sources/url/other' is outside the fetched dependency 'a'\n"
-              "note: 'a' is unpacked at '/home/u/.scrap/sources/url/x'\n"
-              "hint: fetch an archive of 'a' that holds every path dependency it declares\n");
+              "note: 'a' is kept at '/home/u/.scrap/sources/url/x'\n"
+              "hint: use a version of 'a' that holds every path dependency it declares\n");
 }
 
 /**
@@ -112,8 +133,8 @@ TEST(DependencyDiagnosticTest, RendersADependencyWithoutABuild)
  */
 TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
 {
-    const DependencyRequest project{ .name = "app", .requiredBy = {}, .path = ".", .url = std::nullopt };
-    const DependencyRequest other{ .name = "app", .requiredBy = "mylib", .path = "../app", .url = std::nullopt };
+    const DependencyRequest project{ .name = "app", .requiredBy = {}, .path = ".", .remote = std::nullopt };
+    const DependencyRequest other{ .name = "app", .requiredBy = "mylib", .path = "../app", .remote = std::nullopt };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyConflict{ .first = project, .second = other }),
               "error: the name 'app' names two projects: the project 'app' itself, and the dependency 'app' of 'mylib' at '../app'\n"
@@ -126,8 +147,8 @@ TEST(DependencyDiagnosticTest, RendersAConflictWithTheProjectItself)
  */
 TEST(DependencyDiagnosticTest, RendersADependencyBuiltTwoWays)
 {
-    const DependencyRequest first{ .name = "x", .requiredBy = "app", .path = "../x", .url = std::nullopt };
-    const DependencyRequest second{ .name = "x", .requiredBy = "mid", .path = "../x", .url = std::nullopt };
+    const DependencyRequest first{ .name = "x", .requiredBy = "app", .path = "../x", .remote = std::nullopt };
+    const DependencyRequest second{ .name = "x", .requiredBy = "mid", .path = "../x", .remote = std::nullopt };
 
     EXPECT_EQ(renderDependencyGraphError(DependencyBuiltTwoWays{ .first = first, .second = second }),
               "error: two declarations build the dependency 'x' differently: the dependency 'x' of 'app' at '../x', and the dependency 'x' of 'mid' at '../x'\n"

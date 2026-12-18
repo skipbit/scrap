@@ -7,18 +7,22 @@
 namespace scrap::Command {
 
 /**
- * @brief What obtains the archive of each fetched dependency from the store
- *        below the scrap home.
+ * @brief What obtains each fetched dependency from the store below the scrap
+ *        home.
+ *
+ * A commit is the one the manifest names, or the one the lockfile fixes for
+ * the same name, repository and tag or branch. Only when there is neither is
+ * the repository asked for the commit the tag or branch stands for now.
  *
  * An archive must have the sha256 its manifest states. One whose manifest
  * states none must have the hash the lockfile fixes for the same name and
  * URL, if any. Such a dependency is still used, and a warning on standard
  * error gives the hash its archive has.
  *
- * @param env The environment of the command, read for the scrap home and the
- *            root certificates.
+ * @param env The environment of the command, read for the scrap home, the
+ *            root certificates and where the git command is.
  * @param lockfile What scrap.lock holds; nothing fixed when there is none.
  */
-[[nodiscard]] Project::ArchiveObtainer archiveObtainerFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile);
+[[nodiscard]] Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile);
 
 }  // namespace scrap::Command

@@ -216,7 +216,9 @@ scrap is in early alpha development.
 - **C sources** - `.c` sources are compiled as C and linked with the C++ sources
 - **Static libraries** - with a `[[lib]]` in `scrap.toml`, the sources below `src/` become a static library that each executable links
 - **Settings per target** - include directories, defines and flags, as shown in [Simple Configuration](#-simple-configuration)
-- **Path dependencies** - `mylib = { path = "../mylib" }` under `[dependencies]` builds the scrap project at that path as a static library of the same build, below `build/<profile>/deps/mylib/`, and `scrap.lock` records where it is. Its `include/` and its `[lib.public]` settings reach every target of the project; those of its own dependencies reach them only when it declares them with `public = true`. Dependencies from git or a URL, and those built with CMake or from a definition, are read and reported as not built yet
+- **Path dependencies** - `mylib = { path = "../mylib" }` under `[dependencies]` builds the scrap project at that path as a static library of the same build, below `build/<profile>/deps/mylib/`, and `scrap.lock` records where it is. Its `include/` and its `[lib.public]` settings reach every target of the project; those of its own dependencies reach them only when it declares them with `public = true`.
+- **Dependencies from git and URLs** - `{ git = "<repository>", tag = "<tag>" }`, with `branch` or `rev` in place of `tag`, is fetched with the `git` on `PATH`, submodules included, and `{ url = "<archive>", sha256 = "<hash>" }` is a `.tar.xz` or `.tar.gz` archive. Both are kept below `SCRAP_HOME` and shared among projects, and `scrap.lock` fixes the commit or the hash
+- **Dependencies without a `scrap.toml`** - `[dependencies.<name>.lib]` lists the sources to build one from, and `[dependencies.<name>.lib.public]` the include directories what uses it needs. Those built with CMake are read and reported as not built yet
 - **Running** - `scrap run` builds the executable and starts it with the arguments after `--`, and exits with its exit code. `--bin <name>` chooses the executable when there is more than one, and `-j <n>` sets how many steps of the build run at once
 - **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS and the compilers of the system it built with, and warns once of each that is not what it was when last recorded, with what that means
 - **Cleaning** - `scrap clean` removes `build/`
@@ -226,7 +228,7 @@ scrap is in early alpha development.
 - **External commands** - an executable named `scrap-<name>` on `PATH` runs as `scrap <name>` and is listed in `scrap --help`
 
 📅 **Planned**
-- Package management: dependencies from git and URLs, those built with CMake or from a definition, a package registry, and `scrap add`, `scrap search` and `scrap update`
+- Package management: dependencies built with CMake, a package registry, and `scrap add`, `scrap search` and `scrap update`
 - Binary package distribution and package publishing tools
 - Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
 - Cross-compilation

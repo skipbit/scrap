@@ -45,6 +45,17 @@ constexpr std::string_view UrlOfA = "https://example.org/a.tar.gz";
 const std::string HashOfA(64, 'a');
 
 /**
+ * What obtains no commit, failing the test that asks it for one.
+ */
+CommitObtainer obtainsNoCommit()
+{
+    return [](const DependencyRequest& request, const GitSource& /*source*/) -> std::expected<StoredCommit, SourceNotObtained> {
+        ADD_FAILURE() << "fetched " << request.name;
+        return std::unexpected(SourceNotObtained{});
+    };
+}
+
+/**
  * Archives unpacked below a workspace, and how many times one was obtained.
  */
 struct FakeArchives {
@@ -54,7 +65,13 @@ struct FakeArchives {
     /**
      * What obtains each archive of byUrl, and fails for any other.
      */
-    ArchiveObtainer obtainer()
+    SourceObtainers obtainer()
+    {
+        return { .archive = archiveObtainer(), .commit = obtainsNoCommit() };
+    }
+
+private:
+    ArchiveObtainer archiveObtainer()
     {
         return [this](const DependencyRequest& /*request*/, const UrlSource& source) -> std::expected<UnpackedArchive, SourceNotObtained> {
             ++obtained;
@@ -68,26 +85,68 @@ struct FakeArchives {
 };
 
 /**
- * What obtains no archive, failing the test that asks it for one.
+ * What obtains no archive and no commit, failing the test that asks it for
+ * one.
  */
-ArchiveObtainer obtainsNothing()
+SourceObtainers obtainsNothing()
 {
-    return [](const DependencyRequest& request, const UrlSource& /*source*/) -> std::expected<UnpackedArchive, SourceNotObtained> {
+    return { .archive = [](const DependencyRequest& request, const UrlSource& /*source*/) -> std::expected<UnpackedArchive, SourceNotObtained> {
         ADD_FAILURE() << "fetched " << request.name;
         return std::unexpected(SourceNotObtained{});
+    },
+             .commit = obtainsNoCommit() };
+}
+
+/// The repository the tests fetch a dependency from.
+constexpr std::string_view RepositoryOfA = "https://example.org/a.git";
+
+/// The commit the tests give every tag and branch of RepositoryOfA.
+const std::string CommitOfA(40, 'a');
+
+/**
+ * What obtains, for RepositoryOfA, the directory store/a below
+ * @p workspace, counting in @p obtained.
+ */
+SourceObtainers commitsOfA(const TempDirectory& workspace, int& obtained)
+{
+    SourceObtainers obtainers = obtainsNothing();
+    obtainers.commit = [&workspace, &obtained](const DependencyRequest& /*request*/, const GitSource& source) -> std::expected<StoredCommit, SourceNotObtained> {
+        ++obtained;
+        if (source.repository != RepositoryOfA) {
+            return std::unexpected(SourceNotObtained{ .step = ObtainStep::Fetch, .reason = "not found", .note = {}, .hint = {} });
+        }
+        return StoredCommit{ .root = workspace.path() / "store/a", .commit = CommitOfA };
     };
+    return obtainers;
+}
+
+/**
+ * The declaration of a, at @p point of RepositoryOfA.
+ */
+std::string gitA(const std::string& point)
+{
+    return "a = { git = \"" + std::string{ RepositoryOfA } + "\"" + point + " }\n";
+}
+
+/**
+ * The URL of @p request, or nothing when it has none.
+ */
+std::string urlOf(const DependencyRequest& request)
+{
+    const auto* url = request.remote.has_value() ? std::get_if<UrlSource>(&*request.remote) : nullptr;
+    return (url != nullptr) ? url->url : std::string{};
 }
 
 /**
  * The graph of the project at @p directory below @p workspace, fetching with
- * @p obtainArchive.
+ * @p obtainers.
  */
-std::expected<DependencyGraph, DependencyGraphError> graphOf(const TempDirectory& workspace, const std::string& directory, const ArchiveObtainer& obtainArchive = obtainsNothing())
+std::expected<DependencyGraph, DependencyGraphError> graphOf(const TempDirectory& workspace, const std::string& directory, const SourceObtainers& obtainers = obtainsNothing())
 {
     const std::filesystem::path root = workspace.path() / directory;
     const auto manifest = loadManifest(root / "scrap.toml");
     EXPECT_TRUE(manifest.has_value()) << describe(manifest.error());
-    return resolveDependencyGraph(root, *manifest, obtainArchive);
+    return resolveDependencyGraph(root, *manifest, obtainers);
 }
 
 /**
@@ -588,12 +647,11 @@ TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
         const auto graph = graphOf(workspace, "app");
         const auto* unbuilt = graph.has_value() ? nullptr : std::get_if<DependencyNotBuiltYet>(&graph.error());
         EXPECT_NE(unbuilt, nullptr) << dependency;
-        return (unbuilt != nullptr) ? unbuilt->kind : UnbuiltKind::Git;
+        return (unbuilt != nullptr) ? unbuilt->kind : UnbuiltKind{};
     };
     workspace.writeFile("cmake/CMakeLists.txt", "");
     writeLibrary(workspace, "lib", "lib");
 
-    EXPECT_EQ(kindOf("a = { git = \"https://example.org/a.git\" }\n"), UnbuiltKind::Git);
     EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
     EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
 }
@@ -616,8 +674,10 @@ TEST(DependencyGraphTest, ReadsAFetchedDependencyWhereItIsUnpacked)
     const ResolvedDependency& a = graph->dependencies[0];
     EXPECT_EQ(a.root, workspace.path() / "store/a");
     ASSERT_TRUE(a.fetched.has_value());
-    EXPECT_EQ(a.fetched->url, UrlOfA);
-    EXPECT_EQ(a.fetched->sha256, HashOfA);
+    const auto* archive = std::get_if<FetchedArchive>(&*a.fetched);
+    ASSERT_NE(archive, nullptr);
+    EXPECT_EQ(archive->url, UrlOfA);
+    EXPECT_EQ(archive->sha256, HashOfA);
 }
 
 /**
@@ -758,8 +818,8 @@ TEST(DependencyGraphTest, ReportsAFetchedNameAskedForElsewhere)
         return (conflict != nullptr) ? conflict->second : DependencyRequest{};
     };
 
-    EXPECT_EQ(conflictOf("a = { url = \"https://example.org/other.tar.gz\" }\n").url, "https://example.org/other.tar.gz");
-    EXPECT_EQ(conflictOf(fetchedA(", sha256 = \"" + std::string(64, 'b') + "\"")).url, UrlOfA);
+    EXPECT_EQ(urlOf(conflictOf("a = { url = \"https://example.org/other.tar.gz\" }\n")), "https://example.org/other.tar.gz");
+    EXPECT_EQ(urlOf(conflictOf(fetchedA(", sha256 = \"" + std::string(64, 'b') + "\""))), UrlOfA);
     EXPECT_EQ(conflictOf("a = { path = \"../a\" }\n").path, std::filesystem::path{ "../a" });
 }
 
@@ -778,7 +838,7 @@ TEST(DependencyGraphTest, ReportsAnArchiveThatCannotBeObtained)
     ASSERT_FALSE(graph.has_value());
     const auto* failure = std::get_if<DependencyNotFetched>(&graph.error());
     ASSERT_NE(failure, nullptr);
-    EXPECT_EQ(failure->request.url, UrlOfA);
+    EXPECT_EQ(urlOf(failure->request), UrlOfA);
     EXPECT_TRUE(failure->request.path.empty());
     EXPECT_EQ(failure->failure.reason, "not found");
     EXPECT_EQ(failure->failure.hint, "hint: check the url\n");
@@ -800,6 +860,80 @@ TEST(DependencyGraphTest, ReportsWhatAFetchedDependencyHoldsWithWhereItIsUnpacke
     ASSERT_FALSE(graph.has_value());
     const auto* named = std::get_if<DependencyNamedOtherwise>(&graph.error());
     ASSERT_NE(named, nullptr);
-    EXPECT_EQ(named->request.url, UrlOfA);
+    EXPECT_EQ(urlOf(named->request), UrlOfA);
     EXPECT_EQ(named->request.path, workspace.path() / "store/a");
+}
+
+/**
+ * A git dependency is read where the files of its commit are kept, carries
+ * the commit and what named it, and holds the paths it declares.
+ */
+TEST(DependencyGraphTest, ReadsAGitDependencyWhereItsCommitIsKept)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + gitA(", tag = \"v1\"") + "m = { path = \"../m\" }\n");
+    writeLibrary(workspace, "m", "m", "[dependencies]\n" + gitA(", tag = \"v1\""));
+    writeLibrary(workspace, "store/a", "a", "[dependencies]\nb = { path = \"vendor/b\" }\n");
+    writeLibrary(workspace, "store/a/vendor/b", "b");
+    int obtained = 0;
+
+    const auto graph = graphOf(workspace, "app", commitsOfA(workspace, obtained));
+
+    ASSERT_TRUE(graph.has_value());
+    ASSERT_EQ(namesOf(*graph), (std::vector<std::string>{ "b", "a", "m" }));
+    EXPECT_EQ(obtained, 1);
+    EXPECT_EQ(graph->dependencies[0].partOf, "a");
+    const ResolvedDependency& a = graph->dependencies[1];
+    EXPECT_EQ(a.root, workspace.path() / "store/a");
+    ASSERT_TRUE(a.fetched.has_value());
+    const auto* commit = std::get_if<FetchedCommit>(&*a.fetched);
+    ASSERT_NE(commit, nullptr);
+    EXPECT_EQ(commit->commit, CommitOfA);
+    EXPECT_EQ(commit->source, (GitSource{ .repository = std::string{ RepositoryOfA }, .point = GitPointKind::Tag, .pointName = "v1" }));
+}
+
+/**
+ * A name asked for at another point of its repository, from another one, or
+ * as another kind of source names two projects, without fetching the second.
+ */
+TEST(DependencyGraphTest, ReportsAGitDependencyAskedForAtAnotherPoint)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "store/a", "a");
+    writeLibrary(workspace, "app", "app", "[dependencies]\n" + gitA(", tag = \"v1\"") + "m = { path = \"../m\" }\n");
+    const auto secondOf = [&](const std::string& again) {
+        writeLibrary(workspace, "m", "m", "[dependencies]\n" + again);
+        int obtained = 0;
+        const auto graph = graphOf(workspace, "app", commitsOfA(workspace, obtained));
+        const auto* conflict = graph.has_value() ? nullptr : std::get_if<DependencyConflict>(&graph.error());
+        EXPECT_NE(conflict, nullptr) << again;
+        EXPECT_EQ(obtained, 1) << again;
+        return (conflict != nullptr) ? conflict->second.requiredBy : std::string{};
+    };
+
+    EXPECT_EQ(secondOf(gitA(", tag = \"v2\"")), "m");
+    EXPECT_EQ(secondOf(gitA(", branch = \"v1\"")), "m");
+    EXPECT_EQ(secondOf(gitA(", rev = \"" + CommitOfA + "\"")), "m");
+    EXPECT_EQ(secondOf(gitA("")), "m");
+    EXPECT_EQ(secondOf("a = { git = \"https://example.org/other.git\", tag = \"v1\" }\n"), "m");
+    EXPECT_EQ(secondOf(fetchedA()), "m");
+    EXPECT_EQ(secondOf("a = { path = \"../store/a\" }\n"), "m");
+}
+
+/**
+ * A commit that cannot be obtained is reported with why.
+ */
+TEST(DependencyGraphTest, ReportsACommitThatCannotBeObtained)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\na = { git = \"https://example.org/gone.git\" }\n");
+    int obtained = 0;
+
+    const auto graph = graphOf(workspace, "app", commitsOfA(workspace, obtained));
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* failure = std::get_if<DependencyNotFetched>(&graph.error());
+    ASSERT_NE(failure, nullptr);
+    EXPECT_EQ(failure->failure.reason, "not found");
+    EXPECT_TRUE(failure->request.remote.has_value());
 }

@@ -53,8 +53,8 @@ struct Declarer {
     std::filesystem::path root;  ///< Where paths it declares are taken from.
     LanguageStandard standard;   ///< That at which a definition it declares is built.
     CStandard cStandard;         ///< That at which a definition it declares is built.
-    /// The name of the fetched dependency that is it or whose archive holds
-    /// it, when one is.
+    /// The name of the fetched dependency that is it or holds it, when one
+    /// is.
     std::optional<std::string> fetchedOwner;
 };
 
@@ -87,7 +87,7 @@ DeclaredBuild buildOf(const Declarer& declarer, const Dependency& dependency)
 struct Known {
     DependencyRequest request;              ///< The first request of the name.
     std::filesystem::path location;         ///< Where the file system resolves the name.
-    std::optional<FetchedArchive> archive;  ///< The archive the name is unpacked from, when it is fetched.
+    std::optional<FetchedContent> fetched;  ///< What the files of the name are, when it is fetched.
     std::optional<DeclaredBuild> build;     ///< How the first request builds it; empty for the project itself.
 };
 
@@ -99,7 +99,7 @@ struct Resolution {
     std::map<std::string, Known, std::less<>> known;
     std::vector<Visit> visits;  ///< From the project to the one being read.
     DependencyGraph graph;
-    ArchiveObtainer obtainArchive;
+    SourceObtainers obtainers;
 };
 
 /**
@@ -117,9 +117,6 @@ std::filesystem::path locate(const std::filesystem::path& base, const std::files
  */
 std::optional<UnbuiltKind> unbuiltKindOf(const Dependency& dependency)
 {
-    if (std::holds_alternative<GitSource>(dependency.source)) {
-        return UnbuiltKind::Git;
-    }
     if (dependency.buildsWithCmake) {
         return UnbuiltKind::Cmake;
     }
@@ -277,11 +274,15 @@ DependencyCycle cycleTo(const std::vector<Visit>& visits, const std::string& nam
  */
 DependencyRequest requestOf(const Declarer& declarer, const Dependency& dependency)
 {
-    if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
-        return DependencyRequest{ .name = dependency.name, .requiredBy = declarer.name, .path = {}, .url = url->url };
+    DependencyRequest request{ .name = dependency.name, .requiredBy = declarer.name, .path = {}, .remote = std::nullopt };
+    if (const auto* git = std::get_if<GitSource>(&dependency.source); git != nullptr) {
+        request.remote = *git;
+    } else if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
+        request.remote = *url;
+    } else {
+        request.path = locate(declarer.root, std::get<PathSource>(dependency.source).path);
     }
-    const std::filesystem::path written = std::holds_alternative<PathSource>(dependency.source) ? std::get<PathSource>(dependency.source).path : std::filesystem::path{};
-    return DependencyRequest{ .name = dependency.name, .requiredBy = declarer.name, .path = locate(declarer.root, written), .url = std::nullopt };
+    return request;
 }
 
 /**
@@ -298,8 +299,8 @@ std::expected<std::filesystem::path, DependencyGraphError> locationOf(const Reso
 }
 
 /**
- * Check that @p request, a path @p declarer declares, is inside the archive
- * of the fetched dependency that holds @p declarer, when one does.
+ * Check that @p request, a path @p declarer declares, is inside the fetched
+ * dependency that holds @p declarer, when one does.
  */
 std::expected<void, DependencyGraphError> checkInsideFetched(const Resolution& resolution, const Declarer& declarer, const DependencyRequest& request)
 {
@@ -319,15 +320,20 @@ std::expected<void, DependencyGraphError> checkInsideFetched(const Resolution& r
 
 /**
  * Whether @p dependency, declared again, names the project read for its name:
- * the archive it was fetched as, or the directory it was read from.
+ * the archive it was fetched as, the same point of the same repository, or the
+ * directory it was read from.
  */
 std::expected<bool, DependencyGraphError> namesTheSame(const Resolution& resolution, const Known& first, const Dependency& dependency, const DependencyRequest& request)
 {
-    const auto& archive = first.archive;
     if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
-        return archive.has_value() && archive->url == url->url && url->sha256.value_or(archive->sha256) == archive->sha256;
+        const auto* archive = first.fetched.has_value() ? std::get_if<FetchedArchive>(&*first.fetched) : nullptr;
+        return (archive != nullptr) && (archive->url == url->url) && (url->sha256.value_or(archive->sha256) == archive->sha256);
     }
-    if (archive.has_value()) {
+    if (const auto* git = std::get_if<GitSource>(&dependency.source); git != nullptr) {
+        const auto* commit = first.fetched.has_value() ? std::get_if<FetchedCommit>(&*first.fetched) : nullptr;
+        return (commit != nullptr) && (commit->source == *git);
+    }
+    if (first.fetched.has_value()) {
         return false;
     }
     const auto location = locationOf(resolution, request);
@@ -360,16 +366,24 @@ std::expected<void, DependencyGraphError> takeAgain(const Resolution& resolution
 }
 
 /**
- * Fetch the archive @p dependency names when it is a URL, and point @p request
- * at where it unpacks to.
+ * Obtain the archive or the commit @p dependency names when it is fetched,
+ * and point @p request at where its files are kept.
  */
-std::expected<std::optional<FetchedArchive>, DependencyGraphError> obtain(Resolution& resolution, DependencyRequest& request, const Dependency& dependency)
+std::expected<std::optional<FetchedContent>, DependencyGraphError> obtain(Resolution& resolution, DependencyRequest& request, const Dependency& dependency)
 {
+    if (const auto* git = std::get_if<GitSource>(&dependency.source); git != nullptr) {
+        auto stored = resolution.obtainers.commit(request, *git);
+        if (! stored.has_value()) {
+            return std::unexpected(DependencyNotFetched{ .request = request, .failure = std::move(stored.error()) });
+        }
+        request.path = stored->root;
+        return FetchedCommit{ .source = *git, .commit = std::move(stored->commit) };
+    }
     const auto* url = std::get_if<UrlSource>(&dependency.source);
     if (url == nullptr) {
         return std::nullopt;
     }
-    auto unpacked = resolution.obtainArchive(request, *url);
+    auto unpacked = resolution.obtainers.archive(request, *url);
     if (! unpacked.has_value()) {
         return std::unexpected(DependencyNotFetched{ .request = request, .failure = std::move(unpacked.error()) });
     }
@@ -388,7 +402,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
     if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
         return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
     }
-    if (! std::holds_alternative<UrlSource>(dependency.source)) {
+    if (std::holds_alternative<PathSource>(dependency.source)) {
         if (auto inside = checkInsideFetched(resolution, declarer, request); ! inside.has_value()) {
             return std::unexpected(std::move(inside.error()));
         }
@@ -412,7 +426,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
     }
     read->partOf = fetched->has_value() ? std::nullopt : declarer.fetchedOwner;
     read->fetched = *fetched;
-    resolution.known.emplace(dependency.name, Known{ .request = request, .location = *location, .archive = std::move(*fetched), .build = buildOf(declarer, dependency) });
+    resolution.known.emplace(dependency.name, Known{ .request = request, .location = *location, .fetched = std::move(*fetched), .build = buildOf(declarer, dependency) });
     resolution.visits.push_back(Visit{ .dependency = std::move(*read), .next = 0 });
     return {};
 }
@@ -421,23 +435,23 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
 
 std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot,
                                                                             const Manifest& manifest,
-                                                                            const ArchiveObtainer& obtainArchive)
+                                                                            const SourceObtainers& obtainers)
 {
     const std::string& name = manifest.package.name;
     Resolution resolution{ .projectRoot = projectRoot,
                            .known = {},
                            .visits = {},
                            .graph = {},
-                           .obtainArchive = obtainArchive };
+                           .obtainers = obtainers };
     std::error_code ec;
     std::filesystem::path location = std::filesystem::weakly_canonical(projectRoot, ec);
     if (ec) {
         return std::unexpected(ProjectUnresolved{ .root = projectRoot, .reason = ec.message() });
     }
     resolution.known.emplace(name,
-                             Known{ .request = DependencyRequest{ .name = name, .requiredBy = {}, .path = ".", .url = std::nullopt },
+                             Known{ .request = DependencyRequest{ .name = name, .requiredBy = {}, .path = ".", .remote = std::nullopt },
                                     .location = std::move(location),
-                                    .archive = std::nullopt,
+                                    .fetched = std::nullopt,
                                     .build = std::nullopt });
     ResolvedDependency project{};
     project.name = name;
