@@ -1,5 +1,6 @@
 #include "command/DependencyFetch.h"
 
+#include "command/DependencyOptions.h"
 #include "command/RuntimeEnvironment.h"
 #include "digest/Sha256.h"
 #include "fetch/FetchErrorText.h"
@@ -23,6 +24,7 @@
 #include <utility>
 
 using namespace scrap::Project;
+using scrap::Command::DependencyOptions;
 using scrap::Command::RuntimeEnvironment;
 using scrap::Command::sourceObtainersFor;
 using scrap::TestSupport::directoriesOfPath;
@@ -77,12 +79,21 @@ DependencyRequest libFrom(const std::string& url)
 std::pair<std::expected<UnpackedArchive, SourceNotObtained>, std::string> obtainLib(const RuntimeEnvironment& env,
                                                                                     const HttpTestServer& server,
                                                                                     std::optional<std::string> sha256,
-                                                                                    const Lockfile& lockfile = {})
+                                                                                    const Lockfile& lockfile = {},
+                                                                                    const DependencyOptions& options = {})
 {
     const std::string url = server.url("/lib.tar.gz");
     testing::internal::CaptureStderr();
-    auto obtained = sourceObtainersFor(env, lockfile).archive(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
+    auto obtained = sourceObtainersFor(env, lockfile, options).archive(libFrom(url), UrlSource{ .url = url, .sha256 = std::move(sha256) });
     return { std::move(obtained), testing::internal::GetCapturedStderr() };
+}
+
+/**
+ * Why @p lib, as obtainLib() gives it, was not obtained; empty when it was.
+ */
+std::string reasonOf(const std::pair<std::expected<UnpackedArchive, SourceNotObtained>, std::string>& lib)
+{
+    return lib.first.has_value() ? std::string{} : lib.first.error().reason;
 }
 
 /**
@@ -256,6 +267,44 @@ TEST(DependencyFetchTest, IgnoresTheHashTheLockfileFixesForAnotherUrl)
     EXPECT_EQ(obtained->sha256, sha256Of(Archive));
 }
 
+/**
+ * With a lockfile that may not change, only an archive it fixes at the hash
+ * the manifest states, if any, is used, and no other is fetched.
+ */
+TEST(DependencyFetchTest, TakesOnlyWhatTheLockfileFixesWhenItIsLocked)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+    const DependencyOptions locked{ .locked = true, .offline = false };
+    const std::string url = server.url("/lib.tar.gz");
+    const std::string notFixed = "scrap.lock does not fix it, and --locked forbids updating that file";
+
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), {}, locked)), notFixed);
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), fixingLib(url, std::string(64, 'a')), locked)), notFixed);
+    EXPECT_TRUE(server.requestLines().empty());
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), fixingLib(url, sha256Of(Archive)), locked)), "");
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, std::nullopt, fixingLib(url, sha256Of(Archive)), locked)), "");
+}
+
+/**
+ * Offline, an archive is used when its hash is known and the store holds it,
+ * and nothing is fetched.
+ */
+TEST(DependencyFetchTest, TakesOnlyWhatTheStoreHoldsWhenOffline)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
+    const DependencyOptions offline{ .locked = false, .offline = true };
+
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), {}, offline)), "it is not kept on this machine, and --offline forbids using the network");
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, std::nullopt, {}, offline)), "the SHA-256 of its archive is not known, and --offline forbids using the network");
+    EXPECT_TRUE(server.requestLines().empty());
+
+    ASSERT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive))), "");
+    EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), {}, offline)), "");
+    EXPECT_EQ(server.requestLines().size(), 1U);
+}
+
 namespace {
 
 /**
@@ -279,18 +328,18 @@ protected:
     }
 
     /// What obtaining lib from @p source gives, with what @p lockfile fixes.
-    [[nodiscard]] std::expected<StoredCommit, SourceNotObtained> obtain(const GitSource& source, const Lockfile& lockfile = {}) const
+    [[nodiscard]] std::expected<StoredCommit, SourceNotObtained> obtain(const GitSource& source, const Lockfile& lockfile = {}, const DependencyOptions& options = {}) const
     {
         RuntimeEnvironment env;
         env.scrapHome = _temp.path() / "scrap";
         env.systemSearchPaths = directoriesOfPath();
-        return sourceObtainersFor(env, lockfile).commit(DependencyRequest{ .name = "lib", .requiredBy = "app", .path = {}, .remote = source }, source);
+        return sourceObtainersFor(env, lockfile, options).commit(DependencyRequest{ .name = "lib", .requiredBy = "app", .path = {}, .remote = source }, source);
     }
 
     /// The commit obtained from @p source, or the reason there is none.
-    [[nodiscard]] std::string commitOf(const GitSource& source, const Lockfile& lockfile = {}) const
+    [[nodiscard]] std::string commitOf(const GitSource& source, const Lockfile& lockfile = {}, const DependencyOptions& options = {}) const
     {
-        const auto obtained = obtain(source, lockfile);
+        const auto obtained = obtain(source, lockfile, options);
         return obtained.has_value() ? obtained->commit : obtained.error().reason;
     }
 
@@ -354,6 +403,44 @@ TEST_F(GitDependencyFetchTest, KeepsTheCommitTheLockfileFixes)
 }
 
 /**
+ * With a lockfile that may not change, only a commit it fixes as the manifest
+ * names it is used, and the repository is not asked for another.
+ */
+TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheLockfileFixesWhenItIsLocked)
+{
+    const DependencyOptions locked{ .locked = true, .offline = false };
+    const GitSource tag = at(GitPointKind::Tag, "v1");
+    const std::string notFixed = "scrap.lock does not fix it, and --locked forbids updating that file";
+
+    EXPECT_EQ(commitOf(tag, {}, locked), notFixed);
+    EXPECT_EQ(commitOf(at(GitPointKind::Commit, first()), {}, locked), notFixed);
+    EXPECT_EQ(commitOf(tag, fixing(at(GitPointKind::Tag, "v0"), first()), locked), notFixed);
+    EXPECT_FALSE(std::filesystem::exists(commits()));
+    EXPECT_EQ(commitOf(tag, fixing(tag, first()), locked), first());
+    EXPECT_EQ(obtain(tag, {}, locked).error().hint, "hint: run the command once without --locked to update scrap.lock\n");
+}
+
+/**
+ * Offline, a commit is used when it is known and the store holds it, and the
+ * repository is asked for nothing.
+ */
+TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheStoreHoldsWhenOffline)
+{
+    const DependencyOptions offline{ .locked = false, .offline = true };
+    const GitSource branch = at(GitPointKind::Branch, "main");
+    const Lockfile lockfile = fixing(branch, first());
+
+    EXPECT_EQ(commitOf(branch, lockfile, offline), "it is not kept on this machine, and --offline forbids using the network");
+    EXPECT_FALSE(std::filesystem::exists(commits()));
+
+    ASSERT_EQ(commitOf(branch, lockfile), first());
+    EXPECT_EQ(commitOf(branch, lockfile, offline), first());
+    EXPECT_EQ(commitOf(at(GitPointKind::Commit, first()), {}, offline), first());
+    EXPECT_EQ(commitOf(branch, {}, offline), "the commit it names is not known, and --offline forbids using the network");
+    EXPECT_EQ(obtain(branch, {}, offline).error().hint, "hint: run the command once without --offline to fetch it\n");
+}
+
+/**
  * A repository that cannot be reached, and a name it does not have, say so.
  */
 TEST_F(GitDependencyFetchTest, SaysWhyACommitCannotBeObtained)
@@ -366,7 +453,7 @@ TEST_F(GitDependencyFetchTest, SaysWhyACommitCannotBeObtained)
     EXPECT_EQ(nowhere.error().step, ObtainStep::Fetch);
     EXPECT_TRUE(nowhere.error().note.contains("nowhere")) << nowhere.error().note;
 
-    const auto homeless = sourceObtainersFor(RuntimeEnvironment{}, {}).commit({}, at(GitPointKind::Tag, "v1"));
+    const auto homeless = sourceObtainersFor(RuntimeEnvironment{}, {}, {}).commit({}, at(GitPointKind::Tag, "v1"));
     ASSERT_FALSE(homeless.has_value());
     EXPECT_EQ(homeless.error().step, ObtainStep::Store);
 }

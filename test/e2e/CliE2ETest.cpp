@@ -910,7 +910,9 @@ TEST_F(CliE2ETest, HelpNamesTheValueAnOptionTakes)
     EXPECT_EQ(build.exitCode, 0);
     EXPECT_NE(build.stdoutText.find("\n    --release          Build with the release profile\n"
                                     "    --target <name>    Build only this target\n"
-                                    "    -j, --jobs <n>     Run this many build steps at once\n"),
+                                    "    -j, --jobs <n>     Run this many build steps at once\n"
+                                    "    --locked           Fail if scrap.lock has to be updated\n"
+                                    "    --offline          Fail if a dependency has to be fetched\n"),
               std::string::npos)
         << build.stdoutText;
     ASSERT_TRUE(run.exitedNormally);
@@ -7009,4 +7011,86 @@ TEST_F(CliE2ETest, BuildsTwoProjectsWithOneGitDependencyAtOnce)
     EXPECT_EQ(readFile("one/scrap.lock"), lockfile);
     EXPECT_EQ(readFile("two/scrap.lock"), lockfile);
     EXPECT_TRUE(std::filesystem::is_directory(_root / "sources" / "git" / commit));
+}
+
+/**
+ * With --locked, a build, a run and a check stop before compiling while
+ * scrap.lock is not as the project has its dependencies, and leave it as it
+ * is; they go on once it is.
+ */
+TEST_F(CliE2ETest, StopsWhenALockedLockfileHasToBeUpdated)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    commitMylib(mylib, "42");
+    mylib.git("tag v1");
+    mylib.git("tag v2");
+    const auto declare = [&](const std::string& tag) {
+        writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", tag = \"" + tag + "\" }\n");
+    };
+    declare("v1");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    for (const std::string command : { "build", "run", "check" }) {
+        auto unlocked = runScrap({ command, "--locked" }, { realCompiler() }, app, BuildTimeout);
+
+        ASSERT_TRUE(unlocked.exitedNormally) << unlocked.stderrText;
+        EXPECT_NE(unlocked.exitCode, 0) << command;
+        EXPECT_NE(unlocked.stderrText.find("at tag 'v1': scrap.lock does not fix it, and --locked forbids updating that file\n"), std::string::npos) << command << unlocked.stderrText;
+    }
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+    EXPECT_FALSE(std::filesystem::exists(app / "build"));
+
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+    auto locked = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 0) << locked.stderrText;
+
+    declare("v2");
+    auto moved = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(moved.exitCode, 1);
+    EXPECT_NE(moved.stderrText.find("at tag 'v2': scrap.lock does not fix it"), std::string::npos) << moved.stderrText;
+
+    writeFile("app/scrap.toml", AppManifest);
+    auto removed = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(removed.exitCode, 1);
+    EXPECT_NE(removed.stderrText.find("note: it holds 'mylib', which the project no longer has\n"), std::string::npos) << removed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+}
+
+/**
+ * With --offline, a build, a run and a check stop before compiling while a
+ * dependency has to be fetched. Once the store holds it, they go on, as does
+ * another project that names the same commit, though the repository is gone.
+ */
+TEST_F(CliE2ETest, StopsWhenADependencyHasToBeFetchedOffline)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    const std::string dependency = "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n";
+    for (const std::string project : { "app", "other" }) {
+        writeFile(project + "/scrap.toml", std::string{ AppManifest } + dependency);
+        writeFile(project + "/src/main.cpp", MylibUser);
+    }
+    const std::filesystem::path app = _root / "app";
+
+    for (const std::string command : { "build", "run", "check" }) {
+        auto stopped = runScrap({ command, "--offline" }, { realCompiler() }, app, BuildTimeout);
+
+        ASSERT_TRUE(stopped.exitedNormally) << stopped.stderrText;
+        EXPECT_NE(stopped.exitCode, 0) << command;
+        EXPECT_NE(stopped.stderrText.find(": it is not kept on this machine, and --offline forbids using the network\n"), std::string::npos) << command << stopped.stderrText;
+    }
+    EXPECT_FALSE(std::filesystem::exists(app / "build"));
+
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+    std::filesystem::rename(_root / "mylib.git", _root / "moved.git");
+    for (const std::string project : { "app", "other" }) {
+        auto ran = runScrap({ "run", "--offline" }, { realCompiler() }, _root / project, BuildTimeout);
+
+        ASSERT_TRUE(ran.exitedNormally) << ran.stderrText;
+        EXPECT_EQ(ran.exitCode, 0) << project << ran.stderrText;
+    }
 }

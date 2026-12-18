@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/DependencyOptions.h"
 #include "command/RuntimeEnvironment.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -19,16 +20,19 @@ namespace scrap::Command {
  * the libraries whose public settings reach it, and each executable links
  * every library of the graph. The library of each dependency follows the
  * targets of the project, built from its own sources at its own place.
- * scrap.lock is then written with where each dependency is.
+ * scrap.lock is then written with where each dependency is, or, when it is
+ * locked, reported if that differs from what it holds.
  *
  * @param env The environment of the command.
  * @param project The project being built.
  * @param targets The targets of the project with their sources.
+ * @param options What obtaining the dependencies may not do.
  * @return The targets of the build, or the exit code of the failure it
  *         reported (1).
  */
 [[nodiscard]] std::expected<std::vector<Project::TargetSources>, int> withDependencies(const RuntimeEnvironment& env,
                                                                                        const Project::LoadedProject& project,
-                                                                                       std::vector<Project::TargetSources> targets);
+                                                                                       std::vector<Project::TargetSources> targets,
+                                                                                       const DependencyOptions& options);
 
 }  // namespace scrap::Command

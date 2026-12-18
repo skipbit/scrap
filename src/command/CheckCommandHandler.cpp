@@ -4,6 +4,7 @@
 #include "check/ClangTidy.h"
 #include "check/ParallelAnalysis.h"
 #include "command/CheckText.h"
+#include "command/DependencyOptions.h"
 #include "command/InvocationContext.h"
 #include "command/ProjectBuild.h"
 #include "command/ProjectCompiles.h"
@@ -44,7 +45,8 @@ constexpr std::string_view CommandName = "check";
 std::expected<std::vector<std::filesystem::path>, int> sourcesToCheck(const RuntimeEnvironment& env,
                                                                       const Project::LoadedProject& project,
                                                                       const Compile::BuildProfile profile,
-                                                                      const std::vector<Project::Target>& targets)
+                                                                      const std::vector<Project::Target>& targets,
+                                                                      const DependencyOptions& dependencyOptions)
 {
     if (targets.empty()) {
         const auto written = writeProjectDatabase(project, profile, {});
@@ -53,7 +55,7 @@ std::expected<std::vector<std::filesystem::path>, int> sourcesToCheck(const Runt
         }
         return std::vector<std::filesystem::path>{};
     }
-    const auto compiles = planProjectCompiles(env, project, profile, targets);
+    const auto compiles = planProjectCompiles(env, project, profile, targets, dependencyOptions);
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }
@@ -121,7 +123,7 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (! targets.has_value()) {
         return targets.error();
     }
-    const auto sources = sourcesToCheck(*ctx.env, project, profile, *targets);
+    const auto sources = sourcesToCheck(*ctx.env, project, profile, *targets, requestedDependencyOptions(ctx.options));
     if (! sources.has_value()) {
         return sources.error();
     }

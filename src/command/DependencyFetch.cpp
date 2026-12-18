@@ -1,5 +1,6 @@
 #include "command/DependencyFetch.h"
 
+#include "command/DependencyOptions.h"
 #include "command/GitStoreText.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -68,21 +70,58 @@ Project::SourceNotObtained nowhereToKeep()
 }
 
 /**
+ * That the lockfile does not fix the dependency as its manifest declares it,
+ * and may not be changed.
+ */
+Project::SourceNotObtained notLocked()
+{
+    std::string reason{ Project::LockfileName };
+    reason += " does not fix it, and --locked forbids updating that file";
+    std::string hint = "hint: run the command once without --locked to update ";
+    hint += Project::LockfileName;
+    hint += '\n';
+    return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .note = {}, .hint = std::move(hint) };
+}
+
+/**
+ * That obtaining the dependency needs the network, as @p missing says, which
+ * may not be used.
+ */
+Project::SourceNotObtained needsNetwork(const std::string_view missing)
+{
+    std::string reason{ missing };
+    reason += ", and --offline forbids using the network";
+    return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .note = {}, .hint = "hint: run the command once without --offline to fetch it\n" };
+}
+
+/// Why a dependency whose content is known needs the network.
+constexpr std::string_view NotHeld = "it is not kept on this machine";
+
+/**
  * The archive of @p source, unpacked, for @p request.
  */
 std::expected<Project::UnpackedArchive, Project::SourceNotObtained> obtainArchive(const RuntimeEnvironment& env,
                                                                                   const Project::Lockfile& lockfile,
                                                                                   const Project::DependencyRequest& request,
-                                                                                  const Project::UrlSource& source)
+                                                                                  const Project::UrlSource& source,
+                                                                                  const DependencyOptions& options)
 {
     if (! env.scrapHome.has_value()) {
         return std::unexpected(nowhereToKeep());
     }
-    std::optional<std::string> expectedSha256 = source.sha256;
-    bool fromLockfile = false;
-    if (! expectedSha256.has_value()) {
-        expectedSha256 = Project::lockedSha256Of(lockfile, request.name, source.url);
-        fromLockfile = expectedSha256.has_value();
+    const std::optional<std::string> lockedSha256 = Project::lockedSha256Of(lockfile, request.name, source.url);
+    const bool fromLockfile = ! source.sha256.has_value() && lockedSha256.has_value();
+    const std::optional<std::string> expectedSha256 = source.sha256.has_value() ? source.sha256 : lockedSha256;
+    if (options.locked && (! lockedSha256.has_value() || (lockedSha256 != expectedSha256))) {
+        return std::unexpected(notLocked());
+    }
+    if (options.offline) {
+        if (! expectedSha256.has_value()) {
+            return std::unexpected(needsNetwork("the SHA-256 of its archive is not known"));
+        }
+        if (! Store::heldUrl(*env.scrapHome, *expectedSha256).has_value()) {
+            return std::unexpected(needsNetwork(NotHeld));
+        }
     }
     const auto stored = Store::obtainUrl(Store::UrlStoreRequest{ .scrapHome = *env.scrapHome,
                                                                  .url = source.url,
@@ -125,7 +164,8 @@ Git::RefKind refKindOf(const Project::GitPointKind point)
 std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(const RuntimeEnvironment& env,
                                                                               const Project::Lockfile& lockfile,
                                                                               const Project::DependencyRequest& request,
-                                                                              const Project::GitSource& source)
+                                                                              const Project::GitSource& source,
+                                                                              const DependencyOptions& options)
 {
     if (! env.scrapHome.has_value()) {
         return std::unexpected(nowhereToKeep());
@@ -134,7 +174,19 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
     const auto failed = [&](const Store::GitStoreError& error) {
         return std::unexpected(describeGitFailure(error, source.repository));
     };
-    std::optional<std::string> commit = source.point == Project::GitPointKind::Commit ? std::optional{ source.pointName } : Project::lockedCommitOf(lockfile, request.name, source);
+    const std::optional<std::string> locked = Project::lockedCommitOf(lockfile, request.name, source);
+    if (options.locked && ! locked.has_value()) {
+        return std::unexpected(notLocked());
+    }
+    std::optional<std::string> commit = source.point == Project::GitPointKind::Commit ? std::optional{ source.pointName } : locked;
+    if (options.offline) {
+        if (! commit.has_value()) {
+            return std::unexpected(needsNetwork("the commit it names is not known"));
+        }
+        if (! Store::heldGitCommit(*env.scrapHome, *commit).has_value()) {
+            return std::unexpected(needsNetwork(NotHeld));
+        }
+    }
     if (! commit.has_value()) {
         auto resolved = Store::resolveGitRef(from, refKindOf(source.point), source.pointName);
         if (! resolved.has_value()) {
@@ -151,12 +203,12 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
 
 }  // anonymous namespace
 
-Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile)
+Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile, const DependencyOptions& options)
 {
-    return { .archive = [env, lockfile](const Project::DependencyRequest& request, const Project::UrlSource& source) {
-        return obtainArchive(env, lockfile, request, source);
-    }, .commit = [env, lockfile](const Project::DependencyRequest& request, const Project::GitSource& source) {
-        return obtainCommit(env, lockfile, request, source);
+    return { .archive = [env, lockfile, options](const Project::DependencyRequest& request, const Project::UrlSource& source) {
+        return obtainArchive(env, lockfile, request, source, options);
+    }, .commit = [env, lockfile, options](const Project::DependencyRequest& request, const Project::GitSource& source) {
+        return obtainCommit(env, lockfile, request, source, options);
     } };
 }
 

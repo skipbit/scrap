@@ -59,6 +59,12 @@ struct UrlNotUnpacked {
 using UrlStoreError = std::variant<UrlNotFetched, UrlHashMismatch, UrlNotUnpacked, StoreNotWritable>;
 
 /**
+ * @brief The archive whose SHA-256 is @p sha256 in the store below
+ *        @p scrapHome, or nothing when the store does not hold it.
+ */
+[[nodiscard]] std::optional<StoredUrl> heldUrl(const std::filesystem::path& scrapHome, const std::string& sha256);
+
+/**
  * @brief The archive at a URL, unpacked in the store below the scrap home,
  *        fetched only when the store does not hold it yet.
  *

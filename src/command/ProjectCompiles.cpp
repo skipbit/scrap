@@ -2,6 +2,7 @@
 
 #include "command/CompilerChoice.h"
 #include "command/DependencyDiagnostic.h"
+#include "command/DependencyOptions.h"
 #include "command/ProjectDependencies.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
@@ -258,13 +259,14 @@ std::expected<void, int> writeProjectDatabase(const Project::LoadedProject& proj
 std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment& env,
                                                         const Project::LoadedProject& project,
                                                         const Compile::BuildProfile profile,
-                                                        const std::vector<Project::Target>& targets)
+                                                        const std::vector<Project::Target>& targets,
+                                                        const DependencyOptions& dependencyOptions)
 {
     auto projectSources = sourcesToBuild(project, targets);
     if (! projectSources.has_value()) {
         return std::unexpected(projectSources.error());
     }
-    auto sources = withDependencies(env, project, std::move(*projectSources));
+    auto sources = withDependencies(env, project, std::move(*projectSources), dependencyOptions);
     if (! sources.has_value()) {
         return std::unexpected(sources.error());
     }

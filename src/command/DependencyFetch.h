@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/DependencyOptions.h"
 #include "command/RuntimeEnvironment.h"
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
@@ -19,10 +20,15 @@ namespace scrap::Command {
  * URL, if any. Such a dependency is still used, and a warning on standard
  * error gives the hash its archive has.
  *
+ * A dependency the lockfile does not fix as its manifest declares it is an
+ * error when the lockfile is locked, as is one the store does not hold when
+ * offline. Neither asks the network first.
+ *
  * @param env The environment of the command, read for the scrap home, the
  *            root certificates and where the git command is.
  * @param lockfile What scrap.lock holds; nothing fixed when there is none.
+ * @param options What obtaining a dependency may not do.
  */
-[[nodiscard]] Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile);
+[[nodiscard]] Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile, const DependencyOptions& options);
 
 }  // namespace scrap::Command

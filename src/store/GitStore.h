@@ -5,6 +5,7 @@
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -29,6 +30,12 @@ using GitStoreError = std::variant<Git::GitError, StoreNotWritable>;
  * @param name The tag or the branch; unused for the default branch.
  */
 [[nodiscard]] std::expected<std::string, GitStoreError> resolveGitRef(const GitStoreSource& source, Git::RefKind kind, const std::string& name);
+
+/**
+ * @brief The directory that holds the files of @p commit in the store below
+ *        @p scrapHome, or nothing when the store does not hold them.
+ */
+[[nodiscard]] std::optional<std::filesystem::path> heldGitCommit(const std::filesystem::path& scrapHome, const std::string& commit);
 
 /**
  * @brief The directory in the store that holds the files of @p commit and of

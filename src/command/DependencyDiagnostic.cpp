@@ -10,6 +10,7 @@
 #include "project/ProjectLocator.h"
 #include "project/SourceCollector.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -368,6 +369,27 @@ std::string renderLockfileWriteFailure(const std::error_code& code)
     text += code.message();
     text += '\n';
     text += sharedWriteHint(code).value_or("hint: check that the project directory can be written\n");
+    return text;
+}
+
+std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after)
+{
+    std::string text = "error: ";
+    text += Project::LockfileName;
+    text += " has to be updated, and --locked forbids it\n";
+    for (const Project::LockedDependency& dependency : after.dependencies) {
+        if (! std::ranges::contains(before.dependencies, dependency)) {
+            text += "note: it does not hold '" + printableName(dependency.name) + "' as the project has it\n";
+        }
+    }
+    for (const Project::LockedDependency& dependency : before.dependencies) {
+        if (! std::ranges::contains(after.dependencies, dependency.name, &Project::LockedDependency::name)) {
+            text += "note: it holds '" + printableName(dependency.name) + "', which the project no longer has\n";
+        }
+    }
+    text += "hint: run the command once without --locked to update ";
+    text += Project::LockfileName;
+    text += '\n';
     return text;
 }
 

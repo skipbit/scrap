@@ -16,6 +16,7 @@
 using namespace scrap::Project;
 using scrap::Command::renderDependencyGraphError;
 using scrap::Command::renderLockfileError;
+using scrap::Command::renderLockfileOutdated;
 using scrap::Command::renderLockfileWriteFailure;
 using scrap::Command::renderUnsupportedStandard;
 
@@ -246,4 +247,24 @@ TEST(DependencyDiagnosticTest, RendersACStandardOfADependencyTheCCompilerCannotB
     EXPECT_EQ(renderUnsupportedStandard("/usr/bin/gcc", CStandard::C23, mylib),
               "error: '/usr/bin/gcc' does not support C23, which the dependency 'mylib' states\n"
               "hint: use a newer compiler, or set c-std in ../mylib/scrap.toml to an older standard\n");
+}
+
+/**
+ * A lockfile that has to be updated is reported with each dependency it lacks
+ * or holds otherwise, and each the project no longer has.
+ */
+TEST(DependencyDiagnosticTest, RendersALockfileThatHasToBeUpdated)
+{
+    const auto at = [](const std::string& name, const std::string& path) {
+        return LockedDependency{ .name = name, .source = LockedPath{ .path = path } };
+    };
+    const Lockfile before{ .dependencies = { at("gone", "../gone"), at("moved", "../a"), at("same", "../same") } };
+    const Lockfile after{ .dependencies = { at("added", "../added"), at("moved", "../b"), at("same", "../same") } };
+
+    EXPECT_EQ(renderLockfileOutdated(before, after),
+              "error: scrap.lock has to be updated, and --locked forbids it\n"
+              "note: it does not hold 'added' as the project has it\n"
+              "note: it does not hold 'moved' as the project has it\n"
+              "note: it holds 'gone', which the project no longer has\n"
+              "hint: run the command once without --locked to update scrap.lock\n");
 }

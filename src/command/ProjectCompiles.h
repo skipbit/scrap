@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/DependencyOptions.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompileCommand.h"
 #include "compile/CompilePlanner.h"
@@ -58,11 +59,13 @@ struct ProjectCompiles {
  * @param project The project to compile.
  * @param profile What to compile it for.
  * @param targets The targets of the project; at least one.
+ * @param dependencyOptions What obtaining the dependencies may not do.
  * @return The commands, or the exit code of the failure it reported (1).
  */
 [[nodiscard]] std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment& env,
                                                                       const Project::LoadedProject& project,
                                                                       Compile::BuildProfile profile,
-                                                                      const std::vector<Project::Target>& targets);
+                                                                      const std::vector<Project::Target>& targets,
+                                                                      const DependencyOptions& dependencyOptions);
 
 }  // namespace scrap::Command

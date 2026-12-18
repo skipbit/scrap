@@ -5,6 +5,7 @@
 #include "build/StepHistory.h"
 #include "build/StepRunner.h"
 #include "command/BuildProgress.h"
+#include "command/DependencyOptions.h"
 #include "command/ParsedOptions.h"
 #include "command/ProjectCompiles.h"
 #include "command/ProjectDiagnostic.h"
@@ -190,7 +191,8 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
                                                        const Project::LoadedProject& project,
                                                        const Compile::BuildProfile profile,
                                                        const std::optional<std::string>& target,
-                                                       const std::optional<unsigned>& jobs)
+                                                       const std::optional<unsigned>& jobs,
+                                                       const DependencyOptions& dependencyOptions)
 {
     const auto targets = resolveProjectTargets(project);
     if (! targets.has_value()) {
@@ -212,7 +214,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
         return std::filesystem::path{ Compile::buildDirectoryOf(profile) };
     }
 
-    const auto compiles = planProjectCompiles(env, project, profile, *targets);
+    const auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }

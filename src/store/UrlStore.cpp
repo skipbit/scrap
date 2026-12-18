@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -105,6 +106,12 @@ std::expected<StoredUrl, UrlStoreError> obtainUnknown(const UrlStoreRequest& req
 }
 
 }  // anonymous namespace
+
+std::optional<StoredUrl> heldUrl(const std::filesystem::path& scrapHome, const std::string& sha256)
+{
+    const SourceEntries entries{ scrapHome, "url" };
+    return entries.holds(sha256) ? std::optional{ StoredUrl{ .directory = entries.entry(sha256), .sha256 = sha256 } } : std::nullopt;
+}
 
 std::expected<StoredUrl, UrlStoreError> obtainUrl(const UrlStoreRequest& request)
 {

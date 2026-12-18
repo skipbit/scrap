@@ -5,6 +5,7 @@
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -29,6 +30,12 @@ std::expected<std::string, GitStoreError> resolveGitRef(const GitStoreSource& so
         return std::unexpected(work.error());
     }
     return Git::resolveRef(remoteOf(source, work->path()), kind, name);
+}
+
+std::optional<std::filesystem::path> heldGitCommit(const std::filesystem::path& scrapHome, const std::string& commit)
+{
+    const SourceEntries entries{ scrapHome, "git" };
+    return entries.holds(commit) ? std::optional{ entries.entry(commit) } : std::nullopt;
 }
 
 std::expected<std::filesystem::path, GitStoreError> obtainGitCommit(const GitStoreSource& source, const std::string& commit)
