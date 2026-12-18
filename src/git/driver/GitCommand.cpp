@@ -111,7 +111,7 @@ private:
                                                 .group = Process::ProcessGroup::Caller,
                                                 .timeout = std::nullopt,
                                                 .outputLimit = std::nullopt,
-                                                .withheldVariables = repositoryVariables() });
+                                                .environment = { .withheld = repositoryVariables(), .given = {} } });
         if (! completion.has_value()) {
             return std::unexpected(GitNotRun{ .program = _program, .code = completion.error() });
         }

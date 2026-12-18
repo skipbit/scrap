@@ -39,7 +39,7 @@ std::vector<std::string> shell(const std::string& script)
  */
 RunOptions reading(OutputCapture capture, const std::filesystem::path& directory = {})
 {
-    return { .workingDirectory = directory, .capture = capture, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .withheldVariables = {} };
+    return { .workingDirectory = directory, .capture = capture, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} };
 }
 
 /**
@@ -48,7 +48,7 @@ RunOptions reading(OutputCapture capture, const std::filesystem::path& directory
  */
 RunOptions stoppedSoon(const std::filesystem::path& directory)
 {
-    return { .workingDirectory = directory, .capture = OutputCapture::StandardOutput, .group = ProcessGroup::Own, .timeout = std::chrono::milliseconds{ 100 }, .outputLimit = std::nullopt, .withheldVariables = {} };
+    return { .workingDirectory = directory, .capture = OutputCapture::StandardOutput, .group = ProcessGroup::Own, .timeout = std::chrono::milliseconds{ 100 }, .outputLimit = std::nullopt, .environment = {} };
 }
 
 /**
@@ -56,7 +56,7 @@ RunOptions stoppedSoon(const std::filesystem::path& directory)
  */
 RunOptions atTheTerminal()
 {
-    return { .workingDirectory = {}, .capture = OutputCapture::Terminal, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .withheldVariables = {} };
+    return { .workingDirectory = {}, .capture = OutputCapture::Terminal, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} };
 }
 
 /**
@@ -216,13 +216,34 @@ TEST(SubprocessTest, WithholdsTheVariablesNamed)
     const auto script = shell(R"(printf '%s|' "${SCRAP_TEST-unset}" "$SCRAP_TEST_LONGER" "$SCRAP_TES")");
 
     const auto inherited = runProgram(script, options);
-    options.withheldVariables = { "SCRAP_TEST" };
+    options.environment.withheld = { "SCRAP_TEST" };
     const auto completion = runProgram(script, options);
 
     ASSERT_TRUE(inherited.has_value());
     EXPECT_EQ(inherited->output, "withheld|longer|shorter|");
     ASSERT_TRUE(completion.has_value());
     EXPECT_EQ(completion->output, "unset|longer|shorter|");
+}
+
+/**
+ * A variable given to a program is set whether or not the caller has one of
+ * the same name.
+ */
+TEST(SubprocessTest, SetsTheVariablesGiven)
+{
+    const ScopedVariable replaced{ "SCRAP_TEST", "inherited" };
+    const ScopedVariable longer{ "SCRAP_TEST_LONGER", "longer" };
+    RunOptions options = reading(OutputCapture::StandardOutput);
+    options.environment.given = { "SCRAP_TEST=a=b", "SCRAP_TEST_NEW=" };
+
+    const auto completion = runProgram({ "/usr/bin/env" }, options);
+
+    ASSERT_TRUE(completion.has_value());
+    const std::string output = "\n" + completion->output;
+    EXPECT_TRUE(output.contains("\nSCRAP_TEST=a=b\n")) << output;
+    EXPECT_TRUE(output.contains("\nSCRAP_TEST_NEW=\n")) << output;
+    EXPECT_TRUE(output.contains("\nSCRAP_TEST_LONGER=longer\n")) << output;
+    EXPECT_FALSE(output.contains("inherited")) << output;
 }
 
 /**

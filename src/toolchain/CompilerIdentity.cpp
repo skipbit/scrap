@@ -72,7 +72,7 @@ CompilerVersion versionFrom(std::string_view macros, std::string_view major, std
 CompilerIdentity identifyAs(const std::filesystem::path& compiler, const std::string& language)
 {
     const std::vector<std::string> arguments{ compiler.string(), "-dM", "-E", "-x", language, "/dev/null" };
-    const auto completion = Process::runProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .withheldVariables = {} });
+    const auto completion = Process::runProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
     if ((! completion.has_value()) || (completion->exitCode != 0)) {
         return CompilerIdentity{};
     }

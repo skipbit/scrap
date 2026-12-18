@@ -361,24 +361,43 @@ std::error_code openPipe(std::array<int, 2>& ends)
 }
 
 /**
- * The environment of this process but for the variables @p withheld names,
- * as posix_spawn takes it.
+ * The environment of this process with @p changes made, each variable as
+ * NAME=value.
  */
-std::vector<char*> environmentWithout(const std::vector<std::string>& withheld)
+std::vector<std::string> environmentWith(const EnvironmentChanges& changes)
 {
-    std::vector<char*> variables;
+    const auto nameOf = [](const std::string_view variable) {
+        return variable.substr(0, variable.find('='));
+    };
+    std::vector<std::string> variables = changes.given;
     if (environ != nullptr) {
-        const auto isWithheld = [&](const std::string_view variable) {
-            return std::ranges::contains(withheld, variable.substr(0, variable.find('=')));
+        const auto isReplaced = [&](const std::string_view variable) {
+            return std::ranges::contains(changes.withheld, nameOf(variable)) || std::ranges::contains(changes.given, nameOf(variable), nameOf);
         };
         const auto isEntry = [](const char* entry) {
             return entry != nullptr;
         };
         const std::ranges::subrange entries{ environ, std::unreachable_sentinel };
-        std::ranges::remove_copy_if(entries | std::views::take_while(isEntry), std::back_inserter(variables), isWithheld);
+        std::ranges::remove_copy_if(entries | std::views::take_while(isEntry), std::back_inserter(variables), isReplaced);
     }
-    variables.push_back(nullptr);
     return variables;
+}
+
+/**
+ * @p strings as posix_spawn takes them: a pointer to each, then a null one.
+ */
+std::vector<char*> pointersTo(const std::vector<std::string>& strings)
+{
+    std::vector<char*> pointers;
+    pointers.reserve(strings.size() + 1);
+    for (const std::string& string : strings) {
+        // posix_spawn takes char* const[] for historical reasons and does not
+        // write through it.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+        pointers.push_back(const_cast<char*>(string.c_str()));
+    }
+    pointers.push_back(nullptr);
+    return pointers;
 }
 
 /**
@@ -392,16 +411,9 @@ std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string
                                                    const RunOptions& options,
                                                    const sigset_t* defaults)  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
 {
-    std::vector<char*> argv;
-    argv.reserve(arguments.size() + 1);
-    for (const std::string& argument : arguments) {
-        // posix_spawn takes char* const[] for historical reasons and does not
-        // write through it.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-        argv.push_back(const_cast<char*>(argument.c_str()));
-    }
-    argv.push_back(nullptr);
-    const std::vector<char*> environment = environmentWithout(options.withheldVariables);
+    const std::vector<char*> argv = pointersTo(arguments);
+    const std::vector<std::string> variables = environmentWith(options.environment);
+    const std::vector<char*> environment = pointersTo(variables);
 
     posix_spawn_file_actions_t actions;
     if (const int result = ::posix_spawn_file_actions_init(&actions); result != 0) {

@@ -69,7 +69,7 @@ std::string probe(const std::filesystem::path& executable, const char* flag, std
                                                   .group = Process::ProcessGroup::Own,
                                                   .timeout = timeout,
                                                   .outputLimit = MaxCaptureBytes,
-                                                  .withheldVariables = {} });
+                                                  .environment = {} });
     if ((! completion.has_value()) || completion->timedOut || (completion->exitCode != 0)) {
         return {};
     }
