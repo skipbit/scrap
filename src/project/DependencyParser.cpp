@@ -1,5 +1,6 @@
 #include "project/DependencyParser.h"
 
+#include "digest/DigestText.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
@@ -9,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cstddef>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
@@ -43,9 +43,6 @@ constexpr std::string_view DependencyRoot = "the root of the dependency";
 
 /// The way to build that build names.
 constexpr std::string_view CmakeBuild = "cmake";
-
-/// The number of hexadecimal digits of a SHA-256.
-constexpr std::size_t Sha256Digits = 64;
 
 /**
  * @p keys joined by @p separator.
@@ -132,6 +129,17 @@ GitPointKind pointKindOf(const std::string_view key)
 }
 
 /**
+ * @p text with its ASCII capitals in lower case.
+ */
+std::string lowercased(std::string text)
+{
+    std::ranges::transform(text, text.begin(), [](const char ch) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    });
+    return text;
+}
+
+/**
  * Read the SHA-256 of a URL dependency, in lower case.
  */
 std::expected<std::string, ManifestError> parseSha256(const std::filesystem::path& file, const toml::node& node, const std::string_view prefix)
@@ -140,16 +148,11 @@ std::expected<std::string, ManifestError> parseSha256(const std::filesystem::pat
     if (! field.has_value()) {
         return std::unexpected(field.error());
     }
-    const bool hexadecimal = std::ranges::all_of(field->value, [](const char ch) {
-        return std::isxdigit(static_cast<unsigned char>(ch)) != 0;
-    });
-    if ((field->value.size() != Sha256Digits) || ! hexadecimal) {
+    std::string sha256 = lowercased(std::move(field->value));
+    if (! Digest::isSha256Hex(sha256)) {
         return std::unexpected(errorAt(file, node, dotted(prefix, "sha256"), "must be 64 hexadecimal digits"));
     }
-    std::ranges::transform(field->value, field->value.begin(), [](const char ch) {
-        return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    });
-    return std::move(field->value);
+    return sha256;
 }
 
 /**
@@ -383,6 +386,12 @@ std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::pa
     }
     source.point = pointKindOf(*key);
     source.pointName = std::move(name->value);
+    if (source.point == GitPointKind::Commit) {
+        source.pointName = lowercased(std::move(source.pointName));
+        if (! Digest::isCommitId(source.pointName)) {
+            return std::unexpected(errorAt(file, *name->node, dotted(prefix, *key), "must be the full id of a commit, 40 or 64 hexadecimal digits, as git rev-parse prints it; name a tag with tag and a branch with branch"));
+        }
+    }
     return source;
 }
 

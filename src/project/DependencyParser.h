@@ -34,6 +34,8 @@ namespace scrap::Project {
  * @brief Read the git source that @p table names: its repository, and at most
  *        one of tag, branch and rev, or the head of the default branch.
  *
+ * rev takes the full id of a commit, which is returned in lower case.
+ *
  * @param prefix Dotted prefix for reported keys.
  */
 [[nodiscard]] std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::path& file, const toml::table& table, std::string_view prefix);

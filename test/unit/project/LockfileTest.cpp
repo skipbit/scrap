@@ -81,7 +81,7 @@ TEST(LockfileTest, KeepsWhatAGitDependencyNames)
 
     expectKept(lockfileWith(GitPointKind::Tag, "v2.5.0"), "\ntag = 'v2.5.0'\n");
     expectKept(lockfileWith(GitPointKind::Branch, "main"), "\nbranch = 'main'\n");
-    expectKept(lockfileWith(GitPointKind::Commit, "89abcdef"), "\nrev = '89abcdef'\n");
+    expectKept(lockfileWith(GitPointKind::Commit, CommitOfB), "\nrev = '" + CommitOfB + "'\n");
     EXPECT_EQ(renderLockfile(lockfileWith(GitPointKind::DefaultBranch, {})),
               "version = 1\n\n[[dependency]]\ncommit = '" + CommitOfB + "'\ngit = 'https://example.org/cli11.git'\nname = 'cli11'\n");
 }
