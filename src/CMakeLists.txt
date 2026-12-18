@@ -160,6 +160,14 @@ target_include_directories(scrap_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_tool PRIVATE scrap_process scrap_toolchain)
 scrap_apply_compile_settings(scrap_tool WARNINGS_AS_ERRORS)
 
+# Fetching commits of git repositories with the git command
+add_library(scrap_git STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/git/driver/GitCommand.cpp
+)
+target_include_directories(scrap_git PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_git PRIVATE scrap_file scrap_process scrap_tool)
+scrap_apply_compile_settings(scrap_git WARNINGS_AS_ERRORS)
+
 # Running clang-format on the files of a project
 add_library(scrap_format STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/format/ClangFormat.cpp

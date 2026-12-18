@@ -9,6 +9,7 @@ add_library(scrap_test_support STATIC
     support/Crc32.cpp
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
+    support/GitTestRepository.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
     support/ScopedVariable.cpp
@@ -175,6 +176,11 @@ scrap_add_unit_test(fetch SOURCES
     unit/fetch/UrlFetchOverTheNetworkTest.cpp
     unit/fetch/UrlPolicyTest.cpp
     PROPERTIES TIMEOUT 120
+)
+
+# The git tests fetch from repositories on disk.
+scrap_add_unit_test(git SOURCES
+    unit/git/GitFetchTest.cpp
 )
 
 scrap_add_unit_test(registry SOURCES
