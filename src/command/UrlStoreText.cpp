@@ -7,11 +7,16 @@
 #include "store/UrlStore.h"
 
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <variant>
 
 namespace scrap::Command {
 
 namespace {
+
+constexpr std::string_view OneFileSystemHint = "hint: keep everything below the sources directory of SCRAP_HOME on one file system\n";
 
 Project::ArchiveNotObtained describe(const Store::UrlNotFetched& error)
 {
@@ -39,7 +44,8 @@ Project::ArchiveNotObtained describe(const Store::UrlNotUnpacked& error)
 
 Project::ArchiveNotObtained describe(const Store::StoreNotWritable& error)
 {
-    return { .step = Project::ObtainStep::Store, .reason = "cannot write '" + error.path.string() + "': " + error.code.message(), .hint = hintForWriteFailure(error.code) };
+    std::string hint = (error.code == std::errc::cross_device_link) ? std::string{ OneFileSystemHint } : hintForWriteFailure(error.code);
+    return { .step = Project::ObtainStep::Store, .reason = "cannot write '" + error.path.string() + "': " + error.code.message(), .hint = std::move(hint) };
 }
 
 }  // anonymous namespace

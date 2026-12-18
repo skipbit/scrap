@@ -54,3 +54,10 @@ TEST(UrlStoreTextTest, BlamesTheFetchForWhatTheUrlServed)
     EXPECT_EQ(describeStoreFailure(UrlHashMismatch{ .url = "https://example.com/a.tar.gz", .expected = "a", .actual = "b" }).step, ObtainStep::Fetch);
     EXPECT_EQ(describeStoreFailure(UrlNotUnpacked{ .url = "https://example.com/a.tar.gz", .failure = NotUnpacked{ .reason = "the archive is corrupt", .code = {}, .sizeLimit = std::nullopt } }).step, ObtainStep::Fetch);
 }
+
+TEST(UrlStoreTextTest, AsksForOneFileSystemBelowTheSourcesDirectory)
+{
+    const auto described = describeStoreFailure(StoreNotWritable{ .path = "/home/u/.scrap/sources/url/a", .code = std::make_error_code(std::errc::cross_device_link) });
+
+    EXPECT_EQ(described.hint, "hint: keep everything below the sources directory of SCRAP_HOME on one file system\n");
+}

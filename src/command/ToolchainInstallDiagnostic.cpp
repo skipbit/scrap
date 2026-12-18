@@ -21,6 +21,7 @@ namespace scrap::Command {
 namespace {
 
 constexpr std::size_t ExamplesShown = 3;
+constexpr std::string_view OneFileSystemHint = "hint: keep everything below the toolchains directory on one file system\n";
 
 std::string firstFew(const std::vector<std::string>& names)
 {
@@ -117,7 +118,7 @@ std::string render(const std::string_view specifier, const Install::IngotNotUnpa
 
 std::string render(const std::string_view specifier, const Install::IngotNotPlaced& failure)
 {
-    std::string hint = hintForWriteFailure(failure.code);
+    std::string hint = (failure.code == std::errc::cross_device_link) ? std::string{ OneFileSystemHint } : hintForWriteFailure(failure.code);
     if (failure.previousKeptAt.has_value()) {
         hint = "hint: the toolchain that was installed is at '" + printablePath(*failure.previousKeptAt) + "'; move it back to '" + printablePath(failure.path)
                + "', since a later install removes it once it is a day old\n";
