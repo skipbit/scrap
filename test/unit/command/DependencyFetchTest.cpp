@@ -181,6 +181,7 @@ TEST(DependencyFetchTest, NeedsAScrapHome)
     const auto [obtained, warned] = obtainLib(RuntimeEnvironment{}, server, std::nullopt);
 
     ASSERT_FALSE(obtained.has_value());
+    EXPECT_EQ(obtained.error().step, ObtainStep::Store);
     EXPECT_EQ(obtained.error().reason, "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it");
     EXPECT_TRUE(server.requestLines().empty());
 }

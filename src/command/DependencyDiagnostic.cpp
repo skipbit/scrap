@@ -216,7 +216,7 @@ std::string render(const Project::DependencyCycle& error)
 
 std::string render(const Project::DependencyNotFetched& error)
 {
-    std::string text = "error: cannot fetch ";
+    std::string text = (error.failure.step == Project::ObtainStep::Store) ? "error: cannot store " : "error: cannot fetch ";
     text += describeRequest(error.request);
     text += ": ";
     text += printableText(error.failure.reason);
