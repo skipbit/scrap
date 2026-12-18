@@ -62,15 +62,31 @@ enum class NamedBy : std::uint8_t {
 };
 
 /**
+ * How a repository names its objects.
+ */
+enum class ObjectFormat : std::uint8_t {
+    Sha1,
+    Sha256,
+};
+
+/**
+ * The format of the repository that has a commit with the id @p commit.
+ */
+ObjectFormat objectFormatOf(const std::string_view commit)
+{
+    return commit.size() == Sha256IdLength ? ObjectFormat::Sha256 : ObjectFormat::Sha1;
+}
+
+/**
  * The git command, working on a bare repository of its own for one remote.
  */
 class GitCommand {
 public:
     /**
      * Make a bare repository named @p name in the work directory of
-     * @p remote, for ids as long as @p idLength.
+     * @p remote, whose objects are named as @p format says.
      */
-    static std::expected<GitCommand, GitError> prepare(const Remote& remote, const NamedBy namedBy, const std::string_view name, const std::size_t idLength)
+    static std::expected<GitCommand, GitError> prepare(const Remote& remote, const NamedBy namedBy, const std::string_view name, const ObjectFormat format)
     {
         auto program = Tool::findTool("git", remote.searchPaths);
         if (! program.has_value()) {
@@ -78,7 +94,7 @@ public:
         }
         GitCommand git{ std::move(*program), remote, namedBy, remote.workDirectory / name };
         std::vector<std::string> init{ "-c", "init.defaultObjectFormat=sha1", "init", "--quiet", "--bare", "--template=" };
-        if (idLength == Sha256IdLength) {
+        if (format == ObjectFormat::Sha256) {
             init.emplace_back("--object-format=sha256");
         }
         init.push_back(git._gitDirectory.string());
@@ -256,7 +272,7 @@ std::expected<void, GitError> placeAsRecorded(const GitCommand& git)
  * A commit and where its files go.
  */
 struct Placement {
-    std::string repository;
+    Remote remote;
     NamedBy namedBy = NamedBy::User;
     std::string commit;
     std::filesystem::path destination;
@@ -295,13 +311,14 @@ std::expected<std::vector<Placement>, GitError> submodulesOf(const GitCommand& g
             continue;
         }
         if (listed->url.empty()) {
-            return std::unexpected(SubmoduleWithoutUrl{ .repository = parent.repository, .path = submodule.path });
+            return std::unexpected(SubmoduleWithoutUrl{ .repository = parent.remote.repository, .path = submodule.path });
         }
         std::filesystem::path destination = parent.destination / submodule.path;
         if (const std::error_code unfit = checkSubmodulePlace(parent.destination, submodule.path)) {
             return std::unexpected(WorkNotWritable{ .path = std::move(destination), .code = unfit });
         }
-        placements.push_back({ .repository = submoduleUrl(parent.repository, listed->url), .namedBy = NamedBy::Repository, .commit = submodule.commit, .destination = std::move(destination) });
+        Remote remote{ .repository = submoduleUrl(parent.remote.repository, listed->url), .searchPaths = parent.remote.searchPaths, .workDirectory = parent.remote.workDirectory };
+        placements.push_back({ .remote = std::move(remote), .namedBy = NamedBy::Repository, .commit = submodule.commit, .destination = std::move(destination) });
     }
     return placements;
 }
@@ -310,13 +327,13 @@ std::expected<std::vector<Placement>, GitError> submodulesOf(const GitCommand& g
  * Place the files of one commit, with git working in the directory @p name,
  * and return what to place for its submodules.
  */
-std::expected<std::vector<Placement>, GitError> placeFiles(const Remote& remote, const Placement& placement, const std::string_view name)
+std::expected<std::vector<Placement>, GitError> placeFiles(const Placement& placement, const std::string_view name)
 {
-    const auto git = GitCommand::prepare(remote, placement.namedBy, name, placement.commit.size());
+    const auto git = GitCommand::prepare(placement.remote, placement.namedBy, name, objectFormatOf(placement.commit));
     if (! git.has_value()) {
         return std::unexpected(git.error());
     }
-    if (const auto fetched = fetchCommit(*git, placement.repository, placement.commit); ! fetched.has_value()) {
+    if (const auto fetched = fetchCommit(*git, placement.remote.repository, placement.commit); ! fetched.has_value()) {
         return std::unexpected(fetched.error());
     }
     if (const auto recorded = placeAsRecorded(*git); ! recorded.has_value()) {
@@ -333,7 +350,7 @@ std::expected<std::vector<Placement>, GitError> placeFiles(const Remote& remote,
 
 std::expected<std::string, GitError> resolveRef(const Remote& remote, const RefKind kind, const std::string& name)
 {
-    const auto git = GitCommand::prepare(remote, NamedBy::User, "resolve.git", 0);
+    const auto git = GitCommand::prepare(remote, NamedBy::User, "resolve.git", ObjectFormat::Sha1);
     if (! git.has_value()) {
         return std::unexpected(git.error());
     }
@@ -357,12 +374,11 @@ std::expected<std::string, GitError> resolveRef(const Remote& remote, const RefK
 
 std::expected<void, GitError> placeCommit(const Remote& remote, const std::string& commit, const std::filesystem::path& destination)
 {
-    std::vector<Placement> pending{ { .repository = remote.repository, .namedBy = NamedBy::User, .commit = commit, .destination = destination } };
+    std::vector<Placement> pending{ { .remote = remote, .namedBy = NamedBy::User, .commit = commit, .destination = destination } };
     for (std::size_t count = 0; ! pending.empty(); ++count) {
         const Placement next = std::move(pending.back());
         pending.pop_back();
-        const Remote from{ .repository = next.repository, .searchPaths = remote.searchPaths, .workDirectory = remote.workDirectory };
-        auto submodules = placeFiles(from, next, "place-" + std::to_string(count) + ".git");
+        auto submodules = placeFiles(next, "place-" + std::to_string(count) + ".git");
         if (! submodules.has_value()) {
             return std::unexpected(std::move(submodules.error()));
         }

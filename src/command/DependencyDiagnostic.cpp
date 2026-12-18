@@ -372,6 +372,14 @@ std::string renderLockfileWriteFailure(const std::error_code& code)
     return text;
 }
 
+std::string lockedHint()
+{
+    std::string text = "hint: run the command once without --locked to update ";
+    text += Project::LockfileName;
+    text += '\n';
+    return text;
+}
+
 std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after)
 {
     std::string text = "error: ";
@@ -387,9 +395,7 @@ std::string renderLockfileOutdated(const Project::Lockfile& before, const Projec
             text += "note: it holds '" + printableName(dependency.name) + "', which the project no longer has\n";
         }
     }
-    text += "hint: run the command once without --locked to update ";
-    text += Project::LockfileName;
-    text += '\n';
+    text += lockedHint();
     return text;
 }
 

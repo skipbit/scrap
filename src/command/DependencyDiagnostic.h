@@ -55,6 +55,14 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after);
 
 /**
+ * @brief The hint that scrap.lock is updated by running the command once
+ *        without --locked.
+ *
+ * @return One line for standard error, ending in a newline.
+ */
+[[nodiscard]] std::string lockedHint();
+
+/**
  * @brief Describe a standard the project of a dependency states that the
  *        compiler in use cannot build, and what to do next.
  *
