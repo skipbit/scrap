@@ -77,26 +77,28 @@ struct UnpackedArchive {
 };
 
 /**
- * @brief What obtaining an archive was doing when it failed.
+ * @brief What obtaining the source of a dependency was doing when it failed.
  */
 enum class ObtainStep : std::uint8_t {
-    Fetch,  ///< Getting the archive the URL serves.
+    Fetch,  ///< Getting it from where it is served.
     Store,  ///< Keeping it on this machine.
 };
 
 /**
- * @brief Why an archive could not be obtained, in the words of its report.
+ * @brief Why the source of a dependency could not be obtained, in the words of
+ *        its report.
  */
-struct ArchiveNotObtained {
+struct SourceNotObtained {
     ObtainStep step = ObtainStep::Fetch;
     std::string reason;  ///< To follow "cannot fetch ...:" or "cannot store ...:".
+    std::string note;    ///< The lines that say more of the reason, each ending in a newline; often empty.
     std::string hint;    ///< The lines that say what to do next, each ending in a newline.
 };
 
 /**
  * @brief Obtains the archive a dependency is fetched as, unpacked.
  */
-using ArchiveObtainer = std::function<std::expected<UnpackedArchive, ArchiveNotObtained>(const DependencyRequest& request, const UrlSource& source)>;
+using ArchiveObtainer = std::function<std::expected<UnpackedArchive, SourceNotObtained>(const DependencyRequest& request, const UrlSource& source)>;
 
 /**
  * @brief The directory of the project itself cannot be resolved, so a
@@ -175,7 +177,7 @@ struct DependencyBuiltTwoWays {
  */
 struct DependencyNotFetched {
     DependencyRequest request;
-    ArchiveNotObtained failure;
+    SourceNotObtained failure;
 };
 
 /**

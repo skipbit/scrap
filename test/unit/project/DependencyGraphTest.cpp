@@ -56,11 +56,11 @@ struct FakeArchives {
      */
     ArchiveObtainer obtainer()
     {
-        return [this](const DependencyRequest& /*request*/, const UrlSource& source) -> std::expected<UnpackedArchive, ArchiveNotObtained> {
+        return [this](const DependencyRequest& /*request*/, const UrlSource& source) -> std::expected<UnpackedArchive, SourceNotObtained> {
             ++obtained;
             const auto found = byUrl.find(source.url);
             if (found == byUrl.end()) {
-                return std::unexpected(ArchiveNotObtained{ .step = ObtainStep::Fetch, .reason = "not found", .hint = "hint: check the url\n" });
+                return std::unexpected(SourceNotObtained{ .step = ObtainStep::Fetch, .reason = "not found", .note = {}, .hint = "hint: check the url\n" });
             }
             return found->second;
         };
@@ -72,9 +72,9 @@ struct FakeArchives {
  */
 ArchiveObtainer obtainsNothing()
 {
-    return [](const DependencyRequest& request, const UrlSource& /*source*/) -> std::expected<UnpackedArchive, ArchiveNotObtained> {
+    return [](const DependencyRequest& request, const UrlSource& /*source*/) -> std::expected<UnpackedArchive, SourceNotObtained> {
         ADD_FAILURE() << "fetched " << request.name;
-        return std::unexpected(ArchiveNotObtained{});
+        return std::unexpected(SourceNotObtained{});
     };
 }
 

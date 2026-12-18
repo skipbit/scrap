@@ -63,7 +63,7 @@ TEST(DependencyDiagnosticTest, RendersADependencyNotFetched)
 {
     const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .url = "https://example.org/mylib.tar.gz" };
 
-    EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Fetch, .reason = "timed out", .hint = "hint: try again\n" } }),
+    EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Fetch, .reason = "timed out", .note = {}, .hint = "hint: try again\n" } }),
               "error: cannot fetch the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz': timed out\n"
               "hint: try again\n");
 }
@@ -76,7 +76,7 @@ TEST(DependencyDiagnosticTest, RendersADependencyNotStored)
 {
     const DependencyRequest request{ .name = "mylib", .requiredBy = "app", .path = {}, .url = "https://example.org/mylib.tar.gz" };
 
-    EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Store, .reason = "cannot write '/x'", .hint = "hint: free it\n" } }),
+    EXPECT_EQ(renderDependencyGraphError(DependencyNotFetched{ .request = request, .failure = { .step = ObtainStep::Store, .reason = "cannot write '/x'", .note = {}, .hint = "hint: free it\n" } }),
               "error: cannot store the dependency 'mylib' of 'app' from 'https://example.org/mylib.tar.gz': cannot write '/x'\n"
               "hint: free it\n");
 }

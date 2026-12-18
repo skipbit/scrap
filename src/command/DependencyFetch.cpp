@@ -24,7 +24,7 @@ namespace {
  * That the archive is not the one scrap.lock fixes, and how to take the one
  * the URL now serves.
  */
-Project::ArchiveNotObtained describeLocked(const Store::UrlHashMismatch& error)
+Project::SourceNotObtained describeLocked(const Store::UrlHashMismatch& error)
 {
     std::string reason = "its archive has the SHA-256 " + error.actual + ", not " + error.expected + " as ";
     reason += Project::LockfileName;
@@ -32,7 +32,7 @@ Project::ArchiveNotObtained describeLocked(const Store::UrlHashMismatch& error)
     std::string hint = "hint: if the archive at the URL is meant to change, remove the dependency from ";
     hint += Project::LockfileName;
     hint += " and run the command again\n";
-    return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .hint = std::move(hint) };
+    return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .note = {}, .hint = std::move(hint) };
 }
 
 /**
@@ -59,11 +59,12 @@ Project::ArchiveObtainer archiveObtainerFor(const RuntimeEnvironment& env, const
 {
     return [scrapHome = env.scrapHome, certificateFile = env.certificateFile, locked = lockfile](
                const Project::DependencyRequest& request,
-               const Project::UrlSource& source) -> std::expected<Project::UnpackedArchive, Project::ArchiveNotObtained> {
+               const Project::UrlSource& source) -> std::expected<Project::UnpackedArchive, Project::SourceNotObtained> {
         if (! scrapHome.has_value()) {
-            return std::unexpected(Project::ArchiveNotObtained{ .step = Project::ObtainStep::Store,
-                                                                .reason = "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it",
-                                                                .hint = "hint: set SCRAP_HOME to the directory to keep it in, and run the command again\n" });
+            return std::unexpected(Project::SourceNotObtained{ .step = Project::ObtainStep::Store,
+                                                               .reason = "SCRAP_HOME and HOME are both unset, so there is nowhere to keep it",
+                                                               .note = {},
+                                                               .hint = "hint: set SCRAP_HOME to the directory to keep it in, and run the command again\n" });
         }
         std::optional<std::string> expectedSha256 = source.sha256;
         bool fromLockfile = false;

@@ -69,10 +69,10 @@ DependencyRequest libFrom(const std::string& url)
  * What obtaining lib from @p server at /lib.tar.gz with @p sha256 gives, with
  * what @p lockfile fixes, and what it writes on standard error.
  */
-std::pair<std::expected<UnpackedArchive, ArchiveNotObtained>, std::string> obtainLib(const RuntimeEnvironment& env,
-                                                                                     const HttpTestServer& server,
-                                                                                     std::optional<std::string> sha256,
-                                                                                     const Lockfile& lockfile = {})
+std::pair<std::expected<UnpackedArchive, SourceNotObtained>, std::string> obtainLib(const RuntimeEnvironment& env,
+                                                                                    const HttpTestServer& server,
+                                                                                    std::optional<std::string> sha256,
+                                                                                    const Lockfile& lockfile = {})
 {
     const std::string url = server.url("/lib.tar.gz");
     testing::internal::CaptureStderr();

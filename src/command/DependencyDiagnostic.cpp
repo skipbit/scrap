@@ -221,6 +221,7 @@ std::string render(const Project::DependencyNotFetched& error)
     text += ": ";
     text += printableText(error.failure.reason);
     text += '\n';
+    text += error.failure.note;
     text += error.failure.hint;
     return text;
 }
