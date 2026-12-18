@@ -157,6 +157,11 @@ std::expected<StoredUrl, UrlStoreError> obtainUnknown(const UrlStoreRequest& req
 std::expected<StoredUrl, UrlStoreError> obtainUrl(const UrlStoreRequest& request)
 {
     const std::filesystem::path entries = urlEntries(request.scrapHome);
+    // An entry appears whole by a rename and is never rewritten, so one held
+    // is used without the lock or a place to work.
+    if (request.sha256.has_value() && isHeld(entries / *request.sha256)) {
+        return StoredUrl{ .directory = entries / *request.sha256, .sha256 = *request.sha256 };
+    }
     std::error_code ec;
     std::filesystem::create_directories(entries, ec);
     if (ec) {

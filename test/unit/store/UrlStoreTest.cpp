@@ -8,10 +8,12 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <variant>
 
@@ -86,6 +88,39 @@ TEST(UrlStoreTest, UsesWhatItHoldsWithoutFetchingWhenTheHashIsGiven)
     const auto stored = obtainUrl(requestFor(home, server, sha256Of(Archive)));
 
     ASSERT_TRUE(stored.has_value());
+    EXPECT_EQ(server.requestLines().size(), 1U);
+}
+
+TEST(UrlStoreTest, WritesNothingToUseWhatItHoldsWhenTheHashIsGiven)
+{
+    const TempDirectory home;
+    const HttpTestServer server({ { "/lib.tar.gz", answerWith(Archive) } });
+    ASSERT_TRUE(obtainUrl(requestFor(home, server, sha256Of(Archive))).has_value());
+    const std::filesystem::path sources = home.path() / "sources";
+    const std::array<std::filesystem::path, 4> held = { sources, sources / "url", sources / ".work", sources / "url" / (sha256Of(Archive) + ".lock") };
+    const auto setAll = [&held](const std::filesystem::perms perms) {
+        bool done = true;
+        for (const auto& path : held) {
+            std::error_code ec;
+            std::filesystem::permissions(path, perms, ec);
+            done = done && ! ec;
+        }
+        return done;
+    };
+    ASSERT_TRUE(setAll(std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec));
+    // A user who writes there anyway, root among them, cannot observe the
+    // failure; the fixture is restored before skipping so it can be removed.
+    std::error_code ec;
+    if (std::filesystem::create_directory(sources / "url" / "probe", ec)) {
+        setAll(std::filesystem::perms::owner_all);
+        GTEST_SKIP() << "this user writes to a directory with no write permission";
+    }
+
+    const auto stored = obtainUrl(requestFor(home, server, sha256Of(Archive)));
+
+    setAll(std::filesystem::perms::owner_all);
+    ASSERT_TRUE(stored.has_value());
+    EXPECT_EQ(stored->directory, home.path() / "sources" / "url" / sha256Of(Archive));
     EXPECT_EQ(server.requestLines().size(), 1U);
 }
 
