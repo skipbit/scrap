@@ -7,36 +7,21 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <cstdlib>
 #include <expected>
 #include <filesystem>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
 using namespace scrap::Git;
+using scrap::TestSupport::directoriesOfPath;
 using scrap::TestSupport::GitTestRepository;
 using scrap::TestSupport::GitTestSettings;
 using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
-
-/**
- * The directories PATH names.
- */
-std::vector<std::filesystem::path> pathDirectories()
-{
-    std::vector<std::filesystem::path> directories;
-    const char* path = std::getenv("PATH");
-    std::istringstream stream{ path == nullptr ? "" : path };
-    for (std::string directory; std::getline(stream, directory, ':');) {
-        directories.emplace_back(directory);
-    }
-    return directories;
-}
 
 /**
  * Directories to keep repositories in and to fetch to, with git reading the
@@ -52,7 +37,7 @@ protected:
     /// A remote with a new directory to work in.
     Remote remoteAt(const std::string& repository)
     {
-        return { .repository = repository, .searchPaths = pathDirectories(), .workDirectory = _temp.makeDirectory("work" + std::to_string(++_works)) };
+        return { .repository = repository, .searchPaths = directoriesOfPath(), .workDirectory = _temp.makeDirectory("work" + std::to_string(++_works)) };
     }
 
     /// Place @p commit in a new directory, which is returned.

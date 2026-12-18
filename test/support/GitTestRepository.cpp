@@ -5,14 +5,28 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace scrap::TestSupport {
+
+std::vector<std::filesystem::path> directoriesOfPath()
+{
+    std::vector<std::filesystem::path> directories;
+    const char* path = std::getenv("PATH");
+    std::istringstream stream{ path == nullptr ? "" : path };
+    for (std::string directory; std::getline(stream, directory, ':');) {
+        directories.emplace_back(directory);
+    }
+    return directories;
+}
 
 GitTestSettings::GitTestSettings(const std::filesystem::path& home)
     : _home("HOME", home.string())

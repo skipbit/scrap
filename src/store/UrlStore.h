@@ -2,12 +2,12 @@
 
 #include "archive/Archive.h"
 #include "fetch/UrlFetch.h"
+#include "store/SourceEntries.h"
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <variant>
 
 namespace scrap::Store {
@@ -54,14 +54,6 @@ struct UrlHashMismatch {
 struct UrlNotUnpacked {
     std::string url;
     Archive::NotUnpacked failure;
-};
-
-/**
- * @brief Something in the store could not be made, read or moved.
- */
-struct StoreNotWritable {
-    std::filesystem::path path;
-    std::error_code code;
 };
 
 using UrlStoreError = std::variant<UrlNotFetched, UrlHashMismatch, UrlNotUnpacked, StoreNotWritable>;

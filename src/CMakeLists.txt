@@ -244,14 +244,16 @@ target_include_directories(scrap_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_archive PRIVATE scrap_file scrap_gz scrap_tar scrap_xz)
 scrap_apply_compile_settings(scrap_archive WARNINGS_AS_ERRORS)
 
-# Keeping the archives of URL dependencies below the scrap home
+# Keeping the sources of git and URL dependencies below the scrap home
 add_library(scrap_store STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/store/GitStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/store/SourceEntries.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/store/UrlStore.cpp
 )
 target_include_directories(scrap_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_store
-    PUBLIC scrap_archive scrap_fetch
-    PRIVATE scrap_digest scrap_file
+    PUBLIC scrap_archive scrap_fetch scrap_file scrap_git
+    PRIVATE scrap_digest
 )
 scrap_apply_compile_settings(scrap_store WARNINGS_AS_ERRORS)
 

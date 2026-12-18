@@ -5,8 +5,14 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace scrap::TestSupport {
+
+/**
+ * @brief The directories PATH names, where the git command is found.
+ */
+[[nodiscard]] std::vector<std::filesystem::path> directoriesOfPath();
 
 /**
  * @brief Has git read no settings but those in one file while it lives.

@@ -203,6 +203,7 @@ scrap_add_unit_test(install SOURCES
 )
 
 scrap_add_unit_test(store SOURCES
+    unit/store/GitStoreTest.cpp
     unit/store/UrlStoreTest.cpp
     PROPERTIES TIMEOUT 120
 )
