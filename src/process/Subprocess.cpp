@@ -10,14 +10,17 @@
 #include <expected>  // IWYU pragma: keep
 #include <fcntl.h>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <poll.h>
+#include <ranges>
 // <csignal> does not reliably resolve killpg()/SIGKILL for include-cleaner on
 // all platforms; <signal.h> is the POSIX header that actually declares them.
 // NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers)
 #include <signal.h>
 #include <spawn.h>
 #include <string>
+#include <string_view>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <system_error>
@@ -358,6 +361,27 @@ std::error_code openPipe(std::array<int, 2>& ends)
 }
 
 /**
+ * The environment of this process but for the variables @p withheld names,
+ * as posix_spawn takes it.
+ */
+std::vector<char*> environmentWithout(const std::vector<std::string>& withheld)
+{
+    std::vector<char*> variables;
+    if (environ != nullptr) {
+        const auto isWithheld = [&](const std::string_view variable) {
+            return std::ranges::contains(withheld, variable.substr(0, variable.find('=')));
+        };
+        const auto isEntry = [](const char* entry) {
+            return entry != nullptr;
+        };
+        const std::ranges::subrange entries{ environ, std::unreachable_sentinel };
+        std::ranges::remove_copy_if(entries | std::views::take_while(isEntry), std::back_inserter(variables), isWithheld);
+    }
+    variables.push_back(nullptr);
+    return variables;
+}
+
+/**
  * Start the program @p arguments name, with its output sent to @p writeEnd
  * and @p defaults reset to their default action, when given.
  *
@@ -377,6 +401,7 @@ std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string
         argv.push_back(const_cast<char*>(argument.c_str()));
     }
     argv.push_back(nullptr);
+    const std::vector<char*> environment = environmentWithout(options.withheldVariables);
 
     posix_spawn_file_actions_t actions;
     if (const int result = ::posix_spawn_file_actions_init(&actions); result != 0) {
@@ -393,7 +418,7 @@ std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string
         result = recordAttributes(attributes, options.group, defaults);
     }
     if (result == 0) {
-        result = ::posix_spawn(&child, argv.front(), &actions, &attributes, argv.data(), environ);
+        result = ::posix_spawn(&child, argv.front(), &actions, &attributes, argv.data(), environment.data());
     }
     ::posix_spawnattr_destroy(&attributes);
     ::posix_spawn_file_actions_destroy(&actions);

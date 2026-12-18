@@ -38,6 +38,7 @@ struct RunOptions {
     ProcessGroup group = ProcessGroup::Caller;              ///< Which process group it runs in.
     std::optional<std::chrono::milliseconds> timeout;       ///< How long it may run, or none to wait until it ends.
     std::optional<std::size_t> outputLimit;                 ///< Most bytes read back, or none to read everything.
+    std::vector<std::string> withheldVariables;             ///< Names of the environment variables the program does not inherit.
 };
 
 /**
@@ -57,8 +58,9 @@ struct Completion {
  * @brief Run a program to completion and read back its output.
  *
  * The program is started directly, without a shell, so each argument reaches
- * it as written. It inherits the environment and reads nothing from standard
- * input, unless its output capture is Terminal.
+ * it as written. It inherits the environment but for the variables withheld,
+ * and reads nothing from standard input, unless its output capture is
+ * Terminal.
  *
  * With Terminal the program takes the caller's place at the terminal: what
  * the caller's C streams hold is written out first, the program shares the

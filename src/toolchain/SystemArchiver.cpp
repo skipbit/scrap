@@ -25,7 +25,7 @@ constexpr std::string_view ArchiverProgramName = "ar";
 std::optional<std::string> askForArchiver(const std::filesystem::path& compiler)
 {
     const std::vector<std::string> arguments{ compiler.string(), "-print-prog-name=" + std::string{ ArchiverProgramName } };
-    return askProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt });
+    return askProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .withheldVariables = {} });
 }
 
 }  // anonymous namespace

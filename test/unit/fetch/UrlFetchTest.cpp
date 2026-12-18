@@ -2,13 +2,13 @@
 
 #include "file/WholeFile.h"
 #include "support/HttpTestServer.h"
+#include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -24,6 +24,7 @@ using scrap::File::writeNewFile;
 using scrap::TestSupport::answerWith;
 using scrap::TestSupport::HttpTestResponse;
 using scrap::TestSupport::HttpTestServer;
+using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
@@ -42,37 +43,6 @@ FetchTextRequest textRequestFor(std::string url, const std::uint64_t sizeLimit =
 {
     return { .url = std::move(url), .certificateBundle = std::nullopt, .sizeLimit = sizeLimit, .headers = {} };
 }
-
-/**
- * Set an environment variable for a test's lifetime, and put it back.
- */
-class ScopedVariable {
-public:
-    ScopedVariable(std::string name, const std::string& value)
-        : _name(std::move(name))
-    {
-        if (const char* previous = std::getenv(_name.c_str()); previous != nullptr) {
-            _previous = previous;
-        }
-        ::setenv(_name.c_str(), value.c_str(), 1);
-    }
-    ScopedVariable(const ScopedVariable&) = delete;
-    ScopedVariable& operator=(const ScopedVariable&) = delete;
-    ScopedVariable(ScopedVariable&&) = delete;
-    ScopedVariable& operator=(ScopedVariable&&) = delete;
-    ~ScopedVariable()
-    {
-        if (_previous.has_value()) {
-            ::setenv(_name.c_str(), _previous->c_str(), 1);
-        } else {
-            ::unsetenv(_name.c_str());
-        }
-    }
-
-private:
-    std::string _name;
-    std::optional<std::string> _previous;
-};
 
 }  // anonymous namespace
 

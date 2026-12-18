@@ -88,7 +88,8 @@ int RunCommandHandler::execute(const InvocationContext& ctx)
                                                   .capture = Process::OutputCapture::Terminal,
                                                   .group = Process::ProcessGroup::Caller,
                                                   .timeout = std::nullopt,
-                                                  .outputLimit = std::nullopt });
+                                                  .outputLimit = std::nullopt,
+                                                  .withheldVariables = {} });
     if (! completion.has_value()) {
         std::cerr << renderExecutableNotStarted(program, completion.error());
         return 1;

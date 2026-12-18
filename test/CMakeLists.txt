@@ -11,6 +11,7 @@ add_library(scrap_test_support STATIC
     support/Fifo.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
+    support/ScopedVariable.cpp
     support/StoredGz.cpp
     support/StoredXz.cpp
     support/TarArchiveBuilder.cpp
