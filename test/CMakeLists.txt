@@ -181,6 +181,7 @@ scrap_add_unit_test(fetch SOURCES
 # The git tests fetch from repositories on disk.
 scrap_add_unit_test(git SOURCES
     unit/git/GitFetchTest.cpp
+    unit/git/SubmodulesTest.cpp
 )
 
 scrap_add_unit_test(registry SOURCES

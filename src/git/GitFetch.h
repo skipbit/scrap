@@ -70,14 +70,23 @@ struct CommitNotFound {
 };
 
 /**
- * @brief Something in the work directory could not be made.
+ * @brief The repository has a submodule at @c path and does not say where to
+ *        fetch it from, though it lists it in .gitmodules.
+ */
+struct SubmoduleWithoutUrl {
+    std::string repository;
+    std::string path;
+};
+
+/**
+ * @brief Something in the work directory or the destination could not be made.
  */
 struct WorkNotWritable {
     std::filesystem::path path;
     std::error_code code;
 };
 
-using GitError = std::variant<GitNotFound, GitNotRun, GitFailed, RefNotFound, CommitNotFound, WorkNotWritable>;
+using GitError = std::variant<GitNotFound, GitNotRun, GitFailed, RefNotFound, CommitNotFound, SubmoduleWithoutUrl, WorkNotWritable>;
 
 /**
  * @brief The full id of the commit that @p name, a tag or a branch, or the
@@ -96,6 +105,12 @@ using GitError = std::variant<GitNotFound, GitNotRun, GitFailed, RefNotFound, Co
  *
  * Line endings stay as they are and no filter runs, whatever .gitattributes
  * and the user's settings say. No history and no .git is placed.
+ *
+ * Its submodules are placed with it, and theirs, as a recursive clone does
+ * it: one .gitmodules does not list, or lists with "update = none", is left
+ * an empty directory, and one on this machine is refused unless the user's
+ * settings allow it. An error names the repository of the submodule it is
+ * about.
  *
  * @param commit The full id of the commit.
  * @param destination An empty directory.

@@ -1,9 +1,12 @@
 #include "file/WholeFile.h"
 #include "git/GitFetch.h"
+#include "git/Submodules.h"
 #include "process/Subprocess.h"
 #include "tool/ExternalTool.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iterator>
@@ -51,6 +54,14 @@ std::vector<std::string> repositoryVariables()
 }
 
 /**
+ * Who named the repository git is to fetch from.
+ */
+enum class NamedBy : std::uint8_t {
+    User,
+    Repository,  ///< Another repository, which git trusts with fewer protocols.
+};
+
+/**
  * The git command, working on a bare repository of its own for one remote.
  */
 class GitCommand {
@@ -59,19 +70,19 @@ public:
      * Make a bare repository named @p name in the work directory of
      * @p remote, for ids as long as @p idLength.
      */
-    static std::expected<GitCommand, GitError> prepare(const Remote& remote, const std::string_view name, const std::size_t idLength)
+    static std::expected<GitCommand, GitError> prepare(const Remote& remote, const NamedBy namedBy, const std::string_view name, const std::size_t idLength)
     {
         auto program = Tool::findTool("git", remote.searchPaths);
         if (! program.has_value()) {
             return std::unexpected(GitNotFound{});
         }
-        GitCommand git{ std::move(*program), remote, remote.workDirectory / name };
+        GitCommand git{ std::move(*program), remote, namedBy, remote.workDirectory / name };
         std::vector<std::string> init{ "-c", "init.defaultObjectFormat=sha1", "init", "--quiet", "--bare", "--template=" };
         if (idLength == Sha256IdLength) {
             init.emplace_back("--object-format=sha256");
         }
         init.push_back(git._gitDirectory.string());
-        if (auto made = git.run(std::move(init)); ! made.has_value()) {
+        if (auto made = git.run(std::move(init), Process::OutputCapture::Combined); ! made.has_value()) {
             return std::unexpected(std::move(made.error()));
         }
         return git;
@@ -83,9 +94,18 @@ public:
      */
     [[nodiscard]] std::expected<std::string, GitError> onRepository(std::vector<std::string> arguments) const
     {
-        std::vector<std::string> all{ "--git-dir=" + _gitDirectory.string(), "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false" };
-        all.insert(all.end(), std::make_move_iterator(arguments.begin()), std::make_move_iterator(arguments.end()));
-        return run(std::move(all));
+        return run(forRepository(std::move(arguments)), Process::OutputCapture::Combined);
+    }
+
+    /**
+     * Run git with @p arguments on the repository, and return its answer
+     * without the warnings it may write beside it.
+     */
+    [[nodiscard]] std::expected<std::string, GitError> ask(const std::vector<std::string>& arguments) const
+    {
+        auto answer = run(forRepository(arguments), Process::OutputCapture::StandardOutput);
+        // Asked once more, git says what is wrong.
+        return answer.has_value() ? std::move(answer) : onRepository(arguments);
     }
 
     [[nodiscard]] const std::filesystem::path& gitDirectory() const
@@ -94,24 +114,35 @@ public:
     }
 
 private:
-    GitCommand(std::filesystem::path program, const Remote& remote, std::filesystem::path gitDirectory)
+    GitCommand(std::filesystem::path program, const Remote& remote, const NamedBy namedBy, std::filesystem::path gitDirectory)
         : _program(std::move(program))
         , _repository(remote.repository)
         , _workDirectory(remote.workDirectory)
         , _gitDirectory(std::move(gitDirectory))
+        , _environment{ .withheld = repositoryVariables(), .given = {} }
     {
+        if (namedBy == NamedBy::Repository) {
+            _environment.given.emplace_back("GIT_PROTOCOL_FROM_USER=0");
+        }
     }
 
-    [[nodiscard]] std::expected<std::string, GitError> run(std::vector<std::string> arguments) const
+    [[nodiscard]] std::vector<std::string> forRepository(std::vector<std::string> arguments) const
+    {
+        std::vector<std::string> all{ "--git-dir=" + _gitDirectory.string(), "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false" };
+        all.insert(all.end(), std::make_move_iterator(arguments.begin()), std::make_move_iterator(arguments.end()));
+        return all;
+    }
+
+    [[nodiscard]] std::expected<std::string, GitError> run(std::vector<std::string> arguments, const Process::OutputCapture capture) const
     {
         arguments.insert(arguments.begin(), _program.string());
         auto completion = Process::runProgram(arguments,
                                               { .workingDirectory = _workDirectory,
-                                                .capture = Process::OutputCapture::Combined,
+                                                .capture = capture,
                                                 .group = Process::ProcessGroup::Caller,
                                                 .timeout = std::nullopt,
                                                 .outputLimit = std::nullopt,
-                                                .environment = { .withheld = repositoryVariables(), .given = {} } });
+                                                .environment = _environment });
         if (! completion.has_value()) {
             return std::unexpected(GitNotRun{ .program = _program, .code = completion.error() });
         }
@@ -125,6 +156,7 @@ private:
     std::string _repository;
     std::filesystem::path _workDirectory;
     std::filesystem::path _gitDirectory;
+    Process::EnvironmentChanges _environment;
 };
 
 /**
@@ -220,11 +252,88 @@ std::expected<void, GitError> placeAsRecorded(const GitCommand& git)
     return {};
 }
 
+/**
+ * A commit and where its files go.
+ */
+struct Placement {
+    std::string repository;
+    NamedBy namedBy = NamedBy::User;
+    std::string commit;
+    std::filesystem::path destination;
+};
+
+/**
+ * What to place for the submodules of @p parent, whose files are in place.
+ */
+std::expected<std::vector<Placement>, GitError> submodulesOf(const GitCommand& git, const Placement& parent)
+{
+    const auto tree = git.ask({ "ls-tree", "-r", "-z", "--full-tree", parent.commit });
+    if (! tree.has_value()) {
+        return std::unexpected(tree.error());
+    }
+    const std::vector<Submodule> submodules = submodulesIn(*tree);
+    if (submodules.empty()) {
+        return {};
+    }
+    const std::string file = parent.commit + ":.gitmodules";
+    if (const auto held = git.onRepository({ "cat-file", "-e", file }); ! held.has_value()) {
+        if (isRefusal(held.error())) {
+            return {};
+        }
+        return std::unexpected(held.error());
+    }
+    const auto entries = git.ask({ "config", "-z", "--blob", file, "--list" });
+    if (! entries.has_value()) {
+        return std::unexpected(entries.error());
+    }
+    const std::vector<SubmoduleSettings> settings = submoduleSettingsIn(*entries);
+
+    std::vector<Placement> placements;
+    for (const Submodule& submodule : submodules) {
+        const auto listed = std::ranges::find(settings, submodule.path, &SubmoduleSettings::path);
+        if ((listed == settings.end()) || (listed->update == "none")) {
+            continue;
+        }
+        if (listed->url.empty()) {
+            return std::unexpected(SubmoduleWithoutUrl{ .repository = parent.repository, .path = submodule.path });
+        }
+        std::filesystem::path destination = parent.destination / submodule.path;
+        if (const std::error_code unfit = checkSubmodulePlace(parent.destination, submodule.path)) {
+            return std::unexpected(WorkNotWritable{ .path = std::move(destination), .code = unfit });
+        }
+        placements.push_back({ .repository = submoduleUrl(parent.repository, listed->url), .namedBy = NamedBy::Repository, .commit = submodule.commit, .destination = std::move(destination) });
+    }
+    return placements;
+}
+
+/**
+ * Place the files of one commit, with git working in the directory @p name,
+ * and return what to place for its submodules.
+ */
+std::expected<std::vector<Placement>, GitError> placeFiles(const Remote& remote, const Placement& placement, const std::string_view name)
+{
+    const auto git = GitCommand::prepare(remote, placement.namedBy, name, placement.commit.size());
+    if (! git.has_value()) {
+        return std::unexpected(git.error());
+    }
+    if (const auto fetched = fetchCommit(*git, placement.repository, placement.commit); ! fetched.has_value()) {
+        return std::unexpected(fetched.error());
+    }
+    if (const auto recorded = placeAsRecorded(*git); ! recorded.has_value()) {
+        return std::unexpected(recorded.error());
+    }
+    const auto placed = git->onRepository({ "--work-tree=" + placement.destination.string(), "checkout", "--quiet", "--force", "--detach", placement.commit });
+    if (! placed.has_value()) {
+        return std::unexpected(placed.error());
+    }
+    return submodulesOf(*git, placement);
+}
+
 }  // anonymous namespace
 
 std::expected<std::string, GitError> resolveRef(const Remote& remote, const RefKind kind, const std::string& name)
 {
-    const auto git = GitCommand::prepare(remote, "resolve.git", 0);
+    const auto git = GitCommand::prepare(remote, NamedBy::User, "resolve.git", 0);
     if (! git.has_value()) {
         return std::unexpected(git.error());
     }
@@ -248,19 +357,16 @@ std::expected<std::string, GitError> resolveRef(const Remote& remote, const RefK
 
 std::expected<void, GitError> placeCommit(const Remote& remote, const std::string& commit, const std::filesystem::path& destination)
 {
-    const auto git = GitCommand::prepare(remote, "place.git", commit.size());
-    if (! git.has_value()) {
-        return std::unexpected(git.error());
-    }
-    if (auto fetched = fetchCommit(*git, remote.repository, commit); ! fetched.has_value()) {
-        return fetched;
-    }
-    if (auto recorded = placeAsRecorded(*git); ! recorded.has_value()) {
-        return recorded;
-    }
-    const auto placed = git->onRepository({ "--work-tree=" + destination.string(), "checkout", "--quiet", "--force", "--detach", commit });
-    if (! placed.has_value()) {
-        return std::unexpected(placed.error());
+    std::vector<Placement> pending{ { .repository = remote.repository, .namedBy = NamedBy::User, .commit = commit, .destination = destination } };
+    for (std::size_t count = 0; ! pending.empty(); ++count) {
+        const Placement next = std::move(pending.back());
+        pending.pop_back();
+        const Remote from{ .repository = next.repository, .searchPaths = remote.searchPaths, .workDirectory = remote.workDirectory };
+        auto submodules = placeFiles(from, next, "place-" + std::to_string(count) + ".git");
+        if (! submodules.has_value()) {
+            return std::unexpected(std::move(submodules.error()));
+        }
+        pending.insert(pending.end(), std::make_move_iterator(submodules->begin()), std::make_move_iterator(submodules->end()));
     }
     return {};
 }

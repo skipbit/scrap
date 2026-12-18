@@ -162,6 +162,7 @@ scrap_apply_compile_settings(scrap_tool WARNINGS_AS_ERRORS)
 
 # Fetching commits of git repositories with the git command
 add_library(scrap_git STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/git/Submodules.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/git/driver/GitCommand.cpp
 )
 target_include_directories(scrap_git PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

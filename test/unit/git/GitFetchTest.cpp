@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -77,6 +78,25 @@ protected:
     void setUserSetting(const std::string& text) const
     {
         static_cast<void>(_temp.writeFile("home/.gitconfig", text));
+    }
+
+    /// Let git fetch the submodules of a repository from this machine.
+    void allowSubmodulesOnDisk() const
+    {
+        setUserSetting("[protocol \"file\"]\n\tallow = always\n");
+    }
+
+    /// Commit @p submodules, each a path and the commit that belongs there,
+    /// with @p settings as .gitmodules.
+    static std::string commitSubmodules(const GitTestRepository& repository, const std::string& settings, const std::vector<std::pair<std::string, std::string>>& submodules)
+    {
+        repository.write(".gitmodules", settings);
+        repository.git("add .gitmodules");
+        for (const auto& [path, commit] : submodules) {
+            repository.git(std::string{ "update-index --add --cacheinfo 160000," }.append(commit).append(",").append(path));
+        }
+        repository.git("commit -q -m submodules");
+        return repository.git("rev-parse HEAD");
     }
 
     /// Write a hook that leaves the file "hook-ran" when it runs.
@@ -249,6 +269,101 @@ TEST_F(GitFetchTest, PlacesACommitWithoutFiles)
     const GitTestRepository repository{ in("repository") };
 
     EXPECT_TRUE(std::filesystem::is_empty(place(repository.url(), repository.commit())));
+}
+
+/**
+ * Submodules are placed with the submodules of their own, each at the commit
+ * recorded for it, and a relative URL is taken from that of the repository
+ * that has it.
+ */
+TEST_F(GitFetchTest, PlacesSubmodulesAtEveryDepth)
+{
+    const GitTestRepository inner{ in("group/inner") };
+    inner.write("inner.txt", "recorded");
+    const std::string innerCommit = inner.commit();
+    inner.write("inner.txt", "later");
+    inner.commit();
+    const GitTestRepository middle{ in("group/middle") };
+    middle.write("middle.txt", "middle");
+    middle.commit();
+    const std::string middleCommit = commitSubmodules(middle, "[submodule \"inner\"]\n\tpath = deps/inner\n\turl = ../inner\n", { { "deps/inner", innerCommit } });
+    const GitTestRepository outer{ in("outer") };
+    const std::string commit = commitSubmodules(outer, "[submodule \"a.b\"]\n\tpath = third party/middle\n\turl = ./../group/middle\n", { { "'third party/middle'", middleCommit } });
+    allowSubmodulesOnDisk();
+
+    const std::filesystem::path placed = place(outer.url(), commit) / "third party/middle";
+
+    EXPECT_EQ(read(placed / "middle.txt"), "middle");
+    EXPECT_EQ(read(placed / "deps/inner/inner.txt"), "recorded");
+    EXPECT_FALSE(std::filesystem::exists(placed / ".git"));
+}
+
+/**
+ * A submodule that a recursive clone leaves out is left an empty directory:
+ * one whose author turned it off, and one that .gitmodules does not list.
+ */
+TEST_F(GitFetchTest, LeavesOutTheSubmodulesACloneLeavesOut)
+{
+    const GitTestRepository part{ in("part") };
+    part.write("part.txt", "part");
+    const std::string partCommit = part.commit();
+    const GitTestRepository listed{ in("listed") };
+    const std::string commit = commitSubmodules(listed,
+                                                "[submodule \"on\"]\n\tpath = on\n\turl = ../part\n[submodule \"off\"]\n\tpath = off\n\turl = ../part\n\tupdate = none\n",
+                                                { { "on", partCommit }, { "off", partCommit }, { "unlisted", partCommit } });
+    const GitTestRepository bare{ in("bare") };
+    bare.git("update-index --add --cacheinfo 160000," + partCommit + ",unlisted");
+    bare.git("commit -q -m submodule");
+    allowSubmodulesOnDisk();
+
+    const std::filesystem::path placed = place(listed.url(), commit);
+
+    EXPECT_EQ(read(placed / "on/part.txt"), "part");
+    EXPECT_TRUE(std::filesystem::is_empty(placed / "off"));
+    EXPECT_TRUE(std::filesystem::is_empty(placed / "unlisted"));
+    EXPECT_TRUE(std::filesystem::is_empty(place(bare.url(), bare.git("rev-parse HEAD")) / "unlisted"));
+}
+
+/**
+ * A submodule that cannot be fetched is an error, which names the repository
+ * at fault.
+ */
+TEST_F(GitFetchTest, ReportsASubmoduleThatCannotBeFetched)
+{
+    const std::string absent(40, '1');
+    const GitTestRepository part{ in("part") };
+    part.commit();
+    const GitTestRepository outer{ in("outer") };
+    const std::string lost = commitSubmodules(outer, "[submodule \"part\"]\n\tpath = part\n\turl = ../part\n", { { "part", absent } });
+    const std::string unknown = commitSubmodules(outer, "[submodule \"part\"]\n\tpath = part\n", {});
+    const std::string broken = commitSubmodules(outer, "[submodule \"part\"\n", {});
+    const auto placing = [&](const std::string& commit) {
+        const Remote remote = remoteAt(outer.url());
+        const std::filesystem::path destination = remote.workDirectory / "placed";
+        std::filesystem::create_directory(destination);
+        const auto placed = placeCommit(remote, commit, destination);
+        return placed.has_value() ? GitError{ GitNotFound{} } : placed.error();
+    };
+
+    // Unless the user allows it, git takes no path on this machine from a repository.
+    const GitError refused = placing(lost);
+    ASSERT_TRUE(std::holds_alternative<GitFailed>(refused)) << refused.index();
+    EXPECT_EQ(std::get<GitFailed>(refused).repository, part.url());
+    EXPECT_TRUE(std::get<GitFailed>(refused).output.contains("'file' not allowed")) << std::get<GitFailed>(refused).output;
+
+    allowSubmodulesOnDisk();
+    const GitError missing = placing(lost);
+    ASSERT_TRUE(std::holds_alternative<CommitNotFound>(missing)) << missing.index();
+    EXPECT_EQ(std::get<CommitNotFound>(missing).repository, part.url());
+
+    const GitError nowhere = placing(unknown);
+    ASSERT_TRUE(std::holds_alternative<SubmoduleWithoutUrl>(nowhere)) << nowhere.index();
+    EXPECT_EQ(std::get<SubmoduleWithoutUrl>(nowhere).repository, outer.url());
+    EXPECT_EQ(std::get<SubmoduleWithoutUrl>(nowhere).path, "part");
+
+    const GitError unreadable = placing(broken);
+    ASSERT_TRUE(std::holds_alternative<GitFailed>(unreadable)) << unreadable.index();
+    EXPECT_TRUE(std::get<GitFailed>(unreadable).output.contains(".gitmodules")) << std::get<GitFailed>(unreadable).output;
 }
 
 /**
