@@ -36,6 +36,7 @@ constexpr std::string_view AsRecorded = "* -text -eol -crlf -ident -filter -work
 std::vector<std::string> repositoryVariables()
 {
     return { "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+             "GIT_ATTR_SOURCE",
              "GIT_COMMON_DIR",
              "GIT_CONFIG",
              "GIT_DEFAULT_HASH",
@@ -339,7 +340,8 @@ std::expected<std::vector<Placement>, GitError> placeFiles(const Placement& plac
     if (const auto recorded = placeAsRecorded(*git); ! recorded.has_value()) {
         return std::unexpected(recorded.error());
     }
-    const auto placed = git->onRepository({ "--work-tree=" + placement.destination.string(), "checkout", "--quiet", "--force", "--detach", placement.commit });
+    // A submodule is placed by a fetch of its own, whatever the user has git do.
+    const auto placed = git->onRepository({ "--work-tree=" + placement.destination.string(), "-c", "core.symlinks=true", "-c", "submodule.recurse=false", "checkout", "--quiet", "--force", "--detach", placement.commit });
     if (! placed.has_value()) {
         return std::unexpected(placed.error());
     }

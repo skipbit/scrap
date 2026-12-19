@@ -175,7 +175,7 @@ TEST_F(GitFetchTest, PlacesFilesAsRecorded)
     repository.git("add .gitattributes");
     repository.git("commit -q -m attributes");
     const std::string commit = repository.git("rev-parse HEAD");
-    setUserSetting("[core]\n\tautocrlf = true\n[filter \"shout\"]\n\tsmudge = tr a-z A-Z\n\trequired = true\n");
+    setUserSetting("[core]\n\tautocrlf = true\n\tsymlinks = false\n[filter \"shout\"]\n\tsmudge = tr a-z A-Z\n\trequired = true\n");
 
     const std::filesystem::path placed = place(repository.url(), commit);
 
@@ -352,6 +352,21 @@ TEST_F(GitFetchTest, ReportsASubmoduleThatCannotBeFetched)
 }
 
 /**
+ * Submodules are placed alike for a user who has git work on them with the
+ * repository that holds them.
+ */
+TEST_F(GitFetchTest, PlacesSubmodulesForAUserWhoHasGitRecurse)
+{
+    const GitTestRepository part{ in("part") };
+    part.write("part.txt", "part");
+    const GitTestRepository outer{ in("outer") };
+    const std::string commit = commitSubmodules(outer, "[submodule \"part\"]\n\tpath = part\n\turl = ../part\n", { { "part", part.commit() } });
+    setUserSetting("[protocol \"file\"]\n\tallow = always\n[submodule]\n\trecurse = true\n\tactive = .\n");
+
+    EXPECT_EQ(read(place(outer.url(), commit) / "part" / "part.txt"), "part");
+}
+
+/**
  * Nothing of the repository scrap is run from, as a git hook runs it, is
  * read or written, and the user's hooks do not run.
  */
@@ -366,6 +381,7 @@ TEST_F(GitFetchTest, LeavesTheRepositoryOfTheCallerAlone)
     const ScopedVariable directory{ "GIT_DIR", in("caller.git").string() };
     const ScopedVariable index{ "GIT_INDEX_FILE", in("caller-index").string() };
     const ScopedVariable tree{ "GIT_WORK_TREE", in("caller-tree").string() };
+    const ScopedVariable attributes{ "GIT_ATTR_SOURCE", "HEAD" };
 
     EXPECT_EQ(resolveRef(remoteAt(repository.url()), RefKind::Branch, "main").value_or(""), commit);
     EXPECT_EQ(read(place(repository.url(), commit) / "file"), "content");
