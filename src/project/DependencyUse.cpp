@@ -80,7 +80,7 @@ std::vector<TargetSources> withLibrariesOfDependencies(std::vector<TargetSources
 
 TargetSources definedLibraryTarget(const Target& library, const std::vector<std::filesystem::path>& sources)
 {
-    TargetSources entry{ .target = library, .sources = {}, .uses = {}, .links = {}, .dependency = std::nullopt };
+    TargetSources entry{ .target = library, .sources = {}, .uses = {}, .links = {}, .dependency = std::nullopt, .prebuiltLibraries = {} };
     for (const std::filesystem::path& source : sources) {
         entry.sources.push_back(source.lexically_normal());
     }
@@ -88,6 +88,15 @@ TargetSources definedLibraryTarget(const Target& library, const std::vector<std:
     const auto repeated = std::ranges::unique(entry.sources);
     entry.sources.erase(repeated.begin(), repeated.end());
     return entry;
+}
+
+std::optional<std::filesystem::path> fetchedRootOf(const ResolvedDependency& dependency, const DependencyGraph& graph)
+{
+    if (dependency.fetched.has_value()) {
+        return dependency.root;
+    }
+    const ResolvedDependency* const owner = dependency.partOf.has_value() ? dependencyNamed(graph, *dependency.partOf) : nullptr;
+    return (owner != nullptr) ? std::optional{ owner->root } : std::nullopt;
 }
 
 TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const DependencyGraph& graph, TargetSources collected)

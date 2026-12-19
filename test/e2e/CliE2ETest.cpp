@@ -7094,3 +7094,177 @@ TEST_F(CliE2ETest, StopsWhenADependencyHasToBeFetchedOffline)
         EXPECT_EQ(ran.exitCode, 0) << project << ran.stderrText;
     }
 }
+
+namespace {
+
+/// A CMake project that installs the static library mine from its target
+/// mylib, whose debug library has another name.
+constexpr std::string_view MylibCmakeLists = "cmake_minimum_required(VERSION 3.15)\n"
+                                             "project(mylib)\n"
+                                             "add_library(mylib src/answer.cpp)\n"
+                                             "target_include_directories(mylib PRIVATE include)\n"
+                                             "set_target_properties(mylib PROPERTIES OUTPUT_NAME mine DEBUG_POSTFIX d)\n"
+                                             "install(TARGETS mylib ARCHIVE DESTINATION lib)\n"
+                                             "install(DIRECTORY include/ DESTINATION include)\n";
+
+/// An entry point that returns 0 when it gets the answer of mylib.
+constexpr std::string_view CmakeMylibUser = "#include <mylib/answer.h>\n"
+                                            "int main() { return mylib::answer() == 42 ? 0 : 1; }\n";
+
+/**
+ * The PATH entry with @p first before CMake and what it builds with, or
+ * nothing when this test runs without CMake.
+ */
+std::optional<std::string> pathWithCmake(const std::filesystem::path& first)
+{
+    return toolDirectory("cmake").transform([&first](const std::filesystem::path& cmake) {
+        return "PATH=" + first.string() + ":" + cmake.string() + ":/usr/bin:/bin";
+    });
+}
+
+/**
+ * Give @p directory a link to each program of @p names on the PATH this test
+ * runs with, so nothing else is found there, and return whether all are.
+ */
+bool linkTools(const std::filesystem::path& directory, const std::vector<std::string>& names)
+{
+    return std::ranges::all_of(names, [&directory](const std::string& name) {
+        const auto found = toolDirectory(name);
+        std::error_code ec;
+        if (found.has_value()) {
+            std::filesystem::create_symlink(*found / name, directory / name, ec);
+        }
+        return found.has_value() && ! ec;
+    });
+}
+
+}  // namespace
+
+/**
+ * A directory with a CMakeLists.txt is built with CMake and linked by the
+ * name of its target, and a change to its sources builds it again. The
+ * version of CMake is recorded with the environment of the build.
+ */
+TEST_F(CliE2ETest, BuildsAPathDependencyWithCmake)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    writeFile("mylib/CMakeLists.txt", MylibCmakeLists);
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nint mylib::answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\", libs = [\"mylib\"] }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto first = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(first.exitedNormally) << first.stderrText;
+    ASSERT_EQ(first.exitCode, 0) << first.stderrText;
+    EXPECT_NE(first.stderrText.find("    Building mylib with CMake\n"), std::string::npos) << first.stderrText;
+    EXPECT_TRUE(std::filesystem::is_regular_file(app / "build" / "debug" / "deps" / "mylib" / "install" / "lib" / "libmined.a"));
+    EXPECT_NE(readFile("app/build/environment/debug.toml").find("cmake = '"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(_root / "mylib" / "build"));
+
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nint mylib::answer() { return 41; }\n");
+    auto changed = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(changed.exitedNormally) << changed.stderrText;
+    EXPECT_EQ(changed.exitCode, 1) << changed.stderrText;
+    EXPECT_EQ(changed.stderrText.find("Compiling app"), std::string::npos) << changed.stderrText;
+}
+
+/**
+ * A git dependency declared to be built with CMake is built once from a copy,
+ * so the store keeps the files as they were fetched.
+ */
+TEST_F(CliE2ETest, BuildsACopyOfAGitDependencyWithCmakeOnce)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("CMakeLists.txt", std::string{ MylibCmakeLists } + "file(WRITE ${CMAKE_CURRENT_SOURCE_DIR}/written.txt \"\")\n");
+    const std::string commit = commitMylib(mylib, "42");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\", build = \"cmake\", libs = [\"mylib\"] }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto first = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(first.exitedNormally) << first.stderrText;
+    ASSERT_EQ(first.exitCode, 0) << first.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(_root / "sources" / "git" / commit / "CMakeLists.txt"));
+    EXPECT_FALSE(std::filesystem::exists(_root / "sources" / "git" / commit / "written.txt"));
+
+    auto again = runScrap({ "build" }, { realCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.exitCode, 0) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("Building"), std::string::npos) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("Linking"), std::string::npos) << again.stderrText;
+}
+
+/**
+ * Without CMake on PATH a dependency that needs it is not built, and how to
+ * install CMake is told.
+ */
+TEST_F(CliE2ETest, SaysHowToInstallCmakeForADependencyThatNeedsIt)
+{
+    const std::filesystem::path tools = _temp->makeDirectory("tools");
+    if (! linkTools(tools, { "cc" })) {
+        GTEST_SKIP() << "no cc on PATH";
+    }
+    writeFile("mylib/CMakeLists.txt", MylibCmakeLists);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+
+    auto result = runScrap({ "build" }, { realCompiler(), "PATH=" + tools.string() }, _root / "app", BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_NE(result.stderrText.find("error: cannot build the dependency 'mylib': there is no cmake command on PATH\nhint: install CMake "), std::string::npos) << result.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(_root / "app" / "build" / "debug" / "obj"));
+}
+
+/**
+ * A check builds a dependency that CMake builds, whose headers the sources
+ * read, and compiles nothing of the project. It builds none before it has
+ * found clang-tidy and a source to check.
+ */
+TEST_F(CliE2ETest, CheckBuildsTheDependenciesCmakeBuildsBeforeItAnalyzes)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    const std::filesystem::path tools = _temp->makeDirectory("tools");
+    if (! path.has_value() || ! linkTools(tools, { "cc", "cmake", "make" })) {
+        GTEST_SKIP() << "no cmake, or no cc or make, on PATH";
+    }
+    writeFile("mylib/CMakeLists.txt", MylibCmakeLists);
+    writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nint mylib::answer() { return 42; }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    writeFile("app/include/app.h", "");
+    const std::filesystem::path app = _root / "app";
+    const std::filesystem::path installed = app / "build" / "debug" / "deps" / "mylib" / "install" / "include" / "mylib" / "answer.h";
+    makeDummy("clang-tidy", stubClangTidy(_root));
+
+    auto header = runScrap({ "check", "include/app.h" }, { realCompiler(), *path }, app, BuildTimeout);
+    ASSERT_EQ(header.exitCode, 0) << header.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(installed));
+
+    auto untooled = runScrap({ "check" }, { realCompiler(), "PATH=" + tools.string() }, app, BuildTimeout);
+    EXPECT_EQ(untooled.exitCode, 1);
+    EXPECT_NE(untooled.stderrText.find("error: clang-tidy not found in PATH\n"), std::string::npos) << untooled.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(installed));
+
+    auto checked = runScrap({ "check" }, { realCompiler(), *path }, app, BuildTimeout);
+    ASSERT_TRUE(checked.exitedNormally) << checked.stderrText;
+    EXPECT_EQ(checked.exitCode, 0) << checked.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(installed));
+    EXPECT_NE(readFile("check-calls").find("src/main.cpp"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(app / "build" / "debug" / "obj"));
+}

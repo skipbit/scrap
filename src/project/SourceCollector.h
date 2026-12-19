@@ -62,6 +62,9 @@ struct TargetSources {
     std::vector<LibraryName> uses;                  ///< The libraries among the targets of the build whose public settings reach it, in order.
     std::vector<LibraryName> links;                 ///< The libraries among the targets of the build an executable is linked with, in order.
     std::optional<DependencyPlacement> dependency;  ///< Where it is when it is the target of a dependency.
+    /// The files a library that another build system builds is linked as, in
+    /// order, relative to the project root or absolute.
+    std::vector<std::filesystem::path> prebuiltLibraries;
 };
 
 /**

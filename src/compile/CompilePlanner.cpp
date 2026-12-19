@@ -77,7 +77,7 @@ std::filesystem::path rootOf(const Project::TargetSources& entry)
  */
 std::filesystem::path outputDirectoryOf(const BuildSettings& settings, const Project::TargetSources& entry)
 {
-    return entry.dependency.has_value() ? settings.buildDirectory / DependencyDirectory / entry.dependency->name : settings.buildDirectory;
+    return entry.dependency.has_value() ? dependencyDirectory(settings.buildDirectory, entry.dependency->name) : settings.buildDirectory;
 }
 
 /**
@@ -353,6 +353,11 @@ std::filesystem::path libraryFile(const std::filesystem::path& buildDirectory, s
     return file;
 }
 
+std::filesystem::path dependencyDirectory(const std::filesystem::path& buildDirectory, const std::string_view dependency)
+{
+    return buildDirectory / DependencyDirectory / dependency;
+}
+
 std::vector<ArchiveCommand> planArchiveCommands(const BuildSettings& settings,
                                                 const std::filesystem::path& archiver,
                                                 const std::vector<Project::TargetSources>& targets)
@@ -401,6 +406,7 @@ std::vector<LinkCommand> planLinkCommands(const BuildSettings& settings, const s
             if (Project::isArchived(*library)) {
                 inputs.push_back(libraryFileOf(settings, *library));
             }
+            inputs.insert(inputs.end(), library->prebuiltLibraries.begin(), library->prebuiltLibraries.end());
         }
         for (const std::filesystem::path& input : inputs) {
             arguments.push_back(input.string());

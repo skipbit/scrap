@@ -178,6 +178,18 @@ std::string render(const Project::DependencyWithoutBuild& error)
     return text;
 }
 
+std::string render(const Project::DependencyWithoutCmakeLists& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " is to be built with CMake, and has no CMakeLists.txt\n";
+    text += placeNote(error.request);
+    text += "hint: remove build = \"cmake\", or point ";
+    text += sourceKeyOf(error.request);
+    text += " at a directory with a CMakeLists.txt\n";
+    return text;
+}
+
 std::string render(const Project::DependencyNamedOtherwise& error)
 {
     std::string text = "error: ";
@@ -294,31 +306,6 @@ std::string render(const Project::DependencyOutsideFetched& error)
     text += "'\nhint: use a version of '";
     text += fetched;
     text += "' that holds every path dependency it declares\n";
-    return text;
-}
-
-/**
- * How @p kind asks a dependency to be built, in the words of the manifest.
- */
-std::string_view describeKind(const Project::UnbuiltKind kind)
-{
-    switch (kind) {
-    case Project::UnbuiltKind::Cmake:
-        return "is built with CMake";
-    }
-    std::unreachable();
-}
-
-// Temporary: stands in for the build of each kind until scrap builds it.
-std::string render(const Project::DependencyNotBuiltYet& error)
-{
-    std::string text = "error: ";
-    text += describeRequest(error.request);
-    text += ' ';
-    text += describeKind(error.kind);
-    text += ", which this version of scrap does not build yet\n";
-    text += placeNote(error.request);
-    text += "hint: use a path dependency on a scrap project instead\n";
     return text;
 }
 

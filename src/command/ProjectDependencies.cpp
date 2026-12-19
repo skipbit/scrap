@@ -1,10 +1,12 @@
 #include "command/ProjectDependencies.h"
 
+#include "cmake/CmakeBuild.h"
 #include "command/DependencyDiagnostic.h"
 #include "command/DependencyFetch.h"
 #include "command/DependencyOptions.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
+#include "compile/CompilePlanner.h"
 #include "project/DependencyGraph.h"
 #include "project/DependencyUse.h"
 #include "project/Lockfile.h"
@@ -14,6 +16,7 @@
 
 #include <algorithm>
 #include <expected>  // IWYU pragma: keep
+#include <filesystem>
 #include <iostream>
 #include <system_error>
 #include <utility>
@@ -64,12 +67,39 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
     return Project::finishLibraryTarget(dependency, graph, std::move(entry));
 }
 
+/**
+ * The library target of @p dependency, which CMake builds and installs below
+ * @p buildDirectory. Its headers are in include/ there, where those of a
+ * dependency are.
+ */
+Project::TargetSources cmakeLibraryTarget(Project::ResolvedDependency dependency, const Project::DependencyGraph& graph, const std::filesystem::path& buildDirectory)
+{
+    dependency.root = Cmake::installDirectory(Compile::dependencyDirectory(buildDirectory, dependency.name));
+    return Project::finishLibraryTarget(dependency, graph, Project::definedLibraryTarget(dependency.library, {}));
+}
+
+/**
+ * @p dependency as CMake builds it as @p build says, with its places made
+ * absolute from @p projectRoot.
+ */
+CmakeDependency cmakeDependency(const std::filesystem::path& projectRoot, const Project::ResolvedDependency& dependency, const Project::CmakeBuild& build, const Project::DependencyGraph& graph)
+{
+    const auto absolute = [&projectRoot](const std::filesystem::path& path) {
+        return (projectRoot / path).lexically_normal();
+    };
+    return CmakeDependency{ .name = dependency.name,
+                            .root = absolute(dependency.root),
+                            .fetchedRoot = Project::fetchedRootOf(dependency, graph).transform(absolute),
+                            .build = build };
+}
+
 }  // anonymous namespace
 
-std::expected<std::vector<Project::TargetSources>, int> withDependencies(const RuntimeEnvironment& env,
-                                                                         const Project::LoadedProject& project,
-                                                                         std::vector<Project::TargetSources> targets,
-                                                                         const DependencyOptions& options)
+std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
+                                                  const Project::LoadedProject& project,
+                                                  std::vector<Project::TargetSources> targets,
+                                                  const std::filesystem::path& buildDirectory,
+                                                  const DependencyOptions& options)
 {
     const auto loaded = Project::loadLockfile(project.root);
     if (! loaded.has_value()) {
@@ -88,23 +118,28 @@ std::expected<std::vector<Project::TargetSources>, int> withDependencies(const R
         return std::unexpected(1);
     }
 
-    targets = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, *graph);
+    BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, *graph), .cmakeDependencies = {} };
     for (const Project::ResolvedDependency& dependency : graph->dependencies) {
+        if (dependency.cmake.has_value()) {
+            build.sources.push_back(cmakeLibraryTarget(dependency, *graph, buildDirectory));
+            build.cmakeDependencies.push_back(cmakeDependency(project.root, dependency, *dependency.cmake, *graph));
+            continue;
+        }
         auto library = libraryTargetOf(project, dependency, *graph);
         if (! library.has_value()) {
             return std::unexpected(library.error());
         }
-        targets.push_back(std::move(*library));
+        build.sources.push_back(std::move(*library));
     }
 
     if (options.locked) {
-        return targets;
+        return build;
     }
     if (const std::error_code stored = Project::storeLockfile(project.root, after); stored) {
         std::cerr << renderLockfileWriteFailure(stored);
         return std::unexpected(1);
     }
-    return targets;
+    return build;
 }
 
 }  // namespace scrap::Command

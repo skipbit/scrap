@@ -65,6 +65,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/BuildProgressTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp
+    unit/command/CmakeTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
     unit/command/GitStoreTextTest.cpp
     unit/command/MetadataProtocolProviderTest.cpp

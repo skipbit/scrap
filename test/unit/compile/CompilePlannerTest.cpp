@@ -49,7 +49,7 @@ BuildSettings settingsFor(const CompilerIdentity& identity,
 
 TargetSources targetWithSources(TargetKind kind, const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
 {
-    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources), .uses = {}, .links = {}, .dependency = std::nullopt };
+    return TargetSources{ .target = Target{ .kind = kind, .name = name, .source = entryPoint }, .sources = std::move(sources), .uses = {}, .links = {}, .dependency = std::nullopt, .prebuiltLibraries = {} };
 }
 
 TargetSources executableWithSources(const char* name, const char* entryPoint, std::vector<std::filesystem::path> sources)
@@ -887,6 +887,22 @@ TEST(CompilePlannerTest, GivesOnlyThePublicSettingsOfALibraryOfHeadersAlone)
     EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o" }));
     const std::vector<std::string> tail(links[0].arguments.end() - 3, links[0].arguments.end());
     EXPECT_EQ(tail, (std::vector<std::string>{ "-lm", "-o", "build/debug/bin/app" }));
+}
+
+/**
+ * A library that another build system builds is linked as each of its files in
+ * their order, and archived by no command.
+ */
+TEST(CompilePlannerTest, LinksTheFilesOfALibraryAnotherBuildSystemBuilds)
+{
+    std::vector<TargetSources> targets = executableUsingADependency();
+    targets[1].sources.clear();
+    targets[1].prebuiltLibraries = { "build/debug/deps/mylib/install/lib/libb.a", "build/debug/deps/mylib/install/lib/liba.a" };
+
+    EXPECT_TRUE(planArchiveCommands(settingsFor(Gcc13), "/usr/bin/ar", targets).empty());
+    const auto links = planLinkCommands(settingsFor(Gcc13), targets);
+    ASSERT_EQ(links.size(), 1);
+    EXPECT_EQ(links[0].inputs, (std::vector<std::filesystem::path>{ "build/debug/obj/app/src/main.cpp.o", "build/debug/deps/mylib/install/lib/libb.a", "build/debug/deps/mylib/install/lib/liba.a" }));
 }
 
 /**

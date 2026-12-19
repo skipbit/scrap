@@ -70,11 +70,12 @@ std::expected<std::vector<Project::TargetSources>, int> sourcesToBuild(const Pro
 }
 
 /**
- * Whether any of @p targets has a C source.
+ * Whether @p build has a C source. A project CMake builds may have some, as
+ * CMake asks for a C compiler unless it is told otherwise.
  */
-CSources cSourcesAmong(const std::vector<Project::TargetSources>& targets)
+CSources cSourcesAmong(const BuildTargets& build)
 {
-    const bool present = std::ranges::any_of(targets, [](const Project::TargetSources& entry) {
+    const bool present = ! build.cmakeDependencies.empty() || std::ranges::any_of(build.sources, [](const Project::TargetSources& entry) {
         return std::ranges::any_of(entry.sources, [](const std::filesystem::path& source) {
             return Project::languageOf(source) == Project::SourceLanguage::C;
         });
@@ -266,29 +267,33 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! projectSources.has_value()) {
         return std::unexpected(projectSources.error());
     }
-    auto sources = withDependencies(env, project, std::move(*projectSources), dependencyOptions);
-    if (! sources.has_value()) {
-        return std::unexpected(sources.error());
+    const std::filesystem::path buildDirectory{ Compile::buildDirectoryOf(profile) };
+    auto build = withDependencies(env, project, std::move(*projectSources), buildDirectory, dependencyOptions);
+    if (! build.has_value()) {
+        return std::unexpected(build.error());
     }
-    const auto compiler = findCompiler(env, project, cSourcesAmong(*sources));
+    const auto compiler = findCompiler(env, project, cSourcesAmong(*build));
     if (! compiler.has_value()) {
         return std::unexpected(compiler.error());
     }
-    const std::filesystem::path buildDirectory{ Compile::buildDirectoryOf(profile) };
     auto settings = settingsFor(env, project, profile, buildDirectory, *compiler);
     if (! settings.has_value()) {
         return std::unexpected(settings.error());
     }
-    auto commands = Compile::planCompileCommands(*settings, *sources);
+    auto commands = Compile::planCompileCommands(*settings, build->sources);
     const auto written = writeProjectDatabase(project, profile, commands);
     if (! written.has_value()) {
         return std::unexpected(written.error());
     }
     const bool projectSupported = supportsTheStandards(*settings);
-    if (! supportsTheStandardsOfDependencies(*settings, *sources) || ! projectSupported) {
+    if (! supportsTheStandardsOfDependencies(*settings, build->sources) || ! projectSupported) {
         return std::unexpected(1);
     }
-    return ProjectCompiles{ .settings = std::move(*settings), .systemCompilers = ! compiler->installed, .sources = std::move(*sources), .commands = std::move(commands) };
+    return ProjectCompiles{ .settings = std::move(*settings),
+                            .systemCompilers = ! compiler->installed,
+                            .sources = std::move(build->sources),
+                            .commands = std::move(commands),
+                            .cmakeDependencies = std::move(build->cmakeDependencies) };
 }
 
 }  // namespace scrap::Command

@@ -37,6 +37,14 @@ struct FetchedCommit {
 using FetchedContent = std::variant<FetchedArchive, FetchedCommit>;
 
 /**
+ * @brief What the declaration of a dependency that CMake builds says of it.
+ */
+struct CmakeBuild {
+    std::vector<std::string> libraries;  ///< What to link of what it installs.
+    std::vector<std::string> arguments;  ///< Those it is configured with.
+};
+
+/**
  * @brief A dependency of the graph of a project, and what its build reads.
  */
 struct ResolvedDependency {
@@ -55,6 +63,7 @@ struct ResolvedDependency {
     /// Whether its standards are those of the project that declares it rather
     /// than its own.
     bool takesStandardsOfDeclarer = false;
+    std::optional<CmakeBuild> cmake;        ///< How CMake builds it, when it does.
     std::optional<FetchedContent> fetched;  ///< What its files are, when it is fetched.
     /// The name of the fetched dependency that holds it, when one does.
     std::optional<std::string> partOf;
@@ -172,6 +181,14 @@ struct DependencyWithoutBuild {
 };
 
 /**
+ * @brief A dependency is declared to be built with CMake, and has no
+ *        CMakeLists.txt.
+ */
+struct DependencyWithoutCmakeLists {
+    DependencyRequest request;
+};
+
+/**
  * @brief A dependency is a project of another name.
  */
 struct DependencyNamedOtherwise {
@@ -246,27 +263,13 @@ struct DependencyCycle {
 };
 
 /**
- * @brief How a dependency is to be built that this version cannot build yet.
- */
-enum class UnbuiltKind : std::uint8_t {
-    Cmake,
-};
-
-/**
- * @brief A dependency this version does not build yet.
- */
-struct DependencyNotBuiltYet {
-    DependencyRequest request;
-    UnbuiltKind kind = UnbuiltKind::Cmake;
-};
-
-/**
  * @brief Why the graph of dependencies could not be resolved.
  */
 using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyUnreadable,
                                           DependencyManifestInvalid,
                                           DependencyWithoutBuild,
+                                          DependencyWithoutCmakeLists,
                                           DependencyNamedOtherwise,
                                           DependencyWithoutLibrary,
                                           DependencyWithSeveralLibraries,
@@ -275,8 +278,7 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyBuiltTwoWays,
                                           DependencyCycle,
                                           DependencyNotFetched,
-                                          DependencyOutsideFetched,
-                                          DependencyNotBuiltYet>;
+                                          DependencyOutsideFetched>;
 
 /**
  * @brief Read the dependencies of a project, and theirs, from the
@@ -286,7 +288,8 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * A path is taken against the root of the project that declares it. A
  * dependency with a definition is built from the sources it lists, at the
  * standards of the project that declares it, and declares no dependencies;
- * a manifest it has must name it. Any other dependency is a scrap project
+ * a manifest it has must name it. So is one that CMake builds, as its
+ * declaration says or as it has a CMakeLists.txt and no manifest. Any other dependency is a scrap project
  * whose package name is the name it is asked for by and that builds one
  * library. One name names one project in the whole graph, the project itself
  * among them, compared by where the file system resolves it, by its URL and

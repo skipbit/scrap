@@ -131,6 +131,15 @@ struct TargetLanguages {
 [[nodiscard]] std::filesystem::path libraryFile(const std::filesystem::path& buildDirectory, std::string_view target);
 
 /**
+ * @brief Where what a dependency builds is written.
+ *
+ * @param buildDirectory The build directory, as BuildSettings holds it.
+ * @param dependency The name of the dependency.
+ * @return deps/<dependency> in the build directory.
+ */
+[[nodiscard]] std::filesystem::path dependencyDirectory(const std::filesystem::path& buildDirectory, std::string_view dependency);
+
+/**
  * @brief Decide the command that archives each library.
  *
  * A library is written to lib/lib<target>.a in the build directory, or below
@@ -157,7 +166,7 @@ struct TargetLanguages {
  * the settings follow as written. It is linked from the object files
  * planCompileCommands() gives its sources, in the same order,
  * followed by the libraries among @p targets it links, in the order of its
- * links. The link flags of the executable come next, then the public ones of
+ * links, one that another build system builds as each of its files. The link flags of the executable come next, then the public ones of
  * those libraries, after every archive so a -l among them resolves what an
  * archive needs. The command also holds the object files and the libraries
  * as its inputs.

@@ -681,24 +681,77 @@ TEST(DependencyGraphTest, ReportsADependencyWhoseBuildFileCannotBeLookedAt)
 }
 
 /**
- * A dependency this version cannot build yet is reported with how it was to
- * be built.
+ * A directory with a CMakeLists.txt and no scrap.toml is built with CMake, as
+ * is a scrap project whose declaration asks for it, with what the declaration
+ * says of the build and nothing of the manifest.
  */
-TEST(DependencyGraphTest, ReportsADependencyNotBuiltYet)
+TEST(DependencyGraphTest, ReadsADependencyThatCmakeBuilds)
 {
     const TempDirectory workspace;
-    const auto kindOf = [&](const std::string& dependency) {
-        writeLibrary(workspace, "app", "app", "[dependencies]\n" + dependency);
-        const auto graph = graphOf(workspace, "app");
-        const auto* unbuilt = graph.has_value() ? nullptr : std::get_if<DependencyNotBuiltYet>(&graph.error());
-        EXPECT_NE(unbuilt, nullptr) << dependency;
-        return (unbuilt != nullptr) ? unbuilt->kind : UnbuiltKind{};
-    };
-    workspace.writeFile("cmake/CMakeLists.txt", "");
-    writeLibrary(workspace, "lib", "lib");
+    writeLibrary(workspace, "app", "app", "[dependencies]\nplain = { path = \"../plain\" }\nboth = { path = \"../both\", build = \"cmake\", libs = [\"b\", \"a\"], cmake-args = [\"-DX=1\"] }\n");
+    workspace.writeFile("plain/CMakeLists.txt", "");
+    writeLibrary(workspace, "both", "both", "[dependencies]\nmissing = { path = \"../missing\" }\n");
+    workspace.writeFile("both/CMakeLists.txt", "");
 
-    EXPECT_EQ(kindOf("cmake = { path = \"../cmake\" }\n"), UnbuiltKind::Cmake);
-    EXPECT_EQ(kindOf("lib = { path = \"../lib\", build = \"cmake\" }\n"), UnbuiltKind::Cmake);
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_TRUE(graph.has_value()) << graph.error().index();
+    ASSERT_EQ(graph->dependencies.size(), 2);
+    const ResolvedDependency& both = *std::ranges::find(graph->dependencies, "both", &ResolvedDependency::name);
+    const ResolvedDependency& plain = *std::ranges::find(graph->dependencies, "plain", &ResolvedDependency::name);
+    ASSERT_TRUE(both.cmake.has_value());
+    EXPECT_EQ(both.cmake->libraries, (std::vector<std::string>{ "b", "a" }));
+    EXPECT_EQ(both.cmake->arguments, (std::vector<std::string>{ "-DX=1" }));
+    EXPECT_EQ(both.library.name, "both");
+    EXPECT_TRUE(both.targets.empty());
+    EXPECT_TRUE(both.dependencies.empty());
+    ASSERT_TRUE(plain.cmake.has_value());
+    EXPECT_TRUE(plain.cmake->libraries.empty());
+    EXPECT_TRUE(plain.cmake->arguments.empty());
+}
+
+/**
+ * A dependency declared to be built with CMake is reported when it has no
+ * CMakeLists.txt, and when its manifest has another name.
+ */
+TEST(DependencyGraphTest, ReportsADependencyThatCmakeCannotBuild)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nx = { path = \"../x\", build = \"cmake\" }\n");
+    writeLibrary(workspace, "x", "x");
+
+    const auto without = graphOf(workspace, "app");
+    ASSERT_FALSE(without.has_value());
+    const auto* noLists = std::get_if<DependencyWithoutCmakeLists>(&without.error());
+    ASSERT_NE(noLists, nullptr) << without.error().index();
+    EXPECT_EQ(noLists->request.name, "x");
+
+    workspace.writeFile("x/CMakeLists.txt", "");
+    writeLibrary(workspace, "x", "other");
+    const auto named = graphOf(workspace, "app");
+    ASSERT_FALSE(named.has_value());
+    EXPECT_TRUE(std::holds_alternative<DependencyNamedOtherwise>(named.error())) << named.error().index();
+}
+
+/**
+ * A dependency declared to be built with CMake in one project and left to its
+ * scrap.toml in another is reported with both requests.
+ */
+TEST(DependencyGraphTest, ReportsADependencyBuiltWithCmakeInOneProjectAlone)
+{
+    const TempDirectory workspace;
+    writeLibrary(workspace, "app", "app", "[dependencies]\nmid = { path = \"../mid\" }\nx = { path = \"../x\", build = \"cmake\" }\n");
+    writeLibrary(workspace, "mid", "mid", "[dependencies]\nx = { path = \"../x\" }\n");
+    writeLibrary(workspace, "x", "x");
+    workspace.writeFile("x/CMakeLists.txt", "");
+
+    const auto graph = graphOf(workspace, "app");
+
+    ASSERT_FALSE(graph.has_value());
+    const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+    ASSERT_NE(twoWays, nullptr) << graph.error().index();
+    EXPECT_EQ(twoWays->first.requiredBy, "mid");
+    EXPECT_EQ(twoWays->second.requiredBy, "app");
 }
 
 /**

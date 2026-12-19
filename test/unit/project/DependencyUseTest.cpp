@@ -206,3 +206,23 @@ TEST(DependencyUseTest, NamesTheFinishedLibraryAsTheDependencyDoes)
 
     EXPECT_EQ(libraryNameOf(entry), libraryOf(dependency));
 }
+
+/**
+ * The files of a fetched dependency, and of one at a path inside it, are
+ * among those of the fetched one; a directory of this machine is in none.
+ */
+TEST(DependencyUseTest, FindsTheFetchedRootADependencyLiesIn)
+{
+    ResolvedDependency fetched = resolved("a");
+    fetched.root = "/store/a";
+    fetched.fetched = FetchedArchive{ .url = "https://example.com/a.tar.gz", .sha256 = std::string(64, '0') };
+    ResolvedDependency inside = resolved("b");
+    inside.root = "/store/a/vendor/b";
+    inside.partOf = "a";
+    const ResolvedDependency local = resolved("c");
+    const DependencyGraph graph{ .dependencies = { inside, fetched, local } };
+
+    EXPECT_EQ(fetchedRootOf(fetched, graph), std::filesystem::path{ "/store/a" });
+    EXPECT_EQ(fetchedRootOf(inside, graph), std::filesystem::path{ "/store/a" });
+    EXPECT_FALSE(fetchedRootOf(local, graph).has_value());
+}

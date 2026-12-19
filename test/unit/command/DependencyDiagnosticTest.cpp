@@ -178,13 +178,14 @@ TEST(DependencyDiagnosticTest, RendersACycle)
 }
 
 /**
- * A dependency this version cannot build says so, by how it is written.
+ * A dependency to be built with CMake that has no CMakeLists.txt names where
+ * it was looked for and both ways out of it.
  */
-TEST(DependencyDiagnosticTest, RendersADependencyNotBuiltYet)
+TEST(DependencyDiagnosticTest, RendersADependencyWithoutCmakeLists)
 {
-    EXPECT_EQ(renderDependencyGraphError(DependencyNotBuiltYet{ .request = mylibOfApp(), .kind = UnbuiltKind::Cmake }),
-              "error: the dependency 'mylib' of 'app' at '../mylib' is built with CMake, which this version of scrap does not build yet\n"
-              "hint: use a path dependency on a scrap project instead\n");
+    EXPECT_EQ(renderDependencyGraphError(DependencyWithoutCmakeLists{ .request = mylibOfApp() }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is to be built with CMake, and has no CMakeLists.txt\n"
+              "hint: remove build = \"cmake\", or point path at a directory with a CMakeLists.txt\n");
 }
 
 /**

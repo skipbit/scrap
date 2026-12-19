@@ -1,0 +1,101 @@
+#include "command/CmakeText.h"
+
+#include "cmake/CmakeBuild.h"
+#include "cmake/InstalledLibraries.h"
+#include "command/PrintableText.h"
+#include "command/ProgressLine.h"
+#include "command/ToolText.h"
+#include "tool/ExternalTool.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+namespace scrap::Command {
+
+namespace {
+
+/**
+ * "error: cannot build the dependency '<name>': " for @p dependency.
+ */
+std::string cannotBuild(const std::string_view dependency)
+{
+    return "error: cannot build the dependency '" + printableName(dependency) + "': ";
+}
+
+/**
+ * What a build does in @p phase.
+ */
+std::string_view describe(const Cmake::BuildPhase phase)
+{
+    switch (phase) {
+    case Cmake::BuildPhase::Configure:
+        return "configure";
+    case Cmake::BuildPhase::Build:
+        return "build";
+    case Cmake::BuildPhase::Install:
+        return "install";
+    }
+    std::unreachable();
+}
+
+std::string render(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::CmakeFailed& failed)
+{
+    std::string heading = "error: failed to ";
+    heading += describe(failed.phase);
+    heading += " the dependency '";
+    heading += printableName(dependency);
+    heading += "' with CMake";
+    std::string text = renderToolFailure(cmake, heading, failed.failure);
+    text += "hint: see what CMake reported above; cmake-args in [dependencies.";
+    text += printableName(dependency);
+    text += "] gives it options of the dependency\n";
+    return text;
+}
+
+std::string render(const std::string_view dependency, [[maybe_unused]] const Tool::ExternalTool& cmake, const Cmake::NotPrepared& failed)
+{
+    return cannotBuild(dependency) + "cannot write '" + printablePath(failed.path) + "': " + failed.reason + "\nhint: check that the project directory can be written and has room\n";
+}
+
+}  // anonymous namespace
+
+std::string renderNoCmake(const std::string_view dependency)
+{
+    return cannotBuild(dependency) + "there is no cmake command on PATH\nhint: install CMake from https://cmake.org/download/ or with the package manager of the system, and run the command again\n";
+}
+
+std::string renderNoBuildProgram(const std::string_view dependency)
+{
+    return cannotBuild(dependency) + "there is no ninja or make command on PATH for CMake to build with\nhint: install Ninja or Make, and run the command again\n";
+}
+
+std::string renderCmakeBuilding(const std::string_view dependency)
+{
+    return alignedVerb("Building") + ' ' + printableName(dependency) + " with CMake\n";
+}
+
+std::string renderCmakeFailure(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::BuildFailure& failure)
+{
+    return std::visit([&](const auto& alternative) {
+        return render(dependency, cmake, alternative);
+    }, failure);
+}
+
+std::string renderLibraryNotInstalled(const std::string_view dependency, const Cmake::LibraryNotInstalled& missing)
+{
+    const std::string name = printableName(dependency);
+    std::string text = "error: the dependency '" + name + "' installed no static library '" + printableName(missing.name) + "'\n";
+    text += missing.installed.empty() ? "note: it installed none" : "note: it installed";
+    std::string_view separator = " ";
+    for (const std::string& installed : missing.installed) {
+        text += separator;
+        text += '\'' + printableName(installed) + '\'';
+        separator = ", ";
+    }
+    text += "\nhint: list in libs of [dependencies." + name + "] the names of static libraries it installs\n";
+    return text;
+}
+
+}  // namespace scrap::Command
