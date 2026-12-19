@@ -81,6 +81,8 @@ struct GitSource {
     std::string repository;
     GitPointKind point = GitPointKind::DefaultBranch;
     std::string pointName;  ///< The tag, branch or commit; empty for the default branch.
+
+    friend bool operator==(const GitSource&, const GitSource&) = default;
 };
 
 /**

@@ -44,14 +44,14 @@ std::string faultOf(const std::string& dependencies)
 
 /**
  * Each source is read with what names its point, and the entries come in
- * the order of their names. A SHA-256 is kept in lower case.
+ * the order of their names. A commit id and a SHA-256 are kept in lower case.
  */
 TEST(DependencyParserTest, ReadsWhereEachDependencyComesFrom)
 {
     const auto dependencies = dependenciesOf(R"([dependencies]
 tagged = { git = "https://example.org/tagged.git", tag = "v1.0" }
 branched = { git = "https://example.org/branched.git", branch = "main" }
-pinned = { git = "https://example.org/pinned.git", rev = "0123abc" }
+pinned = { git = "https://example.org/pinned.git", rev = "0123456789ABCDEF0123456789abcdef01234567" }
 head = { git = "https://example.org/head.git" }
 archive = { url = "https://example.org/a.tar.gz", sha256 = "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789" }
 unhashed = { url = "https://example.org/b.tar.xz" }
@@ -75,7 +75,7 @@ local = { path = "../local" }
     EXPECT_EQ(gitOf(1).point, GitPointKind::Branch);
     EXPECT_EQ(gitOf(1).pointName, "main");
     EXPECT_EQ(gitOf(4).point, GitPointKind::Commit);
-    EXPECT_EQ(gitOf(4).pointName, "0123abc");
+    EXPECT_EQ(gitOf(4).pointName, "0123456789abcdef0123456789abcdef01234567");
     EXPECT_EQ(gitOf(2).point, GitPointKind::DefaultBranch);
     EXPECT_EQ(gitOf(2).pointName, "");
 
@@ -184,6 +184,42 @@ TEST(DependencyParserTest, ReportsASourceAnEntryCannotName)
     ASSERT_FALSE(notATable.has_value());
     EXPECT_EQ(describe(notATable.error()), "scrap.toml:1:16: error: dependencies: must be a table");
     EXPECT_EQ(faultOf("[dependencies]\n\"a/b\" = { path = \"p\" }\n"), "scrap.toml:5:9: error: dependencies.a/b: must not contain a path separator");
+}
+
+/**
+ * rev takes the full id of a commit; a shorter one, and the name of a tag or
+ * a branch, are reported with what to write.
+ */
+TEST(DependencyParserTest, ReportsARevThatIsNotAFullCommitId)
+{
+    const auto faultOfRev = [](const std::string& rev) {
+        return faultOf("[dependencies]\na = { git = \"g\", rev = \"" + rev + "\" }\n");
+    };
+    const std::string fault = "scrap.toml:5:24: error: dependencies.a.rev: must be the full id of a commit, 40 or 64 hexadecimal digits, as git rev-parse prints it; name a tag with tag and a branch with branch";
+
+    EXPECT_EQ(faultOfRev("0123abc"), fault);
+    EXPECT_EQ(faultOfRev("v1.0"), fault);
+    EXPECT_EQ(faultOfRev(std::string(40, 'g')), fault);
+}
+
+/**
+ * A repository is named by a URL, as git@host:path or by an absolute path; a
+ * relative one, which git would take from where it runs, points at path.
+ */
+TEST(DependencyParserTest, ReportsARepositoryNamedByARelativePath)
+{
+    const auto faultOfGit = [](const std::string& repository) {
+        return faultOf("[dependencies]\na = { git = \"" + repository + "\" }\n");
+    };
+    const std::string fault = "scrap.toml:5:13: error: dependencies.a.git: must be the URL of a repository; write a directory of this machine with path";
+
+    EXPECT_EQ(faultOfGit("../a"), fault);
+    EXPECT_EQ(faultOfGit("a"), fault);
+    EXPECT_EQ(faultOfGit("a/b:c"), fault);
+    EXPECT_EQ(faultOfGit("~/a"), fault);
+    for (const std::string repository : { "https://example.org/a.git", "git@example.org:a.git", "example.org:group/a", "/srv/a.git" }) {
+        EXPECT_NE(faultOfGit(repository), fault) << repository;
+    }
 }
 
 /**

@@ -11,6 +11,7 @@ namespace scrap::Digest {
 namespace {
 
 constexpr std::size_t Sha256HexLength = 64;
+constexpr std::size_t Sha1HexLength = 40;
 
 bool isLowercaseHex(const char c)
 {
@@ -40,6 +41,11 @@ std::optional<std::string> sha256HexOf(const std::string_view digest)
         return std::nullopt;
     }
     return std::string{ digest.substr(Sha256Prefix.size()) };
+}
+
+bool isCommitId(const std::string_view text)
+{
+    return ((text.size() == Sha1HexLength) || (text.size() == Sha256HexLength)) && std::ranges::all_of(text, isLowercaseHex);
 }
 
 }  // namespace scrap::Digest

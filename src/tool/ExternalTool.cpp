@@ -32,7 +32,7 @@ std::expected<std::string, ToolFailure> runToSuccess(const std::vector<std::stri
                                                      Process::OutputCapture capture)
 {
     auto completion = Process::runProgram(arguments,
-                                          { .workingDirectory = directory, .capture = capture, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt });
+                                          { .workingDirectory = directory, .capture = capture, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
     if (! completion.has_value()) {
         return std::unexpected(ToolNotRun{ .code = completion.error() });
     }

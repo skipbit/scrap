@@ -30,6 +30,14 @@ enum class ProcessGroup : std::uint8_t {
 };
 
 /**
+ * @brief How the environment of a program differs from the caller's.
+ */
+struct EnvironmentChanges {
+    std::vector<std::string> withheld;  ///< Names of the variables the program does not inherit.
+    std::vector<std::string> given;     ///< Variables set for the program, each as NAME=value, in place of inherited ones.
+};
+
+/**
  * @brief How a program is run and how long it is waited for.
  */
 struct RunOptions {
@@ -38,6 +46,7 @@ struct RunOptions {
     ProcessGroup group = ProcessGroup::Caller;              ///< Which process group it runs in.
     std::optional<std::chrono::milliseconds> timeout;       ///< How long it may run, or none to wait until it ends.
     std::optional<std::size_t> outputLimit;                 ///< Most bytes read back, or none to read everything.
+    EnvironmentChanges environment;                         ///< What it does not inherit from the caller's environment as it is.
 };
 
 /**
@@ -57,8 +66,9 @@ struct Completion {
  * @brief Run a program to completion and read back its output.
  *
  * The program is started directly, without a shell, so each argument reaches
- * it as written. It inherits the environment and reads nothing from standard
- * input, unless its output capture is Terminal.
+ * it as written. It inherits the environment but for the changes asked for,
+ * and reads nothing from standard input, unless its output capture is
+ * Terminal.
  *
  * With Terminal the program takes the caller's place at the terminal: what
  * the caller's C streams hold is written out first, the program shares the

@@ -9,8 +9,10 @@ add_library(scrap_test_support STATIC
     support/Crc32.cpp
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
+    support/GitTestRepository.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
+    support/ScopedVariable.cpp
     support/StoredGz.cpp
     support/StoredXz.cpp
     support/TarArchiveBuilder.cpp
@@ -64,6 +66,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
+    unit/command/GitStoreTextTest.cpp
     unit/command/MetadataProtocolProviderTest.cpp
     unit/command/PrintableTextTest.cpp
     unit/command/ProjectCommandResolverTest.cpp
@@ -176,6 +179,12 @@ scrap_add_unit_test(fetch SOURCES
     PROPERTIES TIMEOUT 120
 )
 
+# The git tests fetch from repositories on disk.
+scrap_add_unit_test(git SOURCES
+    unit/git/GitFetchTest.cpp
+    unit/git/SubmodulesTest.cpp
+)
+
 scrap_add_unit_test(registry SOURCES
     unit/registry/BearerChallengeTest.cpp
     unit/registry/IngotLocationTest.cpp
@@ -195,6 +204,7 @@ scrap_add_unit_test(install SOURCES
 )
 
 scrap_add_unit_test(store SOURCES
+    unit/store/GitStoreTest.cpp
     unit/store/UrlStoreTest.cpp
     PROPERTIES TIMEOUT 120
 )

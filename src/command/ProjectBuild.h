@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/DependencyOptions.h"
 #include "compile/BuildProfile.h"
 #include "project/ProjectLoader.h"
 
@@ -62,6 +63,7 @@ inline constexpr std::string_view TargetOption = "target";
  * @param target The one target to build, when one is asked for.
  * @param jobs How many steps run at once; as many as the system has
  *   processors for when not given.
+ * @param dependencyOptions What obtaining the dependencies may not do.
  * @return Where it built, relative to the project root, or the exit code of
  *   the failure it reported (1).
  */
@@ -69,6 +71,7 @@ inline constexpr std::string_view TargetOption = "target";
                                                                      const Project::LoadedProject& project,
                                                                      Compile::BuildProfile profile,
                                                                      const std::optional<std::string>& target,
-                                                                     const std::optional<unsigned>& jobs);
+                                                                     const std::optional<unsigned>& jobs,
+                                                                     const DependencyOptions& dependencyOptions);
 
 }  // namespace scrap::Command

@@ -3,12 +3,12 @@
 #include "archive/Archive.h"
 #include "digest/Sha256File.h"
 #include "fetch/UrlFetch.h"
-#include "file/FileLock.h"
-#include "file/WorkDirectory.h"
+#include "store/SourceEntries.h"
 
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -19,26 +19,6 @@ namespace {
 
 constexpr std::uint64_t ArchiveSizeLimit = std::uint64_t{ 8 } * 1024 * 1024 * 1024;
 constexpr std::uint64_t UnpackedSizeLimit = std::uint64_t{ 32 } * 1024 * 1024 * 1024;
-
-std::filesystem::path urlEntries(const std::filesystem::path& scrapHome)
-{
-    return scrapHome / "sources" / "url";
-}
-
-std::filesystem::path workRoot(const std::filesystem::path& scrapHome)
-{
-    return scrapHome / "sources" / ".work";
-}
-
-std::expected<File::WorkDirectory, UrlStoreError> makeWork(const std::filesystem::path& scrapHome)
-{
-    const std::filesystem::path root = workRoot(scrapHome);
-    auto work = File::WorkDirectory::below(root, "url");
-    if (! work.has_value()) {
-        return std::unexpected(StoreNotWritable{ .path = std::move(work.error().path), .code = work.error().code });
-    }
-    return std::move(*work);
-}
 
 /**
  * Fetch the archive to @p archive and learn its SHA-256, checking it against
@@ -60,16 +40,11 @@ std::expected<std::string, UrlStoreError> fetchChecked(const UrlStoreRequest& re
     return std::move(*digest);
 }
 
-bool isHeld(const std::filesystem::path& entry)
-{
-    std::error_code ec;
-    return std::filesystem::exists(std::filesystem::symlink_status(entry, ec));
-}
-
 /**
- * Unpack @p archive in @p work and move what it holds to @p entry.
+ * Unpack @p archive in @p work and place what it holds as the entry of
+ * @p sha256.
  */
-std::expected<void, UrlStoreError> unpackAt(const UrlStoreRequest& request, const std::filesystem::path& archive, const std::filesystem::path& work, const std::filesystem::path& entry)
+std::expected<void, UrlStoreError> unpackAt(const UrlStoreRequest& request, const std::filesystem::path& archive, const std::filesystem::path& work, const SourceEntries& entries, const std::string& sha256)
 {
     const std::filesystem::path unpacked = work / "unpacked";
     std::error_code ec;
@@ -80,102 +55,79 @@ std::expected<void, UrlStoreError> unpackAt(const UrlStoreRequest& request, cons
     if (auto done = Archive::unpack(archive, unpacked, UnpackedSizeLimit); ! done.has_value()) {
         return std::unexpected(UrlNotUnpacked{ .url = request.url, .failure = std::move(done.error()) });
     }
-    std::filesystem::rename(unpacked, entry, ec);
-    if (ec) {
-        return std::unexpected(StoreNotWritable{ .path = entry, .code = ec });
+    if (auto placed = entries.place(unpacked, sha256); ! placed.has_value()) {
+        return std::unexpected(std::move(placed.error()));
     }
     return {};
 }
 
 /**
- * The places in the store for one run of obtainUrl.
- */
-struct Places {
-    std::filesystem::path entries;
-    std::filesystem::path work;
-    std::filesystem::path archive;
-};
-
-std::expected<File::FileLock, UrlStoreError> lockEntry(const Places& places, const std::string& sha256)
-{
-    const std::filesystem::path file = places.entries / (sha256 + ".lock");
-    auto lock = File::FileLock::acquire(file);
-    if (! lock.has_value()) {
-        return std::unexpected(StoreNotWritable{ .path = file, .code = lock.error() });
-    }
-    return std::move(*lock);
-}
-
-/**
  * Take the turn on @p sha256, and use what is held or fetch and place it.
  */
-std::expected<StoredUrl, UrlStoreError> obtainKnown(const UrlStoreRequest& request, const Places& places, const std::string& sha256)
+std::expected<StoredUrl, UrlStoreError> obtainKnown(const UrlStoreRequest& request, const SourceEntries& entries, const std::filesystem::path& work, const std::string& sha256)
 {
-    const auto lock = lockEntry(places, sha256);
+    const auto lock = entries.lock(sha256);
     if (! lock.has_value()) {
         return std::unexpected(lock.error());
     }
-    const std::filesystem::path entry = places.entries / sha256;
-    if (isHeld(entry)) {
-        return StoredUrl{ .directory = entry, .sha256 = sha256 };
+    if (! entries.holds(sha256)) {
+        const std::filesystem::path archive = work / "archive";
+        if (auto fetched = fetchChecked(request, archive); ! fetched.has_value()) {
+            return std::unexpected(std::move(fetched.error()));
+        }
+        if (auto placed = unpackAt(request, archive, work, entries, sha256); ! placed.has_value()) {
+            return std::unexpected(std::move(placed.error()));
+        }
     }
-    if (auto fetched = fetchChecked(request, places.archive); ! fetched.has_value()) {
-        return std::unexpected(std::move(fetched.error()));
-    }
-    if (auto placed = unpackAt(request, places.archive, places.work, entry); ! placed.has_value()) {
-        return std::unexpected(std::move(placed.error()));
-    }
-    return StoredUrl{ .directory = entry, .sha256 = sha256 };
+    return StoredUrl{ .directory = entries.entry(sha256), .sha256 = sha256 };
 }
 
 /**
  * Fetch to learn the SHA-256, then take the turn on it and place what was
  * fetched unless another placed it first.
  */
-std::expected<StoredUrl, UrlStoreError> obtainUnknown(const UrlStoreRequest& request, const Places& places)
+std::expected<StoredUrl, UrlStoreError> obtainUnknown(const UrlStoreRequest& request, const SourceEntries& entries, const std::filesystem::path& work)
 {
-    auto sha256 = fetchChecked(request, places.archive);
+    const std::filesystem::path archive = work / "archive";
+    auto sha256 = fetchChecked(request, archive);
     if (! sha256.has_value()) {
         return std::unexpected(std::move(sha256.error()));
     }
-    const auto lock = lockEntry(places, *sha256);
+    const auto lock = entries.lock(*sha256);
     if (! lock.has_value()) {
         return std::unexpected(lock.error());
     }
-    const std::filesystem::path entry = places.entries / *sha256;
-    if (! isHeld(entry)) {
-        if (auto placed = unpackAt(request, places.archive, places.work, entry); ! placed.has_value()) {
+    if (! entries.holds(*sha256)) {
+        if (auto placed = unpackAt(request, archive, work, entries, *sha256); ! placed.has_value()) {
             return std::unexpected(std::move(placed.error()));
         }
     }
-    return StoredUrl{ .directory = entry, .sha256 = std::move(*sha256) };
+    return StoredUrl{ .directory = entries.entry(*sha256), .sha256 = std::move(*sha256) };
 }
 
 }  // anonymous namespace
 
+std::optional<StoredUrl> heldUrl(const std::filesystem::path& scrapHome, const std::string& sha256)
+{
+    const SourceEntries entries{ scrapHome, "url" };
+    return entries.holds(sha256) ? std::optional{ StoredUrl{ .directory = entries.entry(sha256), .sha256 = sha256 } } : std::nullopt;
+}
+
 std::expected<StoredUrl, UrlStoreError> obtainUrl(const UrlStoreRequest& request)
 {
-    const std::filesystem::path entries = urlEntries(request.scrapHome);
-    File::discardAbandonedWork(workRoot(request.scrapHome), std::filesystem::file_time_type::clock::now());
-    // An entry appears whole by a rename and is never rewritten, so one held
-    // is used without the lock or a place to work.
-    if (request.sha256.has_value() && isHeld(entries / *request.sha256)) {
-        return StoredUrl{ .directory = entries / *request.sha256, .sha256 = *request.sha256 };
+    const SourceEntries entries{ request.scrapHome, "url" };
+    entries.discardAbandonedWork();
+    if (request.sha256.has_value() && entries.holds(*request.sha256)) {
+        return StoredUrl{ .directory = entries.entry(*request.sha256), .sha256 = *request.sha256 };
     }
-    std::error_code ec;
-    std::filesystem::create_directories(entries, ec);
-    if (ec) {
-        return std::unexpected(StoreNotWritable{ .path = entries, .code = ec });
-    }
-    const auto work = makeWork(request.scrapHome);
+    const auto work = entries.makeWork();
     if (! work.has_value()) {
         return std::unexpected(work.error());
     }
-    const Places places{ .entries = entries, .work = work->path(), .archive = work->path() / "archive" };
     if (request.sha256.has_value()) {
-        return obtainKnown(request, places, *request.sha256);
+        return obtainKnown(request, entries, work->path(), *request.sha256);
     }
-    return obtainUnknown(request, places);
+    return obtainUnknown(request, entries, work->path());
 }
 
 std::filesystem::path dependencyRoot(const std::filesystem::path& directory)

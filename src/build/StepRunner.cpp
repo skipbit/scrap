@@ -30,7 +30,7 @@ StepResult ProgramStepRunner::run(const BuildStep& step)
         std::filesystem::remove(step.directory / step.output, ec);
     }
 
-    auto completion = Process::runProgram(step.arguments, { .workingDirectory = step.directory, .capture = Process::OutputCapture::Combined, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt });
+    auto completion = Process::runProgram(step.arguments, { .workingDirectory = step.directory, .capture = Process::OutputCapture::Combined, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
     if (! completion.has_value()) {
         const std::filesystem::path failedPath = step.arguments.empty() ? std::filesystem::path{} : std::filesystem::path{ step.arguments.front() };
         return StepResult{

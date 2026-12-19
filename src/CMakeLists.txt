@@ -160,6 +160,15 @@ target_include_directories(scrap_tool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_tool PRIVATE scrap_process scrap_toolchain)
 scrap_apply_compile_settings(scrap_tool WARNINGS_AS_ERRORS)
 
+# Fetching commits of git repositories with the git command
+add_library(scrap_git STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/git/Submodules.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/git/driver/GitCommand.cpp
+)
+target_include_directories(scrap_git PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_git PRIVATE scrap_file scrap_process scrap_tool)
+scrap_apply_compile_settings(scrap_git WARNINGS_AS_ERRORS)
+
 # Running clang-format on the files of a project
 add_library(scrap_format STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/format/ClangFormat.cpp
@@ -235,14 +244,16 @@ target_include_directories(scrap_archive PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_archive PRIVATE scrap_file scrap_gz scrap_tar scrap_xz)
 scrap_apply_compile_settings(scrap_archive WARNINGS_AS_ERRORS)
 
-# Keeping the archives of URL dependencies below the scrap home
+# Keeping the sources of git and URL dependencies below the scrap home
 add_library(scrap_store STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/store/GitStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/store/SourceEntries.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/store/UrlStore.cpp
 )
 target_include_directories(scrap_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_store
-    PUBLIC scrap_archive scrap_fetch
-    PRIVATE scrap_digest scrap_file
+    PUBLIC scrap_archive scrap_fetch scrap_file scrap_git
+    PRIVATE scrap_digest
 )
 scrap_apply_compile_settings(scrap_store WARNINGS_AS_ERRORS)
 
@@ -292,6 +303,8 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CompilerChoice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/GitStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainNaming.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainListing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainListingFacts.cpp

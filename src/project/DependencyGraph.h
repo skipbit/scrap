@@ -24,6 +24,19 @@ struct FetchedArchive {
 };
 
 /**
+ * @brief The commit of a git repository a dependency is fetched as.
+ */
+struct FetchedCommit {
+    GitSource source;    ///< As the manifest that first asks for it declares it.
+    std::string commit;  ///< Its full id.
+};
+
+/**
+ * @brief What the files of a fetched dependency are.
+ */
+using FetchedContent = std::variant<FetchedArchive, FetchedCommit>;
+
+/**
  * @brief A dependency of the graph of a project, and what its build reads.
  */
 struct ResolvedDependency {
@@ -42,9 +55,8 @@ struct ResolvedDependency {
     /// Whether its standards are those of the project that declares it rather
     /// than its own.
     bool takesStandardsOfDeclarer = false;
-    std::optional<FetchedArchive> fetched;  ///< What it is unpacked from, when it is fetched.
-    /// The name of the fetched dependency whose archive holds it, when one
-    /// does.
+    std::optional<FetchedContent> fetched;  ///< What its files are, when it is fetched.
+    /// The name of the fetched dependency that holds it, when one does.
     std::optional<std::string> partOf;
 };
 
@@ -57,15 +69,20 @@ struct DependencyGraph {
 };
 
 /**
+ * @brief Where a dependency that is fetched comes from.
+ */
+using RemoteSource = std::variant<GitSource, UrlSource>;
+
+/**
  * @brief A dependency, and the project that asks for it.
  */
 struct DependencyRequest {
     std::string name;
     std::string requiredBy;  ///< The package name of the project whose manifest declares it.
     /// Where it was looked for, as ResolvedDependency::root names it; for one
-    /// fetched, where it is unpacked, or nothing before it is.
+    /// fetched, where its files are kept, or nothing before they are.
     std::filesystem::path path;
-    std::optional<std::string> url;  ///< Where it is fetched from, when it is.
+    std::optional<RemoteSource> remote;  ///< Where it is fetched from, when it is.
 };
 
 /**
@@ -77,26 +94,49 @@ struct UnpackedArchive {
 };
 
 /**
- * @brief What obtaining an archive was doing when it failed.
+ * @brief The files of a commit kept for a dependency.
+ */
+struct StoredCommit {
+    std::filesystem::path root;  ///< The root of the dependency, absolute.
+    std::string commit;          ///< Its full id.
+};
+
+/**
+ * @brief What obtaining the source of a dependency was doing when it failed.
  */
 enum class ObtainStep : std::uint8_t {
-    Fetch,  ///< Getting the archive the URL serves.
+    Fetch,  ///< Getting it from where it is served.
     Store,  ///< Keeping it on this machine.
 };
 
 /**
- * @brief Why an archive could not be obtained, in the words of its report.
+ * @brief Why the source of a dependency could not be obtained, in the words of
+ *        its report.
  */
-struct ArchiveNotObtained {
+struct SourceNotObtained {
     ObtainStep step = ObtainStep::Fetch;
     std::string reason;  ///< To follow "cannot fetch ...:" or "cannot store ...:".
+    std::string note;    ///< The lines that say more of the reason, each ending in a newline; often empty.
     std::string hint;    ///< The lines that say what to do next, each ending in a newline.
 };
 
 /**
  * @brief Obtains the archive a dependency is fetched as, unpacked.
  */
-using ArchiveObtainer = std::function<std::expected<UnpackedArchive, ArchiveNotObtained>(const DependencyRequest& request, const UrlSource& source)>;
+using ArchiveObtainer = std::function<std::expected<UnpackedArchive, SourceNotObtained>(const DependencyRequest& request, const UrlSource& source)>;
+
+/**
+ * @brief Obtains the commit a git dependency names, with its files in place.
+ */
+using CommitObtainer = std::function<std::expected<StoredCommit, SourceNotObtained>(const DependencyRequest& request, const GitSource& source)>;
+
+/**
+ * @brief What obtains the dependencies that are fetched.
+ */
+struct SourceObtainers {
+    ArchiveObtainer archive;
+    CommitObtainer commit;
+};
 
 /**
  * @brief The directory of the project itself cannot be resolved, so a
@@ -171,21 +211,21 @@ struct DependencyBuiltTwoWays {
 };
 
 /**
- * @brief The archive of a dependency could not be obtained.
+ * @brief The archive or the commit of a dependency could not be obtained.
  */
 struct DependencyNotFetched {
     DependencyRequest request;
-    ArchiveNotObtained failure;
+    SourceNotObtained failure;
 };
 
 /**
- * @brief A fetched dependency, or one its archive holds, declares a path
- *        outside the root of that archive.
+ * @brief A fetched dependency, or one it holds, declares a path outside its
+ *        root.
  */
 struct DependencyOutsideFetched {
     DependencyRequest request;
     std::string fetched;                ///< The name of the fetched dependency.
-    std::filesystem::path fetchedRoot;  ///< Where it is unpacked.
+    std::filesystem::path fetchedRoot;  ///< Where its files are kept.
 };
 
 /**
@@ -200,7 +240,6 @@ struct DependencyCycle {
  * @brief How a dependency is to be built that this version cannot build yet.
  */
 enum class UnbuiltKind : std::uint8_t {
-    Git,
     Cmake,
 };
 
@@ -209,7 +248,7 @@ enum class UnbuiltKind : std::uint8_t {
  */
 struct DependencyNotBuiltYet {
     DependencyRequest request;
-    UnbuiltKind kind = UnbuiltKind::Git;
+    UnbuiltKind kind = UnbuiltKind::Cmake;
 };
 
 /**
@@ -231,7 +270,8 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
 
 /**
  * @brief Read the dependencies of a project, and theirs, from the
- *        directories they name or the archives they are fetched as.
+ *        directories they name or the archives and commits they are
+ *        fetched as.
  *
  * A path is taken against the root of the project that declares it. A
  * dependency with a definition is built from the sources it lists, at the
@@ -239,20 +279,21 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
  * a manifest it has must name it. Any other dependency is a scrap project
  * whose package name is the name it is asked for by and that builds one
  * library. One name names one project in the whole graph, the project itself
- * among them, compared by where the file system resolves it, or by its URL
- * and the SHA-256 of its archive, and every declaration of a name builds it
- * the same way. Each archive is obtained once, when its name is first asked
- * for. A path that a fetched dependency, or one its archive holds, declares
- * must be inside the root of that archive, and names a part of it.
+ * among them, compared by where the file system resolves it, by its URL and
+ * the SHA-256 of its archive, or by its repository and the tag, branch or
+ * commit named, and every declaration of a name builds it the same way. Each
+ * archive and commit is obtained once, when its name is first asked for. A
+ * path that a fetched dependency, or one it holds, declares must be inside
+ * the root of the fetched one, and names a part of it.
  *
  * @param projectRoot The root of the project, absolute.
  * @param manifest Its manifest.
- * @param obtainArchive What obtains the archive of each fetched dependency.
+ * @param obtainers What obtains each fetched dependency.
  * @return The dependencies, each after those it uses, or the first reason
  *         the graph cannot be resolved.
  */
 [[nodiscard]] std::expected<DependencyGraph, DependencyGraphError> resolveDependencyGraph(const std::filesystem::path& projectRoot,
                                                                                           const Manifest& manifest,
-                                                                                          const ArchiveObtainer& obtainArchive);
+                                                                                          const SourceObtainers& obtainers);
 
 }  // namespace scrap::Project

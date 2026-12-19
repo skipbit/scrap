@@ -2,6 +2,7 @@
 
 #include "command/DependencyDiagnostic.h"
 #include "command/DependencyFetch.h"
+#include "command/DependencyOptions.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "project/DependencyGraph.h"
@@ -43,8 +44,9 @@ std::expected<Project::TargetSources, int> collectedLibraryTarget(const Project:
 
 /**
  * The library target of @p dependency with its sources, placed where the
- * dependency is. Sources that cannot be decided, or a library left with
- * nothing to build it from, are reported.
+ * dependency is. Sources that cannot be decided, or a scrap project left with
+ * nothing to build its library from, are reported; a definition that lists no
+ * sources describes a library of headers alone.
  */
 std::expected<Project::TargetSources, int> libraryTargetOf(const Project::LoadedProject& project,
                                                            const Project::ResolvedDependency& dependency,
@@ -55,7 +57,7 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
         return std::unexpected(library.error());
     }
     Project::TargetSources entry = std::move(*library);
-    if (entry.sources.empty()) {
+    if (entry.sources.empty() && ! dependency.listedSources.has_value()) {
         std::cerr << renderLibraryWithoutSources(entry.target.name);
         return std::unexpected(1);
     }
@@ -66,16 +68,23 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
 
 std::expected<std::vector<Project::TargetSources>, int> withDependencies(const RuntimeEnvironment& env,
                                                                          const Project::LoadedProject& project,
-                                                                         std::vector<Project::TargetSources> targets)
+                                                                         std::vector<Project::TargetSources> targets,
+                                                                         const DependencyOptions& options)
 {
-    const auto locked = Project::loadLockfile(project.root);
-    if (! locked.has_value()) {
-        std::cerr << renderLockfileError(locked.error());
+    const auto loaded = Project::loadLockfile(project.root);
+    if (! loaded.has_value()) {
+        std::cerr << renderLockfileError(loaded.error());
         return std::unexpected(1);
     }
-    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, archiveObtainerFor(env, locked->value_or(Project::Lockfile{})));
+    const Project::Lockfile before = loaded->value_or(Project::Lockfile{});
+    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, sourceObtainersFor(env, before, options));
     if (! graph.has_value()) {
         std::cerr << renderDependencyGraphError(graph.error());
+        return std::unexpected(1);
+    }
+    const Project::Lockfile after = Project::lockfileOf(*graph);
+    if (options.locked && (after != before)) {
+        std::cerr << renderLockfileOutdated(before, after);
         return std::unexpected(1);
     }
 
@@ -88,7 +97,10 @@ std::expected<std::vector<Project::TargetSources>, int> withDependencies(const R
         targets.push_back(std::move(*library));
     }
 
-    if (const std::error_code stored = Project::storeLockfile(project.root, Project::lockfileOf(*graph)); stored) {
+    if (options.locked) {
+        return targets;
+    }
+    if (const std::error_code stored = Project::storeLockfile(project.root, after); stored) {
         std::cerr << renderLockfileWriteFailure(stored);
         return std::unexpected(1);
     }

@@ -6,6 +6,7 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
+#include "command/DependencyOptions.h"
 #include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
 #include "command/HelpRenderer.h"
@@ -240,6 +241,16 @@ OptionDef targetNameOption(const std::string_view name, std::string description)
 }
 
 /**
+ * Add to @p entry the options that say what obtaining the dependencies may
+ * not do.
+ */
+void addDependencyOptions(CommandEntry& entry)
+{
+    entry.spec.options.named.push_back(flagOption(LockedOption, "Fail if scrap.lock has to be updated"));
+    entry.spec.options.named.push_back(flagOption(OfflineOption, "Fail if a dependency has to be fetched"));
+}
+
+/**
  * Create the entry for "build", which takes an optional path into the project,
  * whether to build for release, the one target to build, and how many steps
  * run at once.
@@ -252,6 +263,7 @@ CommandEntry makeBuildEntry()
     entry.spec.options.named.push_back(releaseFlag("Build with the release profile"));
     entry.spec.options.named.push_back(targetNameOption(TargetOption, "Build only this target"));
     entry.spec.options.named.push_back(jobsOption("Run this many build steps at once"));
+    addDependencyOptions(entry);
     return entry;
 }
 
@@ -299,6 +311,7 @@ CommandEntry makeCheckEntry()
     });
     entry.spec.options.named.push_back(releaseFlag("Analyze with the commands of the release profile"));
     entry.spec.options.named.push_back(jobsOption("Analyze this many files at once"));
+    addDependencyOptions(entry);
     return entry;
 }
 
@@ -316,6 +329,7 @@ CommandEntry makeRunEntry()
     entry.spec.options.named.push_back(releaseFlag("Build and run with the release profile"));
     entry.spec.options.named.push_back(targetNameOption(BinOption, "Run this executable"));
     entry.spec.options.named.push_back(jobsOption("Run this many build steps at once"));
+    addDependencyOptions(entry);
     entry.spec.options.trailing = TrailingDef{ .name = "args", .description = "Arguments passed to the program" };
     return entry;
 }

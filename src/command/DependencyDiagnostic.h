@@ -2,6 +2,7 @@
 
 #include "project/DependencyGraph.h"
 #include "project/LanguageStandard.h"
+#include "project/Lockfile.h"
 #include "project/ManifestError.h"
 #include "project/SourceCollector.h"
 
@@ -42,6 +43,24 @@ namespace scrap::Command {
  * @return Text for standard error, each line ending in a newline.
  */
 [[nodiscard]] std::string renderLockfileWriteFailure(const std::error_code& code);
+
+/**
+ * @brief Describe that scrap.lock has to be updated while it is locked, with
+ *        the dependencies it does not hold as the project has them.
+ *
+ * @param before What scrap.lock holds.
+ * @param after What it would hold, which differs.
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after);
+
+/**
+ * @brief The hint that scrap.lock is updated by running the command once
+ *        without --locked.
+ *
+ * @return One line for standard error, ending in a newline.
+ */
+[[nodiscard]] std::string lockedHint();
 
 /**
  * @brief Describe a standard the project of a dependency states that the

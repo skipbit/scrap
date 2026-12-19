@@ -30,4 +30,10 @@ inline constexpr std::string_view Sha256Prefix = "sha256:";
  */
 [[nodiscard]] std::optional<std::string> sha256HexOf(std::string_view digest);
 
+/**
+ * @brief Whether @p text is the full id of a git commit: 40 lowercase
+ *        hexadecimal digits, or 64 in a repository that uses SHA-256.
+ */
+[[nodiscard]] bool isCommitId(std::string_view text);
+
 }  // namespace scrap::Digest

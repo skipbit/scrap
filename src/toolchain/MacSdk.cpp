@@ -30,7 +30,7 @@ constexpr std::size_t XcrunOutputLimit = 4096;
 std::optional<std::filesystem::path> askXcrunForSdkPath()
 {
     const std::vector<std::string> arguments{ "/usr/bin/xcrun", "--show-sdk-path" };
-    const auto answer = askProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = XcrunTimeout, .outputLimit = XcrunOutputLimit });
+    const auto answer = askProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = XcrunTimeout, .outputLimit = XcrunOutputLimit, .environment = {} });
     if (! answer.has_value()) {
         return std::nullopt;
     }

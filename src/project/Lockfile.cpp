@@ -3,6 +3,7 @@
 #include "digest/DigestText.h"
 #include "file/WholeFile.h"
 #include "project/DependencyGraph.h"
+#include "project/DependencyParser.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
 #include "toolchain/driver/TomlText.h"
@@ -33,7 +34,7 @@ constexpr std::array<std::string_view, 2> KnownLockfileKeys{ "version", "depende
 constexpr std::array<std::string_view, 3> LockedSourceKeys{ "git", "url", "path" };
 
 /// Keys of one dependency of the lockfile.
-constexpr std::array<std::string_view, 6> KnownLockedKeys{ "name", "git", "commit", "url", "hash", "path" };
+constexpr std::array<std::string_view, 9> KnownLockedKeys{ "name", "git", "tag", "branch", "rev", "commit", "url", "hash", "path" };
 
 /**
  * Reject a version of the lockfile other than LockfileVersion, with the
@@ -76,34 +77,34 @@ std::expected<LockedDependency, ManifestError> parseLocked(const std::filesystem
     }
     LockedDependency locked{ .name = std::move(name->value), .source = LockedPath{} };
 
-    const auto pair = [&](const std::string_view source, const std::string_view fixedBy) -> std::expected<std::pair<std::string, std::string>, ManifestError> {
-        auto where = requireString(file, table, "dependency", source);
-        if (! where.has_value()) {
-            return std::unexpected(where.error());
-        }
-        auto fixed = requireString(file, table, "dependency", fixedBy);
-        if (! fixed.has_value()) {
-            return std::unexpected(fixed.error());
-        }
-        return std::pair{ std::move(where->value), std::move(fixed->value) };
-    };
     if (table.contains("git")) {
-        auto git = pair("git", "commit");
-        if (! git.has_value()) {
-            return std::unexpected(git.error());
+        auto source = parseGitSource(file, table, "dependency");
+        if (! source.has_value()) {
+            return std::unexpected(source.error());
         }
-        locked.source = LockedGit{ .repository = std::move(git->first), .commit = std::move(git->second) };
+        auto commit = requireString(file, table, "dependency", "commit");
+        if (! commit.has_value()) {
+            return std::unexpected(commit.error());
+        }
+        if (! Digest::isCommitId(commit->value)) {
+            return std::unexpected(errorAt(file, *commit->node, "dependency.commit", "must be 40 or 64 lowercase hexadecimal digits"));
+        }
+        locked.source = LockedGit{ .source = std::move(*source), .commit = std::move(commit->value) };
         return locked;
     }
     if (table.contains("url")) {
-        auto url = pair("url", "hash");
+        auto url = requireString(file, table, "dependency", "url");
         if (! url.has_value()) {
             return std::unexpected(url.error());
         }
-        if (! Digest::isSha256Digest(url->second)) {
-            return std::unexpected(errorAt(file, *table.get("hash"), "dependency.hash", "must be sha256: followed by 64 lowercase hexadecimal digits"));
+        auto hash = requireString(file, table, "dependency", "hash");
+        if (! hash.has_value()) {
+            return std::unexpected(hash.error());
         }
-        locked.source = LockedUrl{ .url = std::move(url->first), .hash = std::move(url->second) };
+        if (! Digest::isSha256Digest(hash->value)) {
+            return std::unexpected(errorAt(file, *hash->node, "dependency.hash", "must be sha256: followed by 64 lowercase hexadecimal digits"));
+        }
+        locked.source = LockedUrl{ .url = std::move(url->value), .hash = std::move(hash->value) };
         return locked;
     }
     auto path = requireString(file, table, "dependency", "path");
@@ -150,7 +151,10 @@ toml::table tableOf(const LockedDependency& dependency)
 {
     toml::table table{ { "name", dependency.name } };
     if (const auto* git = std::get_if<LockedGit>(&dependency.source); git != nullptr) {
-        table.insert("git", git->repository);
+        table.insert("git", git->source.repository);
+        if (const auto key = gitPointKeyOf(git->source.point); key.has_value()) {
+            table.insert(*key, git->source.pointName);
+        }
         table.insert("commit", git->commit);
     } else if (const auto* url = std::get_if<LockedUrl>(&dependency.source); url != nullptr) {
         table.insert("url", url->url);
@@ -196,6 +200,19 @@ std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, const std::s
     return Digest::sha256HexOf(archive->hash);
 }
 
+std::optional<std::string> lockedCommitOf(const Lockfile& lockfile, const std::string_view name, const GitSource& source)
+{
+    const auto locked = std::ranges::find(lockfile.dependencies, name, &LockedDependency::name);
+    if (locked == lockfile.dependencies.end()) {
+        return std::nullopt;
+    }
+    const auto* git = std::get_if<LockedGit>(&locked->source);
+    if (git == nullptr || git->source != source) {
+        return std::nullopt;
+    }
+    return git->commit;
+}
+
 Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
@@ -203,11 +220,16 @@ Lockfile lockfileOf(const DependencyGraph& graph)
         if (dependency.partOf.has_value()) {
             continue;
         }
+        LockedDependency locked{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } };
         if (dependency.fetched.has_value()) {
-            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedUrl{ .url = dependency.fetched->url, .hash = Digest::sha256Digest(dependency.fetched->sha256) } });
-        } else {
-            lockfile.dependencies.push_back(LockedDependency{ .name = dependency.name, .source = LockedPath{ .path = dependency.root } });
+            if (const auto* git = std::get_if<FetchedCommit>(&*dependency.fetched); git != nullptr) {
+                locked.source = LockedGit{ .source = git->source, .commit = git->commit };
+            } else {
+                const auto& archive = std::get<FetchedArchive>(*dependency.fetched);
+                locked.source = LockedUrl{ .url = archive.url, .hash = Digest::sha256Digest(archive.sha256) };
+            }
         }
+        lockfile.dependencies.push_back(std::move(locked));
     }
     std::ranges::sort(lockfile.dependencies, {}, &LockedDependency::name);
     return lockfile;

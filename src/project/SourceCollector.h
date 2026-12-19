@@ -70,6 +70,12 @@ struct TargetSources {
 [[nodiscard]] LibraryName libraryNameOf(const TargetSources& entry);
 
 /**
+ * @brief Whether @p entry is a library that is archived and linked: one of
+ *        headers alone gives what uses it its public settings and no more.
+ */
+[[nodiscard]] bool isArchived(const TargetSources& entry);
+
+/**
  * @brief A declared file is a source below src/ reached under another path.
  *
  * A spelling that differs only in case, on a file system that ignores case,

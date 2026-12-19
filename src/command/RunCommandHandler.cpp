@@ -1,6 +1,7 @@
 #include "command/RunCommandHandler.h"
 
 #include "command/BuildProgress.h"
+#include "command/DependencyOptions.h"
 #include "command/InvocationContext.h"
 #include "command/ProjectArgument.h"
 #include "command/ProjectBuild.h"
@@ -72,7 +73,7 @@ int RunCommandHandler::execute(const InvocationContext& ctx)
     }
     const std::string name = requested.value_or(executables.front());
 
-    const auto built = buildProject(*ctx.env, *project, requestedProfile(ctx.options), name, requestedJobs(ctx.options));
+    const auto built = buildProject(*ctx.env, *project, requestedProfile(ctx.options), name, requestedJobs(ctx.options), requestedDependencyOptions(ctx.options));
     if (! built.has_value()) {
         return BuildFailedExitCode;
     }
@@ -88,7 +89,8 @@ int RunCommandHandler::execute(const InvocationContext& ctx)
                                                   .capture = Process::OutputCapture::Terminal,
                                                   .group = Process::ProcessGroup::Caller,
                                                   .timeout = std::nullopt,
-                                                  .outputLimit = std::nullopt });
+                                                  .outputLimit = std::nullopt,
+                                                  .environment = {} });
     if (! completion.has_value()) {
         std::cerr << renderExecutableNotStarted(program, completion.error());
         return 1;

@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+using scrap::Digest::isCommitId;
 using scrap::Digest::isSha256Digest;
 using scrap::Digest::isSha256Hex;
 using scrap::Digest::sha256Digest;
@@ -68,4 +69,19 @@ TEST(DigestTextTest, TakesNoDigitsOutOfTextThatIsNotADigest)
     EXPECT_EQ(sha256HexOf("sha256:" + std::string(63, 'a')), std::nullopt);
     EXPECT_EQ(sha256HexOf("sha256:" + std::string(64, 'A')), std::nullopt);
     EXPECT_EQ(sha256HexOf(""), std::nullopt);
+}
+
+/**
+ * The id of a commit is 40 lowercase hexadecimal digits, or 64 where the
+ * repository uses SHA-256.
+ */
+TEST(DigestTextTest, CommitIdsHaveFortyOrSixtyFourDigits)
+{
+    EXPECT_TRUE(isCommitId("0123456789abcdef0123456789abcdef01234567"));
+    EXPECT_TRUE(isCommitId(std::string(64, 'a')));
+    EXPECT_FALSE(isCommitId(std::string(39, 'a')));
+    EXPECT_FALSE(isCommitId(std::string(41, 'a')));
+    EXPECT_FALSE(isCommitId(std::string(40, 'A')));
+    EXPECT_FALSE(isCommitId(std::string(39, 'a') + "g"));
+    EXPECT_FALSE(isCommitId(""));
 }

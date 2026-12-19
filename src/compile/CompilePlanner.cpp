@@ -359,7 +359,7 @@ std::vector<ArchiveCommand> planArchiveCommands(const BuildSettings& settings,
 {
     std::vector<ArchiveCommand> commands;
     for (const Project::TargetSources& entry : targets) {
-        if (entry.target.kind != Project::TargetKind::Library) {
+        if (! Project::isArchived(entry)) {
             continue;
         }
         const std::filesystem::path output = libraryFileOf(settings, entry);
@@ -398,7 +398,9 @@ std::vector<LinkCommand> planLinkCommands(const BuildSettings& settings, const s
             inputs.emplace_back(object);
         }
         for (const Project::TargetSources* library : librariesNamed(entry.links, targets)) {
-            inputs.push_back(libraryFileOf(settings, *library));
+            if (Project::isArchived(*library)) {
+                inputs.push_back(libraryFileOf(settings, *library));
+            }
         }
         for (const std::filesystem::path& input : inputs) {
             arguments.push_back(input.string());

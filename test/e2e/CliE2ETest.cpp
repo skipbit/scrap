@@ -4,6 +4,7 @@
 
 #include "digest/Sha256.h"
 #include "support/FakeOciRegistry.h"
+#include "support/GitTestRepository.h"
 #include "support/HttpTestServer.h"
 #include "support/StoredGz.h"
 #include "support/StoredXz.h"
@@ -909,7 +910,9 @@ TEST_F(CliE2ETest, HelpNamesTheValueAnOptionTakes)
     EXPECT_EQ(build.exitCode, 0);
     EXPECT_NE(build.stdoutText.find("\n    --release          Build with the release profile\n"
                                     "    --target <name>    Build only this target\n"
-                                    "    -j, --jobs <n>     Run this many build steps at once\n"),
+                                    "    -j, --jobs <n>     Run this many build steps at once\n"
+                                    "    --locked           Fail if scrap.lock has to be updated\n"
+                                    "    --offline          Fail if a dependency has to be fetched\n"),
               std::string::npos)
         << build.stdoutText;
     ASSERT_TRUE(run.exitedNormally);
@@ -6772,4 +6775,322 @@ TEST_F(CliE2ETest, BuildsAPathInsideAFetchedDependencyAsPartOfIt)
     EXPECT_NE(stopped.exitCode, 0);
     EXPECT_NE(stopped.stderrText.find("' is outside the fetched dependency 'mylib'\n"), std::string::npos) << stopped.stderrText;
     EXPECT_NE(stopped.stderrText.find("error: the dependency 'core' of 'mylib' at '"), std::string::npos) << stopped.stderrText;
+}
+
+namespace {
+
+/**
+ * Commit, in @p repository, the library mylib with @p dependencies added to
+ * its manifest and an answer that is @p answer.
+ */
+std::string commitMylib(const scrap::TestSupport::GitTestRepository& repository, const std::string& answer, const std::string& dependencies = {})
+{
+    repository.write("scrap.toml", std::string{ MylibManifest } + dependencies);
+    repository.write("include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    repository.write("src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { return " + answer + "; } }\n");
+    return repository.commit();
+}
+
+/**
+ * The lines of scrap.lock for the dependency @p name at @p commit of
+ * @p repository, where @p point is what names it, such as tag = 'v1'.
+ */
+std::string lockedGit(const std::string& name, const scrap::TestSupport::GitTestRepository& repository, const std::string& commit, const std::string& point)
+{
+    const bool isBranch = point.starts_with("branch");
+    return "\n[[dependency]]\n" + (isBranch ? point + "\n" : std::string{}) + "commit = '" + commit + "'\ngit = '" + repository.url() + "'\nname = '" + name + "'\n" + (isBranch ? std::string{} : point + "\n");
+}
+
+}  // namespace
+
+/**
+ * A library of headers alone at a tag and a scrap project on a branch are
+ * fetched with git and built, and scrap.lock fixes the commit of each. The
+ * one on the branch stays at its commit when the branch moves, also while
+ * the other is moved to another tag.
+ */
+TEST_F(CliE2ETest, BuildsDependenciesFetchedWithGit)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string mylibCommit = commitMylib(mylib, "42");
+    const scrap::TestSupport::GitTestRepository headers{ _root / "headers.git" };
+    headers.write("include/headers/value.h", "#define HEADERS_VALUE 1\n");
+    const std::string first = headers.commit();
+    headers.git("tag -a -m first v1");
+    const auto declare = [&](const std::string& tag) {
+        writeFile("app/scrap.toml",
+                  std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n" + "[dependencies.headers]\ngit = \"" + headers.url() + "\"\ntag = \"" + tag + "\"\n[dependencies.headers.lib.public]\ninclude-dirs = [\"include\"]\n");
+    };
+    declare("v1");
+    writeFile("app/src/main.cpp", "#include <headers/value.h>\n" + std::string{ MylibUser } + "static_assert(HEADERS_VALUE > 0);\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    const std::string mylibLocked = lockedGit("mylib", mylib, mylibCommit, "branch = 'main'");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + lockedGit("headers", headers, first, "tag = 'v1'") + mylibLocked);
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+
+    commitMylib(mylib, "0");
+    headers.write("include/headers/value.h", "#define HEADERS_VALUE 2\n");
+    const std::string second = headers.commit();
+    headers.git("tag v2");
+    declare("v2");
+    auto moved = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(moved.exitedNormally) << moved.stderrText;
+    ASSERT_EQ(moved.exitCode, 0) << moved.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + lockedGit("headers", headers, second, "tag = 'v2'") + mylibLocked);
+    ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
+ * A repository that is not there is reported with what git wrote, and a
+ * missing git command with how to go on.
+ */
+TEST_F(CliE2ETest, ReportsAGitDependencyItCannotFetch)
+{
+    const std::string url = "file://" + (_root / "nowhere").string();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + url + "\", tag = \"v1\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto missing = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(missing.exitedNormally) << missing.stderrText;
+    EXPECT_EQ(missing.exitCode, 1);
+    EXPECT_NE(missing.stderrText.find("error: cannot fetch the dependency 'mylib' of 'app' from '" + url + "' at tag 'v1': git exited with status 128\nnote: git wrote:\n"), std::string::npos) << missing.stderrText;
+    EXPECT_NE(missing.stderrText.find("hint: check that git ls-remote '" + url + "' succeeds\n"), std::string::npos) << missing.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(app / "build" / "debug" / "bin"));
+
+    std::filesystem::create_directories(_root / "empty");
+    auto without = runScrap({ "build" }, { realCompiler(), "PATH=" + (_root / "empty").string() }, app, BuildTimeout);
+
+    ASSERT_TRUE(without.exitedNormally) << without.stderrText;
+    EXPECT_EQ(without.exitCode, 1);
+    EXPECT_NE(without.stderrText.find("at tag 'v1': there is no git command on PATH\nhint: install git, and run the command again\n"), std::string::npos) << without.stderrText;
+}
+
+/**
+ * Two dependencies that ask for one name at two commits stop the build,
+ * which says what each asked for.
+ */
+TEST_F(CliE2ETest, ReportsAGitDependencyAskedForAtTwoCommits)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string first = commitMylib(mylib, "1");
+    const std::string second = commitMylib(mylib, "2");
+    const auto writeUser = [&](const std::string& name, const std::string& commit) {
+        writeFile(name + "/scrap.toml", "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"" + name + "\"\n\n[dependencies]\nmylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+        writeFile(name + "/src/" + name + ".cpp", "int " + name + "() { return 0; }\n");
+    };
+    writeUser("x", first);
+    writeUser("y", second);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "x = { path = \"../x\" }\ny = { path = \"../y\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    EXPECT_EQ(result.exitCode, 1);
+    const std::string from = "' from '" + mylib.url() + "' at commit '";
+    EXPECT_NE(result.stderrText.find("error: the name 'mylib' names two projects: the dependency 'mylib' of 'x" + from + first + "', and the dependency 'mylib' of 'y" + from + second + "'\n"), std::string::npos) << result.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(app / "build" / "debug" / "bin"));
+}
+
+/**
+ * The submodules of a git dependency come with it, every file as git records
+ * it, and scrap.lock fixes the commit of the dependency alone.
+ */
+TEST_F(CliE2ETest, BuildsAGitDependencyWithASubmodule)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository part{ _root / "part.git" };
+    part.write("include/part/value.h", "#define PART_VALUE 42\n");
+    const std::string partCommit = part.commit();
+    const scrap::TestSupport::GitTestRepository whole{ _root / "whole.git" };
+    whole.write(".gitattributes", "* text eol=crlf\n");
+    whole.write(".gitmodules", "[submodule \"part\"]\n\tpath = deps/part\n\turl = ../part.git\n");
+    whole.write("include/whole/value.h", "#include <part/value.h>\n");
+    whole.git("add .gitattributes .gitmodules include");
+    whole.git("update-index --add --cacheinfo 160000," + partCommit + ",deps/part");
+    whole.git("commit -q -m whole");
+    const std::string commit = whole.git("rev-parse HEAD");
+    writeFile(".gitconfig", "[protocol \"file\"]\n\tallow = always\n");
+    writeFile("app/scrap.toml",
+              std::string{ AppManifest } + "[dependencies.whole]\ngit = \"" + whole.url() + "\"\n[dependencies.whole.lib.public]\ninclude-dirs = [\"include\", \"deps/part/include\"]\n");
+    writeFile("app/src/main.cpp", "#include <whole/value.h>\nint main() { return PART_VALUE == 42 ? 0 : 1; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler(), "GIT_CONFIG_GLOBAL=" + (_root / ".gitconfig").string() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\ncommit = '" + commit + "'\ngit = '" + whole.url() + "'\nname = 'whole'\n");
+    EXPECT_EQ(readFile("sources/git/" + commit + "/include/whole/value.h"), "#include <part/value.h>\n");
+    auto ran = runProgram({ (app / "build" / "debug" / "bin" / "app").string() }, {}, app);
+    ASSERT_TRUE(ran.exitedNormally);
+    EXPECT_EQ(ran.exitCode, 0);
+}
+
+/**
+ * A path a git dependency declares inside its repository is built as a part
+ * of it, with no line of its own in scrap.lock; one outside stops the build,
+ * naming the declaration.
+ */
+TEST_F(CliE2ETest, BuildsAPathInsideAGitDependencyAsPartOfIt)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("libs/core/scrap.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"core\"\n");
+    mylib.write("libs/core/include/core/half.h", "namespace core { int half(); }\n");
+    mylib.write("libs/core/src/half.cpp", "#include <core/half.h>\nnamespace core { int half() { return 21; } }\n");
+    mylib.write("src/twice.cpp", "#include <core/half.h>\nint twice() { return core::half() * 2; }\n");
+    const std::string inside = commitMylib(mylib, "42", "\n[dependencies]\ncore = { path = \"libs/core\" }\n");
+    const std::string outside = commitMylib(mylib, "42", "\n[dependencies]\nother = { path = \"../other\" }\n");
+    const auto declare = [&](const std::string& commit) {
+        writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+    };
+    declare(inside);
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto result = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(result.exitedNormally) << result.stderrText;
+    ASSERT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + lockedGit("mylib", mylib, inside, "rev = '" + inside + "'"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(app / "build" / "debug" / "deps" / "core" / "lib" / "libcore.a"));
+
+    declare(outside);
+    auto stopped = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(stopped.exitedNormally) << stopped.stderrText;
+    EXPECT_EQ(stopped.exitCode, 1);
+    EXPECT_NE(stopped.stderrText.find("error: the dependency 'other' of 'mylib' at '"), std::string::npos) << stopped.stderrText;
+    EXPECT_NE(stopped.stderrText.find("' is outside the fetched dependency 'mylib'\n"), std::string::npos) << stopped.stderrText;
+}
+
+/**
+ * Two projects that build at once with one git dependency the store does not
+ * hold both build it, from the commit scrap.lock names.
+ */
+TEST_F(CliE2ETest, BuildsTwoProjectsWithOneGitDependencyAtOnce)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    for (const std::string project : { "one", "two" }) {
+        writeFile(project + "/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\" }\n");
+        writeFile(project + "/src/main.cpp", MylibUser);
+    }
+    ProcessOutput one;
+    ProcessOutput two;
+
+    std::thread first([&] {
+        one = runScrap({ "build" }, { realCompiler() }, _root / "one", BuildTimeout);
+    });
+    std::thread second([&] {
+        two = runScrap({ "build" }, { realCompiler() }, _root / "two", BuildTimeout);
+    });
+    first.join();
+    second.join();
+
+    EXPECT_EQ(one.exitCode, 0) << one.stderrText;
+    EXPECT_EQ(two.exitCode, 0) << two.stderrText;
+    const std::string lockfile = "version = 1\n\n[[dependency]]\ncommit = '" + commit + "'\ngit = '" + mylib.url() + "'\nname = 'mylib'\n";
+    EXPECT_EQ(readFile("one/scrap.lock"), lockfile);
+    EXPECT_EQ(readFile("two/scrap.lock"), lockfile);
+    EXPECT_TRUE(std::filesystem::is_directory(_root / "sources" / "git" / commit));
+}
+
+/**
+ * With --locked, a build, a run and a check stop before compiling while
+ * scrap.lock is not as the project has its dependencies, and leave it as it
+ * is; they go on once it is.
+ */
+TEST_F(CliE2ETest, StopsWhenALockedLockfileHasToBeUpdated)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    commitMylib(mylib, "42");
+    mylib.git("tag v1");
+    mylib.git("tag v2");
+    const auto declare = [&](const std::string& tag) {
+        writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", tag = \"" + tag + "\" }\n");
+    };
+    declare("v1");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    for (const std::string command : { "build", "run", "check" }) {
+        auto unlocked = runScrap({ command, "--locked" }, { realCompiler() }, app, BuildTimeout);
+
+        ASSERT_TRUE(unlocked.exitedNormally) << unlocked.stderrText;
+        EXPECT_NE(unlocked.exitCode, 0) << command;
+        EXPECT_NE(unlocked.stderrText.find("at tag 'v1': scrap.lock does not fix it, and --locked forbids updating that file\n"), std::string::npos) << command << unlocked.stderrText;
+    }
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+    EXPECT_FALSE(std::filesystem::exists(app / "build"));
+
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+    auto locked = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 0) << locked.stderrText;
+
+    declare("v2");
+    auto moved = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(moved.exitCode, 1);
+    EXPECT_NE(moved.stderrText.find("at tag 'v2': scrap.lock does not fix it"), std::string::npos) << moved.stderrText;
+
+    writeFile("app/scrap.toml", AppManifest);
+    auto removed = runScrap({ "build", "--locked" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(removed.exitCode, 1);
+    EXPECT_NE(removed.stderrText.find("note: it holds 'mylib', which the project no longer has\n"), std::string::npos) << removed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+}
+
+/**
+ * With --offline, a build, a run and a check stop before compiling while a
+ * dependency has to be fetched. Once the store holds it, they go on, as does
+ * another project that names the same commit, though the repository is gone.
+ */
+TEST_F(CliE2ETest, StopsWhenADependencyHasToBeFetchedOffline)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    const std::string dependency = "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n";
+    for (const std::string project : { "app", "other" }) {
+        writeFile(project + "/scrap.toml", std::string{ AppManifest } + dependency);
+        writeFile(project + "/src/main.cpp", MylibUser);
+    }
+    const std::filesystem::path app = _root / "app";
+
+    for (const std::string command : { "build", "run", "check" }) {
+        auto stopped = runScrap({ command, "--offline" }, { realCompiler() }, app, BuildTimeout);
+
+        ASSERT_TRUE(stopped.exitedNormally) << stopped.stderrText;
+        EXPECT_NE(stopped.exitCode, 0) << command;
+        EXPECT_NE(stopped.stderrText.find(": it is not kept on this machine, and --offline forbids using the network\n"), std::string::npos) << command << stopped.stderrText;
+    }
+    EXPECT_FALSE(std::filesystem::exists(app / "build"));
+
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+    std::filesystem::rename(_root / "mylib.git", _root / "moved.git");
+    for (const std::string project : { "app", "other" }) {
+        auto ran = runScrap({ "run", "--offline" }, { realCompiler() }, _root / project, BuildTimeout);
+
+        ASSERT_TRUE(ran.exitedNormally) << ran.stderrText;
+        EXPECT_EQ(ran.exitCode, 0) << project << ran.stderrText;
+    }
 }

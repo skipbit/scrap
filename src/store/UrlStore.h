@@ -2,12 +2,12 @@
 
 #include "archive/Archive.h"
 #include "fetch/UrlFetch.h"
+#include "store/SourceEntries.h"
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <variant>
 
 namespace scrap::Store {
@@ -56,15 +56,13 @@ struct UrlNotUnpacked {
     Archive::NotUnpacked failure;
 };
 
-/**
- * @brief Something in the store could not be made, read or moved.
- */
-struct StoreNotWritable {
-    std::filesystem::path path;
-    std::error_code code;
-};
-
 using UrlStoreError = std::variant<UrlNotFetched, UrlHashMismatch, UrlNotUnpacked, StoreNotWritable>;
+
+/**
+ * @brief The archive whose SHA-256 is @p sha256 in the store below
+ *        @p scrapHome, or nothing when the store does not hold it.
+ */
+[[nodiscard]] std::optional<StoredUrl> heldUrl(const std::filesystem::path& scrapHome, const std::string& sha256);
 
 /**
  * @brief The archive at a URL, unpacked in the store below the scrap home,

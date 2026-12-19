@@ -5,10 +5,12 @@
 #include "project/DependencyGraph.h"
 #include "project/LanguageStandard.h"
 #include "project/Lockfile.h"
+#include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ProjectLocator.h"
 #include "project/SourceCollector.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -21,7 +23,46 @@ namespace scrap::Command {
 namespace {
 
 /**
- * "the dependency '<name>' of '<project>' at '<path>'", or "from '<url>'"
+ * What @p point is, before its name.
+ */
+std::string_view describePoint(const Project::GitPointKind point)
+{
+    switch (point) {
+    case Project::GitPointKind::DefaultBranch:
+        return "the default branch";
+    case Project::GitPointKind::Tag:
+        return "tag";
+    case Project::GitPointKind::Branch:
+        return "branch";
+    case Project::GitPointKind::Commit:
+        return "commit";
+    }
+    std::unreachable();
+}
+
+/**
+ * "from '<url>'", with the tag, branch or commit of a git repository that
+ * names one.
+ */
+std::string describeRemote(const Project::RemoteSource& remote)
+{
+    if (const auto* url = std::get_if<Project::UrlSource>(&remote); url != nullptr) {
+        return "from '" + printableText(url->url) + "'";
+    }
+    const auto& git = std::get<Project::GitSource>(remote);
+    std::string text = "from '" + printableText(git.repository) + "'";
+    if (git.point != Project::GitPointKind::DefaultBranch) {
+        text += " at ";
+        text += describePoint(git.point);
+        text += " '";
+        text += printableText(git.pointName);
+        text += '\'';
+    }
+    return text;
+}
+
+/**
+ * "the dependency '<name>' of '<project>' at '<path>'", or where it is from
  * for one fetched, naming the dependency @p request asks for.
  */
 std::string describeRequest(const Project::DependencyRequest& request)
@@ -30,38 +71,41 @@ std::string describeRequest(const Project::DependencyRequest& request)
     text += printableName(request.name);
     text += "' of '";
     text += printableName(request.requiredBy);
-    if (request.url.has_value()) {
-        text += "' from '";
-        text += printableText(*request.url);
+    text += "' ";
+    if (request.remote.has_value()) {
+        text += describeRemote(*request.remote);
     } else {
-        text += "' at '";
+        text += "at '";
         text += printablePath(request.path);
+        text += '\'';
     }
-    text += '\'';
     return text;
 }
 
 /**
- * The line that says where a fetched dependency is unpacked, for a report on
+ * The line that says where a fetched dependency is kept, for a report on
  * what it holds; nothing for any other.
  */
-std::string unpackedNote(const Project::DependencyRequest& request)
+std::string placeNote(const Project::DependencyRequest& request)
 {
-    if (! request.url.has_value() || request.path.empty()) {
+    if (! request.remote.has_value() || request.path.empty()) {
         return {};
     }
-    std::string text = "note: it is unpacked at '";
+    std::string text = "note: it is kept at '";
     text += printablePath(request.path);
     text += "'\n";
     return text;
 }
 
 /**
- * The key of the manifest that says where @p request is: url or path.
+ * The key of the manifest that says where @p request is: git, url or path.
  */
 std::string_view sourceKeyOf(const Project::DependencyRequest& request)
 {
-    return request.url.has_value() ? "url" : "path";
+    if (! request.remote.has_value()) {
+        return "path";
+    }
+    return std::holds_alternative<Project::GitSource>(*request.remote) ? "git" : "url";
 }
 
 /**
@@ -96,7 +140,7 @@ std::string render(const Project::DependencyUnreadable& error)
     text += ": ";
     text += error.reason;
     text += '\n';
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: point ";
     text += sourceKeyOf(error.request);
     text += " at the directory of the dependency\n";
@@ -111,7 +155,7 @@ std::string render(const Project::DependencyManifestInvalid& error)
     text += " of ";
     text += describeRequest(error.request);
     text += '\n';
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: correct the ";
     text += Project::ManifestFileName;
     text += " of the dependency and run the command again\n";
@@ -125,7 +169,7 @@ std::string render(const Project::DependencyWithoutBuild& error)
     text += ": it has no ";
     text += Project::ManifestFileName;
     text += " or CMakeLists.txt\n";
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: define how to build it in [dependencies.";
     text += printableName(error.request.name);
     text += ".lib], or point ";
@@ -141,7 +185,7 @@ std::string render(const Project::DependencyNamedOtherwise& error)
     text += " is the project '";
     text += printableName(error.packageName);
     text += "'\n";
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: name the dependency '";
     text += printableName(error.packageName);
     text += "', or point ";
@@ -157,7 +201,7 @@ std::string render(const Project::DependencyWithoutLibrary& error)
     std::string text = "error: ";
     text += describeRequest(error.request);
     text += " builds no library\n";
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: add a [[lib]] section to the ";
     text += Project::ManifestFileName;
     text += " of the dependency\n";
@@ -169,7 +213,7 @@ std::string render(const Project::DependencyWithSeveralLibraries& error)
     std::string text = "error: ";
     text += describeRequest(error.request);
     text += " builds more than one library\n";
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: build the other libraries of the dependency as projects of their own\n";
     return text;
 }
@@ -221,6 +265,7 @@ std::string render(const Project::DependencyNotFetched& error)
     text += ": ";
     text += printableText(error.failure.reason);
     text += '\n';
+    text += error.failure.note;
     text += error.failure.hint;
     return text;
 }
@@ -234,9 +279,9 @@ std::string render(const Project::DependencyOutsideFetched& error)
     text += fetched;
     text += "'\nnote: '";
     text += fetched;
-    text += "' is unpacked at '";
+    text += "' is kept at '";
     text += printablePath(error.fetchedRoot);
-    text += "'\nhint: fetch an archive of '";
+    text += "'\nhint: use a version of '";
     text += fetched;
     text += "' that holds every path dependency it declares\n";
     return text;
@@ -248,8 +293,6 @@ std::string render(const Project::DependencyOutsideFetched& error)
 std::string_view describeKind(const Project::UnbuiltKind kind)
 {
     switch (kind) {
-    case Project::UnbuiltKind::Git:
-        return "is written with git";
     case Project::UnbuiltKind::Cmake:
         return "is built with CMake";
     }
@@ -264,7 +307,7 @@ std::string render(const Project::DependencyNotBuiltYet& error)
     text += ' ';
     text += describeKind(error.kind);
     text += ", which this version of scrap does not build yet\n";
-    text += unpackedNote(error.request);
+    text += placeNote(error.request);
     text += "hint: use a path dependency on a scrap project instead\n";
     return text;
 }
@@ -326,6 +369,33 @@ std::string renderLockfileWriteFailure(const std::error_code& code)
     text += code.message();
     text += '\n';
     text += sharedWriteHint(code).value_or("hint: check that the project directory can be written\n");
+    return text;
+}
+
+std::string lockedHint()
+{
+    std::string text = "hint: run the command once without --locked to update ";
+    text += Project::LockfileName;
+    text += '\n';
+    return text;
+}
+
+std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after)
+{
+    std::string text = "error: ";
+    text += Project::LockfileName;
+    text += " has to be updated, and --locked forbids it\n";
+    for (const Project::LockedDependency& dependency : after.dependencies) {
+        if (! std::ranges::contains(before.dependencies, dependency)) {
+            text += "note: it does not hold '" + printableName(dependency.name) + "' as the project has it\n";
+        }
+    }
+    for (const Project::LockedDependency& dependency : before.dependencies) {
+        if (! std::ranges::contains(after.dependencies, dependency.name, &Project::LockedDependency::name)) {
+            text += "note: it holds '" + printableName(dependency.name) + "', which the project no longer has\n";
+        }
+    }
+    text += lockedHint();
     return text;
 }
 

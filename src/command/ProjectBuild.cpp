@@ -5,6 +5,7 @@
 #include "build/StepHistory.h"
 #include "build/StepRunner.h"
 #include "command/BuildProgress.h"
+#include "command/DependencyOptions.h"
 #include "command/ParsedOptions.h"
 #include "command/ProjectCompiles.h"
 #include "command/ProjectDiagnostic.h"
@@ -59,16 +60,13 @@ std::expected<void, int> finishWithNothingToBuild(const Project::LoadedProject& 
 /**
  * The commands that archive the libraries among @p targets, with the
  * archiver the compiler names. An archiver that cannot be found is reported;
- * without a library, none is looked for.
+ * without a library to archive, none is looked for.
  */
 std::expected<std::vector<Compile::ArchiveCommand>, int> planArchives(const RuntimeEnvironment& env,
                                                                       const Compile::BuildSettings& settings,
                                                                       const std::vector<Project::TargetSources>& targets)
 {
-    const auto isLibrary = [](const Project::TargetSources& each) {
-        return each.target.kind == Project::TargetKind::Library;
-    };
-    if (std::ranges::none_of(targets, isLibrary)) {
+    if (std::ranges::none_of(targets, Project::isArchived)) {
         return std::vector<Compile::ArchiveCommand>{};
     }
     const auto archiver = Toolchain::findArchiver(settings.cxx.compiler, env.systemSearchPaths);
@@ -193,7 +191,8 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
                                                        const Project::LoadedProject& project,
                                                        const Compile::BuildProfile profile,
                                                        const std::optional<std::string>& target,
-                                                       const std::optional<unsigned>& jobs)
+                                                       const std::optional<unsigned>& jobs,
+                                                       const DependencyOptions& dependencyOptions)
 {
     const auto targets = resolveProjectTargets(project);
     if (! targets.has_value()) {
@@ -215,7 +214,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
         return std::filesystem::path{ Compile::buildDirectoryOf(profile) };
     }
 
-    const auto compiles = planProjectCompiles(env, project, profile, *targets);
+    const auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }

@@ -1,5 +1,6 @@
 #include "project/DependencyParser.h"
 
+#include "digest/DigestText.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
@@ -43,9 +44,6 @@ constexpr std::string_view DependencyRoot = "the root of the dependency";
 
 /// The way to build that build names.
 constexpr std::string_view CmakeBuild = "cmake";
-
-/// The number of hexadecimal digits of a SHA-256.
-constexpr std::size_t Sha256Digits = 64;
 
 /**
  * @p keys joined by @p separator.
@@ -132,31 +130,24 @@ GitPointKind pointKindOf(const std::string_view key)
 }
 
 /**
- * Read a git dependency: the repository, and the commit tag, branch or rev
- * names, or the head of the default branch.
+ * Whether git would take @p repository for a directory relative to where it
+ * runs: what is neither a URL, nor host:path, nor an absolute path.
  */
-std::expected<GitSource, ManifestError> parseGit(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
+bool isRelativeRepository(const std::string_view repository)
 {
-    auto repository = requireString(file, table, prefix, "git");
-    if (! repository.has_value()) {
-        return std::unexpected(repository.error());
-    }
-    auto point = theOneOf(file, table, prefix, GitPointKeys);
-    if (! point.has_value()) {
-        return std::unexpected(point.error());
-    }
-    GitSource source{ .repository = std::move(repository->value), .point = GitPointKind::DefaultBranch, .pointName = {} };
-    const std::optional<std::string_view> key = *point;
-    if (! key.has_value()) {
-        return source;
-    }
-    auto name = requireString(file, table, prefix, *key);
-    if (! name.has_value()) {
-        return std::unexpected(name.error());
-    }
-    source.point = pointKindOf(*key);
-    source.pointName = std::move(name->value);
-    return source;
+    const std::size_t slash = repository.find('/');
+    return (slash != 0) && ! repository.substr(0, slash).contains(':');
+}
+
+/**
+ * @p text with its ASCII capitals in lower case.
+ */
+std::string lowercased(std::string text)
+{
+    std::ranges::transform(text, text.begin(), [](const char ch) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    });
+    return text;
 }
 
 /**
@@ -168,16 +159,11 @@ std::expected<std::string, ManifestError> parseSha256(const std::filesystem::pat
     if (! field.has_value()) {
         return std::unexpected(field.error());
     }
-    const bool hexadecimal = std::ranges::all_of(field->value, [](const char ch) {
-        return std::isxdigit(static_cast<unsigned char>(ch)) != 0;
-    });
-    if ((field->value.size() != Sha256Digits) || ! hexadecimal) {
+    std::string sha256 = lowercased(std::move(field->value));
+    if (! Digest::isSha256Hex(sha256)) {
         return std::unexpected(errorAt(file, node, dotted(prefix, "sha256"), "must be 64 hexadecimal digits"));
     }
-    std::ranges::transform(field->value, field->value.begin(), [](const char ch) {
-        return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    });
-    return std::move(field->value);
+    return sha256;
 }
 
 /**
@@ -229,9 +215,14 @@ std::expected<DependencySource, ManifestError> parseSource(const std::filesystem
     }
 
     if (source == "git") {
-        return parseGit(file, table, prefix).transform([](GitSource git) {
-            return DependencySource{ std::move(git) };
-        });
+        auto git = parseGitSource(file, table, prefix);
+        if (! git.has_value()) {
+            return std::unexpected(git.error());
+        }
+        if (isRelativeRepository(git->repository)) {
+            return std::unexpected(errorAt(file, *table.get("git"), dotted(prefix, "git"), "must be the URL of a repository; write a directory of this machine with path"));
+        }
+        return DependencySource{ std::move(*git) };
     }
     if (source == "url") {
         return parseUrl(file, table, prefix).transform([](UrlSource url) {
@@ -389,6 +380,51 @@ std::expected<Dependency, ManifestError> parseEntry(const std::filesystem::path&
 }
 
 }  // anonymous namespace
+
+std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
+{
+    auto repository = requireString(file, table, prefix, "git");
+    if (! repository.has_value()) {
+        return std::unexpected(repository.error());
+    }
+    auto point = theOneOf(file, table, prefix, GitPointKeys);
+    if (! point.has_value()) {
+        return std::unexpected(point.error());
+    }
+    GitSource source{ .repository = std::move(repository->value), .point = GitPointKind::DefaultBranch, .pointName = {} };
+    const std::optional<std::string_view> key = *point;
+    if (! key.has_value()) {
+        return source;
+    }
+    auto name = requireString(file, table, prefix, *key);
+    if (! name.has_value()) {
+        return std::unexpected(name.error());
+    }
+    source.point = pointKindOf(*key);
+    source.pointName = std::move(name->value);
+    if (source.point == GitPointKind::Commit) {
+        source.pointName = lowercased(std::move(source.pointName));
+        if (! Digest::isCommitId(source.pointName)) {
+            return std::unexpected(errorAt(file, *name->node, dotted(prefix, *key), "must be the full id of a commit, 40 or 64 hexadecimal digits, as git rev-parse prints it; name a tag with tag and a branch with branch"));
+        }
+    }
+    return source;
+}
+
+std::optional<std::string_view> gitPointKeyOf(const GitPointKind point)
+{
+    switch (point) {
+    case GitPointKind::Tag:
+        return "tag";
+    case GitPointKind::Branch:
+        return "branch";
+    case GitPointKind::Commit:
+        return "rev";
+    case GitPointKind::DefaultBranch:
+        break;
+    }
+    return std::nullopt;
+}
 
 std::expected<std::vector<Dependency>, ManifestError> parseDependencies(const std::filesystem::path& file, const toml::table& root)
 {

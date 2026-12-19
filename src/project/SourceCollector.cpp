@@ -186,6 +186,11 @@ LibraryName libraryNameOf(const TargetSources& entry)
     return LibraryName{ .dependency = entry.dependency.has_value() ? entry.dependency->name : std::string{}, .target = entry.target.name };
 }
 
+bool isArchived(const TargetSources& entry)
+{
+    return (entry.target.kind == TargetKind::Library) && ! entry.sources.empty();
+}
+
 SourceLanguage languageOf(const std::filesystem::path& source)
 {
     return std::ranges::contains(CSourceExtensions, source.extension().string()) ? SourceLanguage::C : SourceLanguage::Cxx;
