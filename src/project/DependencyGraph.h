@@ -230,8 +230,8 @@ struct DependencyConflict {
 
 /**
  * @brief One dependency is declared to be built two ways: with and without
- *        a definition, from two definitions, at two standards, or with another
- *        build, libs or cmake-args.
+ *        a definition, from two definitions, at two standards, by CMake and by
+ *        scrap, or with other libs or cmake-args.
  */
 struct DependencyBuiltTwoWays {
     DependencyRequest first;

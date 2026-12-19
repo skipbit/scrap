@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -731,6 +732,29 @@ TEST(DependencyGraphTest, ReportsADependencyThatCmakeCannotBuild)
     const auto named = graphOf(workspace, "app");
     ASSERT_FALSE(named.has_value());
     EXPECT_TRUE(std::holds_alternative<DependencyNamedOtherwise>(named.error())) << named.error().index();
+}
+
+/**
+ * A dependency without a scrap.toml is built with CMake whether or not a
+ * declaration says so, so two that differ in that alone are taken as one,
+ * whichever comes first.
+ */
+TEST(DependencyGraphTest, TakesADependencyOnlyCmakeCanBuildDeclaredWithAndWithoutSayingSo)
+{
+    const std::string said = "x = { path = \"../x\", build = \"cmake\", libs = [\"x\"] }\n";
+    const std::string unsaid = "x = { path = \"../x\", libs = [\"x\"] }\n";
+    for (const auto& [first, second] : { std::pair{ said, unsaid }, std::pair{ unsaid, said } }) {
+        SCOPED_TRACE(first);
+        const TempDirectory workspace;
+        writeLibrary(workspace, "app", "app", "[dependencies]\nmid = { path = \"../mid\" }\n" + second);
+        writeLibrary(workspace, "mid", "mid", "[dependencies]\n" + first);
+        workspace.writeFile("x/CMakeLists.txt", "");
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_TRUE(graph.has_value()) << graph.error().index();
+        EXPECT_EQ(namesOf(*graph), (std::vector<std::string>{ "x", "mid" }));
+    }
 }
 
 /**
