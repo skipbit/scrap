@@ -274,10 +274,12 @@ scrap_apply_compile_settings(scrap_store WARNINGS_AS_ERRORS)
 add_library(scrap_compile STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilationDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilePlanner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilerDiagnostics.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilerDriver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/DependencyFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/HeaderSearch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/IncludeDirectives.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/compile/WarningErrors.cpp
 )
 target_include_directories(scrap_compile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The compile headers name project and toolchain types.
@@ -320,6 +322,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CompilerChoice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyWarnings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/GitStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainNaming.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainListing.cpp
@@ -385,6 +388,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainUpdateCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/UrlStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/VersionRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/WarningKeepingRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/WriteFailureHint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/driver/CLI11ParserAdapter.cpp
 )

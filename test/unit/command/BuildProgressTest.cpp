@@ -28,7 +28,8 @@ BuildStep compileStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 BuildStep archiveStep()
@@ -41,7 +42,8 @@ BuildStep archiveStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 BuildStep linkStep()
@@ -54,7 +56,8 @@ BuildStep linkStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 }  // namespace

@@ -5,6 +5,7 @@
 #include "compile/CompileCommand.h"
 #include "compile/CompilerDriver.h"
 #include "compile/LinkCommand.h"
+#include "compile/WarningErrors.h"
 #include "project/Manifest.h"
 #include "project/SourceCollector.h"
 #include "toolchain/CommandArgument.h"
@@ -181,7 +182,37 @@ std::vector<const Project::TargetSources*> librariesNamed(const std::vector<Proj
 struct AppliedSettings {
     const Project::TargetSettings* settings;
     std::filesystem::path root;  ///< As rootOf() gives it.
+    bool isFetched;              ///< Whether that project is fetched.
 };
+
+/**
+ * Whether @p entry is the target of a dependency that is fetched.
+ */
+bool isFetched(const Project::TargetSources& entry)
+{
+    return entry.dependency.has_value() && entry.dependency->isFetched;
+}
+
+/**
+ * The name of the fetched dependency @p entry is the target of, or nothing
+ * for any other target.
+ */
+std::optional<std::string> fetchedDependencyOf(const Project::TargetSources& entry)
+{
+    if (entry.dependency.has_value() && entry.dependency->isFetched) {
+        return entry.dependency->name;
+    }
+    return std::nullopt;
+}
+
+/**
+ * @p flags as @p applied gives them to a compile: those of a fetched
+ * dependency make no errors of warnings.
+ */
+std::vector<std::string> compileFlagsFrom(const AppliedSettings& applied, const std::vector<std::string>& flags)
+{
+    return applied.isFetched ? withoutWarningErrors(flags) : flags;
+}
 
 /**
  * The settings that reach the commands of @p entry, in the order they go on
@@ -192,10 +223,10 @@ std::vector<AppliedSettings> appliedSettings(const Project::TargetSources& entry
                                              const std::vector<Project::LibraryName>& libraries,
                                              const std::vector<Project::TargetSources>& targets)
 {
-    std::vector<AppliedSettings> applied{ AppliedSettings{ .settings = &entry.target.settings, .root = rootOf(entry) },
-                                          AppliedSettings{ .settings = &entry.target.publicSettings, .root = rootOf(entry) } };
+    std::vector<AppliedSettings> applied{ AppliedSettings{ .settings = &entry.target.settings, .root = rootOf(entry), .isFetched = isFetched(entry) },
+                                          AppliedSettings{ .settings = &entry.target.publicSettings, .root = rootOf(entry), .isFetched = isFetched(entry) } };
     for (const Project::TargetSources* library : librariesNamed(libraries, targets)) {
-        applied.push_back(AppliedSettings{ .settings = &library->target.publicSettings, .root = rootOf(*library) });
+        applied.push_back(AppliedSettings{ .settings = &library->target.publicSettings, .root = rootOf(*library), .isFetched = isFetched(*library) });
     }
     return applied;
 }
@@ -252,7 +283,8 @@ std::vector<std::string> settingsCompileArguments(const std::vector<std::filesys
         }
     }
     for (const AppliedSettings& each : applied) {
-        arguments.insert(arguments.end(), each.settings->compileFlags.begin(), each.settings->compileFlags.end());
+        const std::vector<std::string> flags = compileFlagsFrom(each, each.settings->compileFlags);
+        arguments.insert(arguments.end(), flags.begin(), flags.end());
     }
     return arguments;
 }
@@ -264,7 +296,7 @@ std::vector<std::string> languageCompileArguments(const std::vector<AppliedSetti
 {
     std::vector<std::string> arguments;
     for (const AppliedSettings& each : applied) {
-        const std::vector<std::string>& flags = languageCompileFlags(*each.settings, language);
+        const std::vector<std::string> flags = compileFlagsFrom(each, languageCompileFlags(*each.settings, language));
         arguments.insert(arguments.end(), flags.begin(), flags.end());
     }
     return arguments;
@@ -335,7 +367,7 @@ std::vector<CompileCommand> planCompileCommands(const BuildSettings& settings, c
                 dependencyFile = dependencies;
             }
             arguments.insert(arguments.end(), { "-c", file.string(), "-o", output.string() });
-            commands.push_back(CompileCommand{ .target = entry.target.name, .directory = settings.projectRoot, .file = file, .output = output, .arguments = std::move(arguments), .dependencyFile = std::move(dependencyFile), .searchedDirectories = searched });
+            commands.push_back(CompileCommand{ .target = entry.target.name, .directory = settings.projectRoot, .file = file, .output = output, .arguments = std::move(arguments), .dependencyFile = std::move(dependencyFile), .searchedDirectories = searched, .fetchedDependency = fetchedDependencyOf(entry) });
         }
     }
     return commands;

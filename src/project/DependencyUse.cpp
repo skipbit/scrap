@@ -106,7 +106,8 @@ TargetSources finishLibraryTarget(const ResolvedDependency& dependency, const De
                                                 .root = dependency.root,
                                                 .standard = dependency.standard,
                                                 .cStandard = dependency.cStandard,
-                                                .takesStandardsOfDeclarer = dependency.takesStandardsOfDeclarer };
+                                                .takesStandardsOfDeclarer = dependency.takesStandardsOfDeclarer,
+                                                .isFetched = fetchedRootOf(dependency, graph).has_value() };
     return collected;
 }
 

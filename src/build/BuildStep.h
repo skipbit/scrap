@@ -39,6 +39,9 @@ struct BuildStep {
     /// The file the compiler lists every other file the step read in,
     /// relative to the directory, or nothing when it is not asked for one.
     std::optional<std::filesystem::path> dependencyFile;
+    /// The name of the dependency whose source it compiles, when that is
+    /// fetched. Its compiler writes English, so its warnings can be counted.
+    std::optional<std::string> fetchedDependency;
 };
 
 /**

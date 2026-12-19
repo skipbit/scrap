@@ -53,7 +53,8 @@ protected:
                           .arguments = { (_temp.path() / "cc").string(), "build/obj/main.o", "-o", output.string() },
                           .inputs = { "build/obj/main.o" },
                           .searchedDirectories = {},
-                          .dependencyFile = std::nullopt };
+                          .dependencyFile = std::nullopt,
+                          .fetchedDependency = std::nullopt };
     }
 
     [[nodiscard]] BuildStep compileStep() const
@@ -66,7 +67,8 @@ protected:
                           .arguments = { (_temp.path() / "cc").string(), "-c", "src/main.cpp", "-o", "build/obj/main.o" },
                           .inputs = { "src/main.cpp" },
                           .searchedDirectories = { "include" },
-                          .dependencyFile = "build/obj/main.o.d" };
+                          .dependencyFile = "build/obj/main.o.d",
+                          .fetchedDependency = std::nullopt };
     }
 
     [[nodiscard]] std::filesystem::path recordOfTheLink() const

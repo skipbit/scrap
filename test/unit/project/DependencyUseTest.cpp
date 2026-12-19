@@ -226,3 +226,24 @@ TEST(DependencyUseTest, FindsTheFetchedRootADependencyLiesIn)
     EXPECT_EQ(fetchedRootOf(inside, graph), std::filesystem::path{ "/store/a" });
     EXPECT_FALSE(fetchedRootOf(local, graph).has_value());
 }
+
+/**
+ * The finished library tells whether its files are fetched, as those at a
+ * path inside a fetched dependency are.
+ */
+TEST(DependencyUseTest, TellsWhetherTheFinishedLibraryIsFetched)
+{
+    ResolvedDependency fetched = resolved("a");
+    fetched.fetched = FetchedArchive{ .url = "https://example.com/a.tar.gz", .sha256 = std::string(64, '0') };
+    ResolvedDependency inside = resolved("b");
+    inside.partOf = "a";
+    const ResolvedDependency local = resolved("c");
+    const DependencyGraph graph{ .dependencies = { inside, fetched, local } };
+    const auto isFetched = [&graph](const ResolvedDependency& dependency) {
+        return finishLibraryTarget(dependency, graph, targetOf("lib", TargetKind::Library)).dependency->isFetched;
+    };
+
+    EXPECT_TRUE(isFetched(fetched));
+    EXPECT_TRUE(isFetched(inside));
+    EXPECT_FALSE(isFetched(local));
+}

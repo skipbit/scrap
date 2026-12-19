@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -768,7 +769,7 @@ std::vector<TargetSources> executableUsingADependency()
     mylib.target.settings.includeDirectories = { "private" };
     mylib.target.publicSettings.includeDirectories = { "public" };
     mylib.target.publicSettings.linkFlags = { "-lm" };
-    mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11, .takesStandardsOfDeclarer = false };
+    mylib.dependency = DependencyPlacement{ .name = "mylib", .root = "../mylib", .standard = LanguageStandard::Cxx17, .cStandard = CStandard::C11, .takesStandardsOfDeclarer = false, .isFetched = false };
     TargetSources app = executableUsing("app", "src/main.cpp", "mylib");
     app.uses = { LibraryName{ .dependency = "mylib", .target = "mylib" } };
     app.links = app.uses;
@@ -813,6 +814,49 @@ TEST(CompilePlannerTest, CompilesWhatUsesADependencyWithItsPublicHeaders)
     EXPECT_EQ(app.output, "build/debug/obj/app/src/main.cpp.o");
     EXPECT_EQ(app.arguments[1], "-std=c++23");
     EXPECT_EQ(app.searchedDirectories, (std::vector<std::filesystem::path>{ "include", "../mylib/include", "../mylib/public" }));
+}
+
+/**
+ * The flags of a fetched dependency make no errors of warnings, neither when
+ * it is compiled nor where its public ones reach what uses it.
+ */
+TEST(CompilePlannerTest, MakesNoErrorsOfWarningsForAFetchedDependency)
+{
+    std::vector<TargetSources> targets = executableUsingADependency();
+    targets[0].target.settings.compileFlags = { "-Werror=shadow" };
+    targets[1].dependency->isFetched = true;
+    targets[1].target.settings.compileFlags = { "-Werror", "-DOWN" };
+    targets[1].target.publicSettings.compileFlags = { "-pedantic-errors", "-DPUBLIC" };
+    targets[1].target.publicSettings.cxxCompileFlags = { "-Werror=conversion" };
+
+    const auto commands = planCompileCommands(settingsFor(Gcc13), targets);
+
+    ASSERT_EQ(commands.size(), 2);
+    const auto flagsOf = [](const CompileCommand& command) {
+        const auto first = std::ranges::find_if(command.arguments, [](const std::string& argument) {
+            return argument.starts_with("-D") || argument.starts_with("-Werror");
+        });
+        return std::vector<std::string>(first, std::ranges::find(command.arguments, "-MD"));
+    };
+    EXPECT_EQ(flagsOf(commands[0]), (std::vector<std::string>{ "-Werror=shadow", "-DPUBLIC", "-Wconversion" }));
+    EXPECT_EQ(flagsOf(commands[1]), (std::vector<std::string>{ "-DOWN", "-DPUBLIC", "-Wconversion" }));
+    EXPECT_EQ(commands[0].fetchedDependency, std::nullopt);
+    EXPECT_EQ(commands[1].fetchedDependency, "mylib");
+}
+
+/**
+ * The flags of a dependency at a path of this machine go on as written.
+ */
+TEST(CompilePlannerTest, KeepsTheErrorFlagsOfAPathDependency)
+{
+    std::vector<TargetSources> targets = executableUsingADependency();
+    targets[1].target.publicSettings.compileFlags = { "-Werror" };
+
+    const auto commands = planCompileCommands(settingsFor(Gcc13), targets);
+
+    ASSERT_EQ(commands.size(), 2);
+    EXPECT_TRUE(std::ranges::contains(commands[0].arguments, "-Werror"));
+    EXPECT_TRUE(std::ranges::contains(commands[1].arguments, "-Werror"));
 }
 
 /**
@@ -916,7 +960,7 @@ TEST(CompilePlannerTest, TellsTheLibraryOfADependencyFromOneOfTheSameName)
     own.target.publicSettings.linkFlags = { "-lown" };
     TargetSources theirs = targetWithSources(TargetKind::Library, "core", "", { "src/core.cpp" });
     theirs.target.publicSettings.linkFlags = { "-ltheirs" };
-    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17, .takesStandardsOfDeclarer = false };
+    theirs.dependency = DependencyPlacement{ .name = "core", .root = "../core", .standard = LanguageStandard::Cxx23, .cStandard = CStandard::C17, .takesStandardsOfDeclarer = false, .isFetched = false };
     TargetSources app = executableUsing("app", "src/main.cpp", "core");
     app.links = { LibraryName{ .dependency = "core", .target = "core" } };
 

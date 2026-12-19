@@ -59,6 +59,21 @@ TEST(CmakeTextTest, RendersTheStepThatFailedWithWhatCmakeWrote)
               "error: failed to build" + rest + "hint: --offline keeps what the dependency fetches with FetchContent from the network; build once without it to fetch that\n");
 }
 
+/**
+ * A build that stopped at warnings made errors tells the arguments that have
+ * them stay warnings; CMake itself compiles nothing it would stop at.
+ */
+TEST(CmakeTextTest, TellsHowWarningsStayWarnings)
+{
+    const ToolFailed failed{ .exitCode = 1, .signal = std::nullopt, .output = "a.cpp:1:1: error: a \x1b[01;31m[-Werror=shadow]\x1b[m\na.cpp:2:1: error: b [-Werror=conversion]\n" };
+
+    const std::string built = renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Build, .failure = failed }, false);
+    const std::string configured = renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Configure, .failure = failed }, false);
+
+    EXPECT_TRUE(built.ends_with("hint: the dependency makes errors of warnings; have them stay warnings with cmake-args = [\"-DCMAKE_CXX_FLAGS=-Wno-error=shadow -Wno-error=conversion\"] in [dependencies.fmt], or CMAKE_C_FLAGS for C sources, or with an option of the dependency\n")) << built;
+    EXPECT_TRUE(configured.ends_with("hint: see what CMake reported above; cmake-args in [dependencies.fmt] gives it options of the dependency\n")) << configured;
+}
+
 TEST(CmakeTextTest, RendersAFileThatCouldNotBeWritten)
 {
     EXPECT_EQ(renderCmakeFailure("fmt", Cmake, NotPrepared{ .path = "/p/build", .reason = "No space left on device" }, false),

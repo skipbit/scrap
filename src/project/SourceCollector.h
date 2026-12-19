@@ -40,6 +40,7 @@ struct DependencyPlacement {
     /// Whether the standards are those of the project that declares it rather
     /// than its own.
     bool takesStandardsOfDeclarer = false;
+    bool isFetched = false;  ///< Whether its files are fetched, rather than those of a directory of this machine.
 };
 
 /**

@@ -140,7 +140,7 @@ TEST(ProjectCreatorTest, DefaultTemplateCarriesTheConfigurationOfTheTools)
     EXPECT_NE(formatStyle.find("\nBasedOnStyle: WebKit\n"), std::string::npos) << formatStyle;
     EXPECT_NE(formatStyle.find("\n  - Regex: '^<hello/'\n    Priority: 1\n"), std::string::npos) << formatStyle;
     EXPECT_NE(formatStyle.find("\n  - Regex: '^<(gtest|gmock)/'\n    Priority: 2\n"), std::string::npos) << formatStyle;
-    EXPECT_EQ(temp.readFile(*root / ".clang-tidy"), "Checks: 'clang-diagnostic-*,clang-analyzer-*'\n");
+    EXPECT_EQ(temp.readFile(*root / ".clang-tidy"), "Checks: 'clang-diagnostic-*,clang-analyzer-*'\nHeaderFilterRegex: '^(src|include)/'\n");
 }
 
 /**

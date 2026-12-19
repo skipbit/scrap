@@ -1,5 +1,6 @@
 #include "build/BuildStep.h"
 #include "build/StepRunner.h"
+#include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
@@ -12,6 +13,7 @@
 #include <vector>
 
 using namespace scrap::Build;
+using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
@@ -30,7 +32,8 @@ BuildStep shellStep(const std::filesystem::path& directory, const char* output, 
                       .arguments = { "/bin/sh", "-c", script },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 }  // namespace
@@ -62,6 +65,22 @@ TEST(ProgramStepRunnerTest, ReadsBothStreamsTogether)
 
     EXPECT_FALSE(result.failure.has_value());
     EXPECT_EQ(result.output, "abc");
+}
+
+/**
+ * The compiler of a fetched dependency is asked for English, so its warnings
+ * can be counted; that of the project keeps the language of the user.
+ */
+TEST(ProgramStepRunnerTest, AsksForEnglishForAFetchedDependency)
+{
+    const TempDirectory temp;
+    const ScopedVariable language{ "LANGUAGE", "ja" };
+    ProgramStepRunner runner;
+    BuildStep step = shellStep(temp.path(), "a.o", "printf \"$LANGUAGE\"");
+
+    EXPECT_EQ(runner.run(step).output, "ja");
+    step.fetchedDependency = "mylib";
+    EXPECT_EQ(runner.run(step).output, "C");
 }
 
 /**

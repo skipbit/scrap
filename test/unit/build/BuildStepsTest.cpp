@@ -45,7 +45,8 @@ CompileCommand compileCommand(const char* target, const char* source)
                            .output = output,
                            .arguments = { "/usr/bin/c++", "-c", source },
                            .dependencyFile = output + ".d",
-                           .searchedDirectories = { "include", "src" } };
+                           .searchedDirectories = { "include", "src" },
+                           .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -61,7 +62,8 @@ BuildStep stepFor(const char* subject, StepKind kind = StepKind::Compile)
                       .arguments = { "/usr/bin/c++", subject },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 /**

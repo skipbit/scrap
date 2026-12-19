@@ -29,7 +29,8 @@ namespace scrap::Command {
 /**
  * @brief Describe why @p cmake did not build @p dependency, with what it
  *        wrote, and how to go on, which may be without --offline when
- *        @p offline is true.
+ *        @p offline is true. A build that stopped at warnings made errors is
+ *        told the arguments that have them stay warnings.
  */
 [[nodiscard]] std::string renderCmakeFailure(std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::BuildFailure& failure, bool offline);
 

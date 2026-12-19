@@ -10,6 +10,23 @@
 
 namespace scrap::Build {
 
+namespace {
+
+/**
+ * How the environment of @p step differs from that of scrap. LANGUAGE has a
+ * compiler write its messages in English and leaves the encoding as it is.
+ */
+Process::EnvironmentChanges environmentFor(const BuildStep& step)
+{
+    Process::EnvironmentChanges changes;
+    if (step.fetchedDependency.has_value()) {
+        changes.given.emplace_back("LANGUAGE=C");
+    }
+    return changes;
+}
+
+}  // anonymous namespace
+
 StepRunner::~StepRunner() = default;
 
 StepResult ProgramStepRunner::run(const BuildStep& step)
@@ -30,7 +47,7 @@ StepResult ProgramStepRunner::run(const BuildStep& step)
         std::filesystem::remove(step.directory / step.output, ec);
     }
 
-    auto completion = Process::runProgram(step.arguments, { .workingDirectory = step.directory, .capture = Process::OutputCapture::Combined, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
+    auto completion = Process::runProgram(step.arguments, { .workingDirectory = step.directory, .capture = Process::OutputCapture::Combined, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = environmentFor(step) });
     if (! completion.has_value()) {
         const std::filesystem::path failedPath = step.arguments.empty() ? std::filesystem::path{} : std::filesystem::path{ step.arguments.front() };
         return StepResult{
