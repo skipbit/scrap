@@ -133,6 +133,7 @@ scrap_add_unit_test(environment SOURCES
 
 scrap_add_unit_test(file SOURCES
     unit/file/FileLockTest.cpp
+    unit/file/MirrorTreeTest.cpp
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
     unit/file/WorkDirectoryTest.cpp
@@ -179,7 +180,9 @@ scrap_add_unit_test(fetch SOURCES
     PROPERTIES TIMEOUT 120
 )
 
+# The CMake tests build small projects with the CMake on PATH.
 scrap_add_unit_test(cmake SOURCES
+    unit/cmake/CmakeBuildTest.cpp
     unit/cmake/ConfigureCommandTest.cpp
     unit/cmake/ToolchainFileTest.cpp
 )

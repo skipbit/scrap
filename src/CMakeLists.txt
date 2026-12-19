@@ -34,6 +34,7 @@ find_package(Zlib REQUIRED)
 # Files and directories on disk, depending on nothing else in scrap
 add_library(scrap_file STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/file/FileLock.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/MirrorTree.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/PosixFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/StagedFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/WholeFile.cpp
@@ -171,10 +172,12 @@ scrap_apply_compile_settings(scrap_git WARNINGS_AS_ERRORS)
 
 # Building a project with CMake
 add_library(scrap_cmake STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CmakeBuild.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureCommand.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ToolchainFile.cpp
 )
 target_include_directories(scrap_cmake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_cmake PUBLIC scrap_tool PRIVATE scrap_file scrap_process)
 scrap_apply_compile_settings(scrap_cmake WARNINGS_AS_ERRORS)
 
 # Running clang-format on the files of a project
