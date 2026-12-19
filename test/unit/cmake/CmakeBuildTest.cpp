@@ -10,9 +10,11 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <future>
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 using namespace scrap::Cmake;
 using namespace scrap::CmakeTest;
@@ -200,6 +202,93 @@ TEST(CmakeBuildTest, KeepsACopyFromTheRepositoryItLiesIn)
     EXPECT_TRUE(built.has_value());
 }
 
+namespace {
+
+/**
+ * The commands of a project that fetches the directory y of @p temp with
+ * FetchContent, and installs the header fetched.h when it has it.
+ */
+std::string fetchingIfItCan(const TempDirectory& temp)
+{
+    temp.writeFile("y/y.h", "");
+    return "cmake_policy(VERSION 3.15)\n"
+           "include(FetchContent)\n"
+           "FetchContent_Declare(y DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory \""
+           + (temp.path() / "y").string()
+           + "\" <SOURCE_DIR>)\n"
+             "FetchContent_MakeAvailable(y)\n"
+             "if(EXISTS ${y_SOURCE_DIR}/y.h)\n"
+             "install(FILES ${y_SOURCE_DIR}/y.h DESTINATION include)\n"
+             "endif()\n";
+}
+
+}  // namespace
+
+/**
+ * A copy built offline without what it could not fetch is built again by the
+ * next request that is online, and by no other after it.
+ */
+TEST(CmakeBuildTest, CompletesACopyBuiltOfflineOnceOnline)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", fetchingIfItCan(temp));
+    BuildRequest request = requestFor(temp, "store/x", true);
+    request.offline = true;
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+    const std::filesystem::path header = installDirectory(request.directory) / "include/y.h";
+    EXPECT_FALSE(std::filesystem::exists(header));
+    EXPECT_TRUE(isInstalled(request));
+
+    request.offline = false;
+    EXPECT_FALSE(isInstalled(request));
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+    EXPECT_TRUE(std::filesystem::exists(header));
+    EXPECT_TRUE(isInstalled(request));
+}
+
+/**
+ * A copy built offline is not taken for complete when building it online
+ * fails.
+ */
+TEST(CmakeBuildTest, LeavesACopyUnfinishedWhenItCannotBeBuiltOnline)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", fetchingIfItCan(temp) + "if(EXISTS ${y_SOURCE_DIR}/y.h)\nadd_custom_target(broken ALL COMMAND ${CMAKE_COMMAND} -E false)\nendif()\n");
+    BuildRequest request = requestFor(temp, "store/x", true);
+    request.offline = true;
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    request.offline = false;
+    EXPECT_FALSE(buildAndInstall(request).has_value());
+
+    EXPECT_FALSE(isInstalled(request));
+}
+
+/**
+ * A request with other arguments is built from nothing, but offline with what
+ * was fetched for the same source, and without what was for another.
+ */
+TEST(CmakeBuildTest, KeepsWhatWasFetchedForTheSameSourceOffline)
+{
+    const TempDirectory temp;
+    const std::string commands = fetchingIfItCan(temp);
+    writeProject(temp, "store/x", commands);
+    writeProject(temp, "store/other", commands);
+    BuildRequest request = requestFor(temp, "store/x", true);
+    const std::filesystem::path header = installDirectory(request.directory) / "include/y.h";
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    request.offline = true;
+    request.arguments = { "-DOTHER=1" };
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+    EXPECT_TRUE(std::filesystem::exists(header));
+
+    BuildRequest other = requestFor(temp, "store/other", true);
+    other.offline = true;
+    ASSERT_TRUE(buildAndInstall(other).has_value());
+    EXPECT_FALSE(std::filesystem::exists(header));
+}
+
 /**
  * A library goes to the install directory although the project declares where
  * libraries go as a path, which CMake would take from where it runs.
@@ -251,6 +340,27 @@ TEST(CmakeBuildTest, KeepsGitFromTheRepositoryOfTheEnvironment)
     ASSERT_TRUE(buildAndInstall(request).has_value());
 
     EXPECT_EQ(temp.readFile(binaryDirectory(request.directory) / "found").find("mine"), std::string::npos);
+}
+
+/**
+ * Builds asked for at once in one directory each end with it installed.
+ */
+TEST(CmakeBuildTest, BuildsOneAtATimeInADirectory)
+{
+    const TempDirectory temp;
+    writeProject(temp, "x");
+    const BuildRequest request = requestFor(temp, "x", false);
+    std::vector<std::future<bool>> builds;
+    for (int i = 0; i < 4; ++i) {
+        builds.push_back(std::async(std::launch::async, [&request] {
+            return buildAndInstall(request).has_value();
+        }));
+    }
+
+    for (std::future<bool>& build : builds) {
+        EXPECT_TRUE(build.get());
+    }
+    EXPECT_TRUE(std::filesystem::exists(installDirectory(request.directory) / "lib/libx.a"));
 }
 
 /**

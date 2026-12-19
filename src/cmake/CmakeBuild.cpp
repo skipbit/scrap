@@ -2,6 +2,7 @@
 
 #include "cmake/ConfigureCommand.h"
 #include "cmake/ToolchainFile.h"
+#include "file/FileLock.h"
 #include "file/MirrorTree.h"
 #include "file/WholeFile.h"
 #include "git/RepositoryVariables.h"
@@ -37,6 +38,21 @@ constexpr std::string_view RecordName = ".scrap-request";
 
 /// The file in the binary directory of a build that has been offline.
 constexpr std::string_view OfflineMark = ".scrap-offline";
+
+/// The file that records the source the build in a directory is of.
+constexpr std::string_view SourceRecord = ".scrap-source";
+
+/// The file a build in a directory holds a lock on.
+constexpr std::string_view LockName = ".scrap-lock";
+
+/// Where FetchContent keeps what it fetches, in the binary directory.
+constexpr std::string_view FetchedDirectory = "_deps";
+
+/// What the name of the directory of fetched sources ends with.
+constexpr std::string_view FetchedSourceSuffix = "-src";
+
+/// Where fetched sources are while the build around them is removed.
+constexpr std::string_view KeptDirectory = "kept";
 
 /// The file whose presence has CMake write what each target builds.
 constexpr std::string_view CodeModelQuery = ".cmake/api/v1/query/codemodel-v2";
@@ -139,6 +155,58 @@ std::expected<void, BuildFailure> removeEarlierBuild(const BuildRequest& request
 }
 
 /**
+ * Set aside the sources FetchContent fetched for an earlier build of the
+ * source of @p request, when it is offline and cannot fetch them again.
+ */
+std::expected<void, BuildFailure> setFetchedAside(const BuildRequest& request)
+{
+    const std::filesystem::path kept = request.directory / KeptDirectory;
+    const std::filesystem::path fetched = binaryDirectory(request.directory) / FetchedDirectory;
+    std::error_code ec;
+    std::filesystem::remove_all(kept, ec);
+    const auto source = File::readWholeFile(request.directory / SourceRecord);
+    if (! ec && request.offline && source.has_value() && (*source == request.source.root.string()) && std::filesystem::is_directory(fetched)) {
+        std::filesystem::rename(fetched, kept, ec);
+    }
+    if (ec) {
+        return std::unexpected(NotPrepared{ .path = kept, .reason = ec.message() });
+    }
+    return {};
+}
+
+/**
+ * Put the sources that setFetchedAside() kept for @p request where
+ * FetchContent looks for them. What is beside them belongs to the build that
+ * was removed.
+ */
+std::expected<void, BuildFailure> putFetchedBack(const BuildRequest& request)
+{
+    const std::filesystem::path kept = request.directory / KeptDirectory;
+    const std::filesystem::path fetched = binaryDirectory(request.directory) / FetchedDirectory;
+    std::error_code ec;
+    if (! std::filesystem::exists(kept, ec)) {
+        return {};
+    }
+    std::filesystem::create_directories(fetched, ec);
+    for (auto it = std::filesystem::directory_iterator{ kept, ec }; ! ec && (it != std::filesystem::directory_iterator{}); it.increment(ec)) {
+        const std::filesystem::path name = it->path().filename();
+        if (name.string().ends_with(FetchedSourceSuffix)) {
+            std::filesystem::rename(it->path(), fetched / name, ec);
+        }
+        if (ec) {
+            break;
+        }
+    }
+    if (! ec) {
+        std::filesystem::remove_all(kept, ec);
+    }
+    if (ec) {
+        return std::unexpected(NotPrepared{ .path = fetched, .reason = ec.message() });
+    }
+    return {};
+}
+
+/**
  * Copy the source of @p request when it must not be written to.
  */
 std::expected<void, BuildFailure> copySource(const BuildRequest& request)
@@ -200,7 +268,16 @@ std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPh
  */
 std::expected<void, BuildFailure> configure(const BuildRequest& request, const std::string& record)
 {
-    return removeEarlierBuild(request)
+    return setFetchedAside(request)
+        .and_then([&] {
+        return removeEarlierBuild(request);
+    })
+        .and_then([&] {
+        return putFetchedBack(request);
+    })
+        .and_then([&] {
+        return place(request.directory / SourceRecord, request.source.root.string());
+    })
         .and_then([&] {
         return place(request.directory / ToolchainFileName, renderToolchainFile(request.tools));
     })
@@ -219,9 +296,18 @@ std::expected<void, BuildFailure> configure(const BuildRequest& request, const s
 }
 
 /**
- * Configure @p request again, over the build there is, when an earlier one was
- * offline and this one is not: CMake may have gone on without what it could
- * not fetch. A build that is offline is marked for that.
+ * Whether @p request is not offline and the build there is was: CMake may
+ * have gone on without what it could not fetch.
+ */
+bool returnsOnline(const BuildRequest& request)
+{
+    std::error_code ec;
+    return ! request.offline && std::filesystem::exists(binaryDirectory(request.directory) / OfflineMark, ec);
+}
+
+/**
+ * Configure @p request again, over the build there is, when it returns online,
+ * and have a copy installed anew. A build that is offline is marked for that.
  */
 std::expected<void, BuildFailure> followNetwork(const BuildRequest& request)
 {
@@ -229,9 +315,15 @@ std::expected<void, BuildFailure> followNetwork(const BuildRequest& request)
     if (request.offline) {
         return place(mark, {});
     }
-    std::error_code ec;
-    if (! std::filesystem::exists(mark, ec)) {
+    if (! returnsOnline(request)) {
         return {};
+    }
+    std::error_code ec;
+    if (request.source.copied.has_value()) {
+        std::filesystem::remove_all(installDirectory(request.directory), ec);
+    }
+    if (ec) {
+        return std::unexpected(NotPrepared{ .path = installDirectory(request.directory), .reason = ec.message() });
     }
     return run(request, BuildPhase::Configure, configureCommandOf(request)).and_then([&]() -> std::expected<void, BuildFailure> {
         std::filesystem::remove(mark, ec);
@@ -308,11 +400,18 @@ std::filesystem::path installDirectory(const std::filesystem::path& directory)
 
 bool isInstalled(const BuildRequest& request)
 {
-    return finishedFor(installDirectory(request.directory), recordOf(request));
+    return ! returnsOnline(request) && finishedFor(installDirectory(request.directory), recordOf(request));
 }
 
 std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request)
 {
+    const std::filesystem::path lockFile = request.directory / LockName;
+    std::error_code ec;
+    std::filesystem::create_directories(request.directory, ec);
+    const auto lock = File::FileLock::acquire(lockFile);
+    if (! lock.has_value()) {
+        return std::unexpected(NotPrepared{ .path = lockFile, .reason = lock.error().message() });
+    }
     if (isInstalled(request)) {
         return {};
     }

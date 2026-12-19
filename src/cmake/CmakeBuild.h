@@ -86,7 +86,8 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
 /**
  * @brief Whether buildAndInstall() has nothing to do for @p request: a copy
  *        was installed from the same request. Files that can change are
- *        left for CMake to look at.
+ *        left for CMake to look at, as is a copy built offline once the
+ *        request is not, which may lack what it could not fetch.
  */
 [[nodiscard]] bool isInstalled(const BuildRequest& request);
 
@@ -95,7 +96,9 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  *        installDirectory().
  *
  * A build left by the same request goes on from there, and one left by
- * another is removed first. The compiler flags of the environment do not reach
+ * another is removed first, but for what FetchContent fetched when the
+ * request is offline and builds the same source. One build in a directory
+ * waits for another to end. The compiler flags of the environment do not reach
  * CMake, nor do DESTDIR, which installs elsewhere, and the variables that
  * point git at a repository of the caller's. A copy is kept from
  * reading the git repository it lies in as its own.
