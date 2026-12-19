@@ -4,6 +4,7 @@
 #include "cmake/ToolchainFile.h"
 #include "file/MirrorTree.h"
 #include "file/WholeFile.h"
+#include "git/RepositoryVariables.h"
 #include "process/Subprocess.h"
 #include "tool/ExternalTool.h"
 
@@ -159,7 +160,8 @@ std::expected<void, BuildFailure> copySource(const BuildRequest& request)
  */
 Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 {
-    Process::EnvironmentChanges changes{ .withheld = { "CFLAGS", "CXXFLAGS", "LDFLAGS", "DESTDIR", std::string{ OfflineVariable } }, .given = {} };
+    Process::EnvironmentChanges changes{ .withheld = Git::repositoryVariables(), .given = {} };
+    changes.withheld.insert(changes.withheld.end(), { "CFLAGS", "CXXFLAGS", "LDFLAGS", "DESTDIR", std::string{ OfflineVariable } });
     if (request.offline) {
         changes.given.push_back(std::string{ OfflineVariable } + "=1");
     }

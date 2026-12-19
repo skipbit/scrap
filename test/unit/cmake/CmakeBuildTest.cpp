@@ -200,6 +200,23 @@ TEST(CmakeBuildTest, KeepsACopyFromTheRepositoryItLiesIn)
 }
 
 /**
+ * A git that a project runs does not act on the repository the environment
+ * names.
+ */
+TEST(CmakeBuildTest, KeepsGitFromTheRepositoryOfTheEnvironment)
+{
+    const TempDirectory temp;
+    writeProject(temp, "x", "execute_process(COMMAND git rev-parse --git-dir OUTPUT_FILE ${CMAKE_BINARY_DIR}/found ERROR_QUIET)\n");
+    const GitTestRepository repository{ temp.path() / "mine" };
+    const ScopedVariable named{ "GIT_DIR", (temp.path() / "mine/.git").string() };
+    const BuildRequest request = requestFor(temp, "x", false);
+
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    EXPECT_EQ(temp.readFile(binaryDirectory(request.directory) / "found").find("mine"), std::string::npos);
+}
+
+/**
  * Offline, what a project fetches with FetchContent is not fetched; online
  * again it is, though CMake had configured the project without it, and what
  * was fetched then serves offline.

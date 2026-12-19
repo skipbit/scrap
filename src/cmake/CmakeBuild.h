@@ -95,7 +95,8 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  *
  * A build left by the same request goes on from there, and one left by
  * another is removed first. The compiler flags of the environment do not reach
- * CMake, nor does DESTDIR, which installs elsewhere. A copy is kept from
+ * CMake, nor do DESTDIR, which installs elsewhere, and the variables that
+ * point git at a repository of the caller's. A copy is kept from
  * reading the git repository it lies in as its own.
  */
 [[nodiscard]] std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request);

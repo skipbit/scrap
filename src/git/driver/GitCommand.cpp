@@ -1,5 +1,6 @@
 #include "file/WholeFile.h"
 #include "git/GitFetch.h"
+#include "git/RepositoryVariables.h"
 #include "git/Submodules.h"
 #include "process/Subprocess.h"
 #include "tool/ExternalTool.h"
@@ -28,31 +29,6 @@ constexpr std::size_t Sha256IdLength = 64;
 /// Turns off everything that has git place a file other than as recorded. The
 /// attributes of a repository's own info directory win over all others.
 constexpr std::string_view AsRecorded = "* -text -eol -crlf -ident -filter -working-tree-encoding\n";
-
-/**
- * The variables that point git at a repository of the caller's, as when
- * scrap runs from a git hook, or choose the form of a new one.
- */
-std::vector<std::string> repositoryVariables()
-{
-    return { "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-             "GIT_ATTR_SOURCE",
-             "GIT_COMMON_DIR",
-             "GIT_CONFIG",
-             "GIT_DEFAULT_HASH",
-             "GIT_DIR",
-             "GIT_GRAFT_FILE",
-             "GIT_IMPLICIT_WORK_TREE",
-             "GIT_INDEX_FILE",
-             "GIT_NAMESPACE",
-             "GIT_NO_REPLACE_OBJECTS",
-             "GIT_OBJECT_DIRECTORY",
-             "GIT_PREFIX",
-             "GIT_QUARANTINE_PATH",
-             "GIT_REPLACE_REF_BASE",
-             "GIT_SHALLOW_FILE",
-             "GIT_WORK_TREE" };
-}
 
 /**
  * Who named the repository git is to fetch from.
