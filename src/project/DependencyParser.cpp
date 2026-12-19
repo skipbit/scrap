@@ -285,6 +285,33 @@ std::expected<std::optional<LibraryDefinition>, ManifestError> parseDefinition(c
 }
 
 /**
+ * Read what the entry in @p table gives a build by CMake: libs and
+ * cmake-args.
+ */
+std::expected<void, ManifestError> parseCmakeKeys(const std::filesystem::path& file,
+                                                  const toml::table& table,
+                                                  const std::string_view prefix,
+                                                  Dependency& dependency)
+{
+    auto libraries = readStringArray(file, table, prefix, "libs");
+    if (! libraries.has_value()) {
+        return std::unexpected(libraries.error());
+    }
+    for (StringField& library : *libraries) {
+        if (auto valid = validateName(file, library, dotted(prefix, "libs")); ! valid.has_value()) {
+            return std::unexpected(valid.error());
+        }
+        dependency.cmakeLibraries.push_back(std::move(library.value));
+    }
+    auto arguments = readStrings(file, table, prefix, "cmake-args");
+    if (! arguments.has_value()) {
+        return std::unexpected(arguments.error());
+    }
+    dependency.cmakeArguments = std::move(*arguments);
+    return {};
+}
+
+/**
  * Read what the entry in @p table says of how the dependency is built:
  * public, build, libs and cmake-args, and its lib table. A lib table beside
  * build = "cmake" is reported, as CMake would build the dependency anyway, and
@@ -313,21 +340,9 @@ std::expected<void, ManifestError> parseBuild(const std::filesystem::path& file,
         dependency.buildsWithCmake = true;
     }
 
-    auto libraries = readStringArray(file, table, prefix, "libs");
-    if (! libraries.has_value()) {
-        return std::unexpected(libraries.error());
+    if (auto given = parseCmakeKeys(file, table, prefix, dependency); ! given.has_value()) {
+        return given;
     }
-    for (StringField& library : *libraries) {
-        if (auto valid = validateName(file, library, dotted(prefix, "libs")); ! valid.has_value()) {
-            return std::unexpected(valid.error());
-        }
-        dependency.cmakeLibraries.push_back(std::move(library.value));
-    }
-    auto arguments = readStrings(file, table, prefix, "cmake-args");
-    if (! arguments.has_value()) {
-        return std::unexpected(arguments.error());
-    }
-    dependency.cmakeArguments = std::move(*arguments);
 
     auto definition = parseDefinition(file, table, prefix);
     if (! definition.has_value()) {
