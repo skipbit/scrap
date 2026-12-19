@@ -269,7 +269,8 @@ std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, c
  */
 std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given = {})
 {
-    return outputOf(request, phase, command, given).transform([](const std::string&) {});
+    return outputOf(request, phase, command, given).transform([](const std::string&) {
+    });
 }
 
 /**

@@ -100,7 +100,7 @@ TEST(CompilationDatabaseTest, EscapesWhatJsonRequires)
                                   .arguments = {},
                                   .dependencyFile = std::nullopt,
                                   .searchedDirectories = {},
-                           .fetchedDependency = std::nullopt };
+                                  .fetchedDependency = std::nullopt };
 
     const std::string rendered = renderCompilationDatabase({ command });
 
