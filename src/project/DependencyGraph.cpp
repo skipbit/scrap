@@ -60,9 +60,13 @@ struct Declarer {
 
 /**
  * How a declaration builds a dependency: from its definition at the standards
- * of the project declaring it, or, without one, as the dependency says.
+ * of the project declaring it, or, without one, as the dependency says, with
+ * what the declaration gives CMake.
  */
 struct DeclaredBuild {
+    bool withCmake = false;
+    std::vector<std::string> cmakeLibraries;
+    std::vector<std::string> cmakeArguments;
     std::optional<LibraryDefinition> definition;
     LanguageStandard standard{};
     CStandard cStandard{};
@@ -75,10 +79,15 @@ struct DeclaredBuild {
  */
 DeclaredBuild buildOf(const Declarer& declarer, const Dependency& dependency)
 {
-    if (! dependency.definition.has_value()) {
-        return {};
+    DeclaredBuild build{ .withCmake = dependency.buildsWithCmake,
+                         .cmakeLibraries = dependency.cmakeLibraries,
+                         .cmakeArguments = dependency.cmakeArguments,
+                         .definition = dependency.definition };
+    if (build.definition.has_value()) {
+        build.standard = declarer.standard;
+        build.cStandard = declarer.cStandard;
     }
-    return DeclaredBuild{ .definition = dependency.definition, .standard = declarer.standard, .cStandard = declarer.cStandard };
+    return build;
 }
 
 /**
@@ -209,10 +218,10 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
 }
 
 /**
- * The dependency @p request names, read as the scrap project in
- * @p directory.
+ * The dependency @p request names, declared as @p dependency, read as the
+ * scrap project in @p directory.
  */
-std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory, const Dependency& dependency)
 {
     const auto found = hasManifest(request, directory);
     if (! found.has_value()) {
@@ -228,6 +237,9 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
             return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = UnbuiltKind::Cmake });
         }
         return std::unexpected(DependencyWithoutBuild{ .request = request });
+    }
+    if (! dependency.cmakeLibraries.empty() || ! dependency.cmakeArguments.empty()) {
+        return std::unexpected(DependencyCmakeKeysUnused{ .request = request });
     }
     auto manifest = loadManifestNamed(request, directory);
     if (! manifest.has_value()) {
@@ -420,7 +432,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
         return std::unexpected(location.error());
     }
     const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
-    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory);
+    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory, dependency);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }

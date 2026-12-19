@@ -194,6 +194,14 @@ struct DependencyWithSeveralLibraries {
 };
 
 /**
+ * @brief A dependency is a scrap project, yet its declaration has libs or
+ *        cmake-args, which only a build by CMake uses.
+ */
+struct DependencyCmakeKeysUnused {
+    DependencyRequest request;
+};
+
+/**
  * @brief One name is asked for from two places.
  */
 struct DependencyConflict {
@@ -203,7 +211,8 @@ struct DependencyConflict {
 
 /**
  * @brief One dependency is declared to be built two ways: with and without
- *        a definition, from two definitions, or at two standards.
+ *        a definition, from two definitions, at two standards, or with another
+ *        build, libs or cmake-args.
  */
 struct DependencyBuiltTwoWays {
     DependencyRequest first;
@@ -261,6 +270,7 @@ using DependencyGraphError = std::variant<ProjectUnresolved,
                                           DependencyNamedOtherwise,
                                           DependencyWithoutLibrary,
                                           DependencyWithSeveralLibraries,
+                                          DependencyCmakeKeysUnused,
                                           DependencyConflict,
                                           DependencyBuiltTwoWays,
                                           DependencyCycle,

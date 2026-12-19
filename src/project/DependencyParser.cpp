@@ -287,7 +287,8 @@ std::expected<std::optional<LibraryDefinition>, ManifestError> parseDefinition(c
 /**
  * Read what the entry in @p table says of how the dependency is built:
  * public, build, libs and cmake-args, and its lib table. A lib table beside
- * build = "cmake" is reported, as CMake would build the dependency anyway.
+ * build = "cmake" is reported, as CMake would build the dependency anyway, and
+ * so are libs and cmake-args beside a lib table, as scrap builds that itself.
  */
 std::expected<void, ManifestError> parseBuild(const std::filesystem::path& file,
                                               const toml::table& table,
@@ -334,6 +335,13 @@ std::expected<void, ManifestError> parseBuild(const std::filesystem::path& file,
     }
     if (dependency.buildsWithCmake && definition->has_value()) {
         return std::unexpected(errorAt(file, *table.get("lib"), dotted(prefix, "lib"), "is not used, as build = \"cmake\" has CMake build the dependency; remove one of them"));
+    }
+    if (definition->has_value()) {
+        for (const std::string_view key : { "libs", "cmake-args" }) {
+            if (const toml::node* node = table.get(key); node != nullptr) {
+                return std::unexpected(errorAt(file, *node, dotted(prefix, key), "is not used, as scrap builds the dependency from " + dotted(prefix, "lib") + "; remove one of them"));
+            }
+        }
     }
     dependency.definition = std::move(*definition);
     return {};

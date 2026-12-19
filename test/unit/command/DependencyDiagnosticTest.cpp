@@ -129,6 +129,17 @@ TEST(DependencyDiagnosticTest, RendersADependencyWithoutABuild)
 }
 
 /**
+ * libs or cmake-args on a scrap project say they are not used, and both ways
+ * out of it.
+ */
+TEST(DependencyDiagnosticTest, RendersCmakeKeysThatAreNotUsed)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyCmakeKeysUnused{ .request = mylibOfApp() }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is a scrap project, which uses no libs or cmake-args\n"
+              "hint: remove them from [dependencies], or add build = \"cmake\" to have CMake build the dependency\n");
+}
+
+/**
  * A conflict with the project itself names the project rather than a
  * dependency of nothing.
  */
@@ -153,7 +164,7 @@ TEST(DependencyDiagnosticTest, RendersADependencyBuiltTwoWays)
 
     EXPECT_EQ(renderDependencyGraphError(DependencyBuiltTwoWays{ .first = first, .second = second }),
               "error: two declarations build the dependency 'x' differently: the dependency 'x' of 'app' at '../x', and the dependency 'x' of 'mid' at '../x'\n"
-              "hint: give each the same [dependencies.x.lib], from projects of the same std and c-std, or declare it in one project alone\n");
+              "hint: give each the same build, libs, cmake-args and [dependencies.x.lib], the last from projects of the same std and c-std, or declare it in one project alone\n");
 }
 
 /**

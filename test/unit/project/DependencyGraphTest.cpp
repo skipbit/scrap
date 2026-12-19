@@ -525,6 +525,51 @@ TEST(DependencyGraphTest, ReportsADefinitionDeclaredByProjectsOfOtherStandards)
 }
 
 /**
+ * libs and cmake-args written for a scrap project are reported, as only a
+ * build by CMake uses them.
+ */
+TEST(DependencyGraphTest, ReportsCmakeKeysOfAScrapProject)
+{
+    for (const std::string keys : { "libs = [\"x\"]", "cmake-args = [\"-DX=1\"]" }) {
+        SCOPED_TRACE(keys);
+        const TempDirectory workspace;
+        writeLibrary(workspace, "app", "app", "[dependencies]\nx = { path = \"../x\", " + keys + " }\n");
+        writeLibrary(workspace, "x", "x");
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_FALSE(graph.has_value());
+        const auto* unused = std::get_if<DependencyCmakeKeysUnused>(&graph.error());
+        ASSERT_NE(unused, nullptr) << graph.error().index();
+        EXPECT_EQ(unused->request.name, "x");
+        EXPECT_EQ(unused->request.requiredBy, "app");
+    }
+}
+
+/**
+ * A dependency declared again with other libs or cmake-args is reported with
+ * both requests.
+ */
+TEST(DependencyGraphTest, ReportsADependencyDeclaredWithOtherCmakeKeys)
+{
+    for (const std::string keys : { "libs = [\"x\"]", "cmake-args = [\"-DX=1\"]" }) {
+        SCOPED_TRACE(keys);
+        const TempDirectory workspace;
+        writeLibrary(workspace, "app", "app", "[dependencies]\nmid = { path = \"../mid\" }\nx = { path = \"../x\", " + keys + " }\n");
+        writeLibrary(workspace, "mid", "mid", "[dependencies]\nx = { path = \"../x\" }\n");
+        writeLibrary(workspace, "x", "x");
+
+        const auto graph = graphOf(workspace, "app");
+
+        ASSERT_FALSE(graph.has_value());
+        const auto* twoWays = std::get_if<DependencyBuiltTwoWays>(&graph.error());
+        ASSERT_NE(twoWays, nullptr) << graph.error().index();
+        EXPECT_EQ(twoWays->first.requiredBy, "mid");
+        EXPECT_EQ(twoWays->second.requiredBy, "app");
+    }
+}
+
+/**
  * One definition declared twice at the same standards is read once.
  */
 TEST(DependencyGraphTest, TakesADefinitionDeclaredTheSameWayTwice)

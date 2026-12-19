@@ -218,6 +218,16 @@ std::string render(const Project::DependencyWithSeveralLibraries& error)
     return text;
 }
 
+std::string render(const Project::DependencyCmakeKeysUnused& error)
+{
+    std::string text = "error: ";
+    text += describeRequest(error.request);
+    text += " is a scrap project, which uses no libs or cmake-args\n";
+    text += placeNote(error.request);
+    text += "hint: remove them from [dependencies], or add build = \"cmake\" to have CMake build the dependency\n";
+    return text;
+}
+
 std::string render(const Project::DependencyConflict& error)
 {
     std::string text = "error: the name '";
@@ -239,9 +249,9 @@ std::string render(const Project::DependencyBuiltTwoWays& error)
     text += describeRequest(error.first);
     text += ", and ";
     text += describeRequest(error.second);
-    text += "\nhint: give each the same [dependencies.";
+    text += "\nhint: give each the same build, libs, cmake-args and [dependencies.";
     text += name;
-    text += ".lib], from projects of the same std and c-std, or declare it in one project alone\n";
+    text += ".lib], the last from projects of the same std and c-std, or declare it in one project alone\n";
     return text;
 }
 
