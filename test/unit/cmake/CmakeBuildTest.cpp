@@ -12,7 +12,9 @@
 #include <filesystem>
 #include <future>
 #include <optional>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -281,6 +283,30 @@ TEST(CmakeBuildTest, CompletesACopyBuiltOfflineOnceOnline)
     ASSERT_TRUE(buildAndInstall(request).has_value());
     EXPECT_TRUE(std::filesystem::exists(header));
     EXPECT_TRUE(isInstalled(request));
+}
+
+/**
+ * A build that goes on returns what the builds before it wrote as well, and
+ * one that starts from nothing does not.
+ */
+TEST(CmakeBuildTest, ReturnsWhatTheBuildsItGoesOnFromWrote)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", "add_compile_options(-Wall)\n");
+    temp.writeFile("store/x/x.cpp", "int x() { int unused; return 1; }\n");
+    BuildRequest request = requestFor(temp, "store/x", true);
+    const auto warningsIn = [](const auto& built) {
+        const std::string written = built.value_or(std::nullopt).value_or("");
+        return std::ranges::distance(written | std::views::split(std::string_view{ ": warning: " })) - 1;
+    };
+    request.offline = true;
+    ASSERT_EQ(warningsIn(buildAndInstall(request)), 1);
+
+    request.offline = false;
+    EXPECT_EQ(warningsIn(buildAndInstall(request)), 1);
+
+    request.arguments = { "-DX=1" };
+    EXPECT_EQ(warningsIn(buildAndInstall(request)), 1);
 }
 
 /**

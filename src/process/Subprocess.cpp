@@ -10,8 +10,11 @@
 #include <expected>  // IWYU pragma: keep
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
+#include <ios>
 #include <iterator>
 #include <optional>
+#include <ostream>
 #include <poll.h>
 #include <ranges>
 // <csignal> does not reliably resolve killpg()/SIGKILL for include-cleaner on
@@ -281,13 +284,13 @@ private:
 
 /**
  * Read @p descriptor until the other end is closed, @p limit bytes have been
- * read, or @p deadline passes.
+ * read, or @p deadline passes, adding what is read to @p log when given.
  *
  * @return Which of those stopped the read, or the error that stopped it
  *         otherwise: what came back until then is part of what the program
  *         wrote, not all of it.
  */
-std::expected<ReadStop, std::error_code> readOutput(int descriptor, std::optional<Clock::time_point> deadline, std::optional<std::size_t> limit, std::string& output)
+std::expected<ReadStop, std::error_code> readOutput(int descriptor, std::optional<Clock::time_point> deadline, std::optional<std::size_t> limit, std::string& output, std::ostream* log)
 {
     std::array<char, ReadChunkBytes> buffer{};
     while ((! limit.has_value()) || (output.size() < *limit)) {
@@ -321,6 +324,9 @@ std::expected<ReadStop, std::error_code> readOutput(int descriptor, std::optiona
         if (count > 0) {
             const std::size_t wanted = limit.has_value() ? std::min(static_cast<std::size_t>(count), *limit - output.size()) : static_cast<std::size_t>(count);
             output.append(buffer.data(), wanted);
+            if ((log != nullptr) && (! log->write(buffer.data(), static_cast<std::streamsize>(wanted)).flush())) {
+                return std::unexpected(std::make_error_code(std::errc::io_error));
+            }
             continue;
         }
         if (count == 0) {
@@ -533,6 +539,21 @@ std::expected<void, std::error_code> waitFor(pid_t child, std::optional<Clock::t
     return {};
 }
 
+/**
+ * The log of @p options, to add to, or nothing when they name none.
+ */
+std::expected<std::optional<std::ofstream>, std::error_code> openLog(const RunOptions& options)
+{
+    if (! options.log.has_value()) {
+        return std::nullopt;
+    }
+    std::ofstream log{ *options.log, std::ios::binary | std::ios::app };
+    if (! log) {
+        return std::unexpected(std::make_error_code(std::errc::io_error));
+    }
+    return log;
+}
+
 }  // anonymous namespace
 
 std::expected<Completion, std::error_code> runProgram(const std::vector<std::string>& arguments, const RunOptions& options)
@@ -544,6 +565,11 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
     // first read from the terminal, and the caller would wait for it forever.
     if ((options.capture == OutputCapture::Terminal) && (options.group == ProcessGroup::Own)) {
         return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    }
+
+    auto log = openLog(options);
+    if (! log.has_value()) {
+        return std::unexpected(log.error());
     }
 
 #if defined(__APPLE__)
@@ -586,7 +612,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
     }
 
     Completion completion;
-    const auto read = readOutput(readEnd.get(), deadline, options.outputLimit, completion.output);
+    const auto read = readOutput(readEnd.get(), deadline, options.outputLimit, completion.output, log->has_value() ? &**log : nullptr);
     readEnd.close();
 
     // Output still open at the deadline means the child, or something it

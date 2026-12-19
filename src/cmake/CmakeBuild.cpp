@@ -39,6 +39,10 @@ constexpr std::string_view RecordName = ".scrap-request";
 /// The file in the binary directory of a build that has been offline.
 constexpr std::string_view OfflineMark = ".scrap-offline";
 
+/// The file in the binary directory that holds what CMake wrote while it built
+/// a copy, over every time it went on.
+constexpr std::string_view BuildLogName = ".scrap-build-log";
+
 /// The file that records the source the build in a directory is of.
 constexpr std::string_view SourceRecord = ".scrap-source";
 
@@ -244,9 +248,9 @@ Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 
 /**
  * Run @p command, the @p phase of building @p request, with @p given set in
- * its environment, and return what it wrote.
+ * its environment, and return what it wrote, also adding it to @p log if any.
  */
-std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given)
+std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given, const std::optional<std::filesystem::path>& log = std::nullopt)
 {
     Process::EnvironmentChanges environment = environmentFor(request);
     environment.given.insert(environment.given.end(), given.begin(), given.end());
@@ -256,7 +260,8 @@ std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, c
                                                                .group = Process::ProcessGroup::Caller,
                                                                .timeout = std::nullopt,
                                                                .outputLimit = std::nullopt,
-                                                               .environment = std::move(environment) });
+                                                               .environment = std::move(environment),
+                                                               .log = log });
     if (! completion.has_value()) {
         return std::unexpected(CmakeFailed{ .phase = phase, .failure = Tool::ToolNotRun{ .code = completion.error() } });
     }
@@ -272,6 +277,24 @@ std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, c
 std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given = {})
 {
     return outputOf(request, phase, command, given).transform([](const std::string&) {
+    });
+}
+
+/**
+ * Build @p request, which is configured, and return what CMake wrote. For a
+ * copy that is all it wrote since it was configured from nothing: a build that
+ * goes on compiles only the rest.
+ */
+std::expected<std::string, BuildFailure> build(const BuildRequest& request)
+{
+    const std::filesystem::path binary = binaryDirectory(request.directory);
+    const std::vector<std::string> command{ request.cmake.program.string(), "--build", binary.string(), "--parallel", std::to_string(request.parallelism) };
+    if (! request.source.copied.has_value()) {
+        return outputOf(request, BuildPhase::Build, command, {});
+    }
+    const std::filesystem::path log = binary / BuildLogName;
+    return outputOf(request, BuildPhase::Build, command, {}, log).transform([&](std::string output) {
+        return File::readWholeFile(log).value_or(std::move(output));
     });
 }
 
@@ -433,12 +456,10 @@ std::expected<std::optional<std::string>, BuildFailure> buildAndInstall(const Bu
             return std::unexpected(std::move(configured.error()));
         }
     }
-    const std::string cmake = request.cmake.program.string();
-    const std::string binary = binaryDirectory(request.directory).string();
     std::string written;
     return followNetwork(request)
         .and_then([&] {
-        return outputOf(request, BuildPhase::Build, { cmake, "--build", binary, "--parallel", std::to_string(request.parallelism) }, {});
+        return build(request);
     })
         .and_then([&](std::string output) {
         written = std::move(output);

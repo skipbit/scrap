@@ -109,8 +109,9 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  * warnings, where CMake can. Compilers are asked for English, so their
  * warnings can be counted.
  *
- * @return What CMake wrote while it built, or nothing when another build had
- *         installed the same meanwhile; else why it failed.
+ * @return What CMake wrote while it built, for a copy also in the builds this
+ *         one went on from, or nothing when another build had installed the
+ *         same meanwhile; else why it failed.
  */
 [[nodiscard]] std::expected<std::optional<std::string>, BuildFailure> buildAndInstall(const BuildRequest& request);
 
