@@ -179,6 +179,11 @@ scrap_add_unit_test(fetch SOURCES
     PROPERTIES TIMEOUT 120
 )
 
+scrap_add_unit_test(cmake SOURCES
+    unit/cmake/ConfigureCommandTest.cpp
+    unit/cmake/ToolchainFileTest.cpp
+)
+
 # The git tests fetch from repositories on disk.
 scrap_add_unit_test(git SOURCES
     unit/git/GitFetchTest.cpp
