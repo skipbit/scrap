@@ -58,13 +58,7 @@ jobs:
         run: grep -E '^(CMAKE_CXX_COMPILER|CMAKE_BUILD_TYPE|CMAKE_CXX_FLAGS|BUILD_TESTS):' build/coverage/CMakeCache.txt
 
       - name: Generate coverage report
-        run: |
-          gcovr --cobertura coverage.xml \
-            --root . \
-            --exclude 'build/coverage/_deps/.*' \
-            --exclude 'test/.*' \
-            --gcov-ignore-errors=source_not_found \
-            --gcov-ignore-errors=no_working_dir_found
+        run: gcovr --cobertura coverage.xml
 
       # Only the report gcovr wrote: the uploader would otherwise search the
       # tree and run gcov itself, adding the tests, the dependencies and the
