@@ -7,6 +7,7 @@
 #include "process/Subprocess.h"
 #include "tool/ExternalTool.h"
 
+#include <chrono>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <optional>
@@ -73,7 +74,7 @@ std::string programLine(const std::filesystem::path& path)
 {
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
-    const auto written = std::filesystem::last_write_time(path, ec).time_since_epoch().count();
+    const auto written = std::chrono::duration_cast<std::chrono::nanoseconds>(std::filesystem::last_write_time(path, ec).time_since_epoch()).count();
     return "program " + path.string() + ' ' + std::to_string(size) + ' ' + std::to_string(written) + '\n';
 }
 
