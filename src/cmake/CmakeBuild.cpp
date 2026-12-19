@@ -226,6 +226,8 @@ std::expected<void, BuildFailure> copySource(const BuildRequest& request)
 
 /**
  * How the environment of CMake differs from that of scrap for @p request.
+ * LANGUAGE has compilers write English, as gcc translates the word its
+ * warnings are found by, also for files that can change.
  */
 Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 {
