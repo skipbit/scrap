@@ -91,23 +91,24 @@ TEST(CmakeBuildTest, BuildsACopyOnceForARequest)
 }
 
 /**
- * A copy is built without the property that makes errors of warnings, and
- * what the compiler wrote is returned; files that can change are built as
- * their project says.
+ * A request that ignores warning errors is built without the property that
+ * makes errors of warnings, and what the compiler wrote is returned; one that
+ * does not is built as its project says.
  */
-TEST(CmakeBuildTest, MakesNoErrorsOfTheWarningsOfACopy)
+TEST(CmakeBuildTest, MakesNoErrorsOfWarningsWhenToldToIgnoreThem)
 {
     const TempDirectory temp;
     writeProject(temp, "store/x", "set(CMAKE_COMPILE_WARNING_AS_ERROR ON)\nadd_compile_options(-Wall)\n");
     temp.writeFile("store/x/x.cpp", "int x() { int unused; return 1; }\n");
     BuildRequest request = requestFor(temp, "store/x", true);
     request.cmake.version = "3.24";
+    request.ignoresWarningErrors = true;
 
     const auto built = buildAndInstall(request);
 
     ASSERT_TRUE(built.has_value());
     EXPECT_NE(built->value_or("").find(": warning: "), std::string::npos) << built->value_or("");
-    request.source.copied = std::nullopt;
+    request.ignoresWarningErrors = false;
     EXPECT_NE(outputOfFailure(request, BuildPhase::Build).find("-Werror"), std::string::npos);
 }
 

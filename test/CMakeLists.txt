@@ -266,11 +266,11 @@ scrap_add_unit_test(check SOURCES
 scrap_add_unit_test(compile SOURCES
     unit/compile/CompilationDatabaseTest.cpp
     unit/compile/CompilePlannerTest.cpp
+    unit/compile/CompilerDiagnosticsTest.cpp
     unit/compile/CompilerDriverTest.cpp
     unit/compile/DependencyFileTest.cpp
     unit/compile/HeaderSearchTest.cpp
     unit/compile/IncludeDirectivesTest.cpp
-    unit/compile/WarningCountTest.cpp
     unit/compile/WarningErrorsTest.cpp
 )
 

@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -109,16 +110,16 @@ std::expected<SharedBuild, int> prepare(const RuntimeEnvironment& env, const Pro
 
 /**
  * Tell what compilers warned of in @p output, which CMake wrote while it
- * built the dependency @p name as @p request says: apart for a fetched one,
- * and in full for a directory of this machine.
+ * built @p dependency in @p directory: apart for a fetched one, and in full
+ * for a directory of this machine.
  */
-void tellWarnings(const Cmake::BuildRequest& request, const std::string& name, const std::string& output)
+void tellWarnings(const CmakeDependency& dependency, const std::filesystem::path& directory, const std::string& output)
 {
-    BuildWarnings warnings;
-    const bool warned = takeWarnings(warnings, output);
-    if (request.source.copied.has_value()) {
-        reportWarnings(std::cerr, request.directory, name, warnings);
-    } else if (warned) {
+    if (dependency.fetchedRoot.has_value()) {
+        BuildWarnings warnings;
+        std::ignore = takeWarnings(warnings, output);
+        reportWarnings(std::cerr, directory, dependency.name, warnings);
+    } else if (holdsWarnings(output)) {
         writeToolOutput(std::cerr, output, standardErrorIsTerminal());
     }
 }
@@ -137,7 +138,8 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
                                        .buildType = std::string{ buildTypeOf(settings.profile) },
                                        .arguments = dependency.build.arguments,
                                        .parallelism = shared.parallelism,
-                                       .offline = shared.offline };
+                                       .offline = shared.offline,
+                                       .ignoresWarningErrors = dependency.fetchedRoot.has_value() };
     if (! Cmake::isInstalled(request)) {
         std::cerr << renderCmakeBuilding(dependency.name);
         const auto built = Cmake::buildAndInstall(request);
@@ -146,7 +148,7 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
             return std::unexpected(1);
         }
         if (const std::optional<std::string>& written = *built; written.has_value()) {
-            tellWarnings(request, dependency.name, *written);
+            tellWarnings(dependency, request.directory, *written);
         }
     }
     auto libraries = Cmake::findLibraries(request.directory, dependency.build.libraries);

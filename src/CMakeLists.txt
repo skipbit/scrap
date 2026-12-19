@@ -274,11 +274,11 @@ scrap_apply_compile_settings(scrap_store WARNINGS_AS_ERRORS)
 add_library(scrap_compile STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilationDatabase.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilePlanner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilerDiagnostics.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/CompilerDriver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/DependencyFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/HeaderSearch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/IncludeDirectives.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/compile/WarningCount.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/compile/WarningErrors.cpp
 )
 target_include_directories(scrap_compile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

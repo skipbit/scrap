@@ -38,6 +38,9 @@ struct BuildRequest {
     std::vector<std::string> arguments;  ///< Those the project is configured with besides what scrap gives.
     unsigned parallelism = 1;
     bool offline = false;  ///< Keep what the project fetches with FetchContent from the network.
+    /// Build without what the project says makes errors of warnings, where
+    /// CMake can.
+    bool ignoresWarningErrors = false;
 };
 
 /**
@@ -101,9 +104,10 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  * waits for another to end. The compiler flags of the environment do not reach
  * CMake, nor do DESTDIR, which installs elsewhere, and the variables that
  * point git at a repository of the caller's. A copy is kept from
- * reading the git repository it lies in as its own, and is built without
- * what the project says makes errors of warnings, where CMake can. Compilers
- * are asked for English, so their warnings can be counted.
+ * reading the git repository it lies in as its own. A request that ignores
+ * warning errors is built without what the project says makes errors of
+ * warnings, where CMake can. Compilers are asked for English, so their
+ * warnings can be counted.
  *
  * @return What CMake wrote while it built, or nothing when another build had
  *         installed the same meanwhile; else why it failed.

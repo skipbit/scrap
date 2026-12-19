@@ -6,7 +6,7 @@
 #include "command/ProgressLine.h"
 #include "command/ToolOutput.h"
 #include "command/ToolText.h"
-#include "compile/WarningErrors.h"
+#include "compile/CompilerDiagnostics.h"
 #include "tool/ExternalTool.h"
 
 #include <string>

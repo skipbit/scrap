@@ -80,7 +80,7 @@ std::vector<std::string> configureCommandOf(const BuildRequest& request)
                                            .prefix = installDirectory(request.directory),
                                            .generator = request.generator,
                                            .buildType = request.buildType,
-                                           .ignoresWarningErrors = request.source.copied.has_value() && canIgnoreWarningErrors(request.cmake.version),
+                                           .ignoresWarningErrors = request.ignoresWarningErrors && canIgnoreWarningErrors(request.cmake.version),
                                            .arguments = request.arguments });
 }
 
