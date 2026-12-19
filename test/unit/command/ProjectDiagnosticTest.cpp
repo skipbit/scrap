@@ -671,7 +671,8 @@ BuildStep compileStep(const char* source)
                       .arguments = { "/usr/bin/c++" },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -687,7 +688,8 @@ BuildStep archiveStep()
                       .arguments = { "/usr/bin/ar" },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -703,7 +705,8 @@ BuildStep linkStep()
                       .arguments = { "/usr/bin/c++" },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 }  // namespace

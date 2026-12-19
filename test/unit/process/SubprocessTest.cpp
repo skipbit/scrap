@@ -424,6 +424,36 @@ TEST(SubprocessTest, StopsReadingAtTheLimit)
 }
 
 /**
+ * What a program writes is in the log before it ends, after what was there.
+ */
+TEST(SubprocessTest, AddsWhatItReadsToTheLogAsItArrives)
+{
+    const TempDirectory temp;
+    temp.writeFile("log", "earlier\n");
+    RunOptions options = reading(OutputCapture::Combined, temp.path());
+    options.log = temp.path() / "log";
+
+    const auto completion = runProgram(shell("echo first; while ! grep -q first log; do sleep 0.01; done; echo second >&2"), options);
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_EQ(completion->output, "first\nsecond\n");
+    EXPECT_EQ(temp.readFile("log"), "earlier\nfirst\nsecond\n");
+}
+
+TEST(SubprocessTest, StartsNothingWithoutTheLogItWasGiven)
+{
+    const TempDirectory temp;
+    RunOptions options = reading(OutputCapture::Combined, temp.path());
+    options.log = temp.path() / "missing" / "log";
+
+    const auto completion = runProgram(shell(": > ran"), options);
+
+    ASSERT_FALSE(completion.has_value());
+    EXPECT_EQ(completion.error(), std::errc::io_error);
+    EXPECT_FALSE(std::filesystem::exists(temp.path() / "ran"));
+}
+
+/**
  * A program at the terminal reads the caller's standard input.
  */
 TEST(SubprocessTest, GivesAProgramAtTheTerminalTheCallersInput)

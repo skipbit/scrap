@@ -47,6 +47,9 @@ struct RunOptions {
     std::optional<std::chrono::milliseconds> timeout;       ///< How long it may run, or none to wait until it ends.
     std::optional<std::size_t> outputLimit;                 ///< Most bytes read back, or none to read everything.
     EnvironmentChanges environment;                         ///< What it does not inherit from the caller's environment as it is.
+    /// The file what is read is also added to as it arrives, so it outlives a
+    /// caller that is stopped, or none to only read it back.
+    std::optional<std::filesystem::path> log = std::nullopt;
 };
 
 /**
@@ -91,7 +94,7 @@ struct Completion {
  * @param options How the program is run.
  * @return How the program ended, or why it could not be started or read:
  *   invalid_argument for an empty command line, or for Terminal with
- *   ProcessGroup::Own.
+ *   ProcessGroup::Own, and io_error when the log cannot be written.
  */
 [[nodiscard]] std::expected<Completion, std::error_code> runProgram(const std::vector<std::string>& arguments, const RunOptions& options);
 

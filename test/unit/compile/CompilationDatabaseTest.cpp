@@ -25,7 +25,8 @@ CompileCommand commandFor(const char* source, const char* output)
                            .output = output,
                            .arguments = { "/usr/bin/c++", "-c", source, "-o", output },
                            .dependencyFile = std::nullopt,
-                           .searchedDirectories = {} };
+                           .searchedDirectories = {},
+                           .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -98,7 +99,8 @@ TEST(CompilationDatabaseTest, EscapesWhatJsonRequires)
                                   .output = "o\nline\x01.o",
                                   .arguments = {},
                                   .dependencyFile = std::nullopt,
-                                  .searchedDirectories = {} };
+                                  .searchedDirectories = {},
+                                  .fetchedDependency = std::nullopt };
 
     const std::string rendered = renderCompilationDatabase({ command });
 

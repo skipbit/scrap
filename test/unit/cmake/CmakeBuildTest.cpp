@@ -12,7 +12,9 @@
 #include <filesystem>
 #include <future>
 #include <optional>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -88,6 +90,28 @@ TEST(CmakeBuildTest, BuildsACopyOnceForARequest)
     ASSERT_TRUE(buildAndInstall(request).has_value());
     EXPECT_FALSE(std::filesystem::exists(left));
     EXPECT_EQ(temp.readFile(installDirectory(request.directory) / "include/x.h"), "int later();");
+}
+
+/**
+ * A request that ignores warning errors is built without the property that
+ * makes errors of warnings, and what the compiler wrote is returned; one that
+ * does not is built as its project says.
+ */
+TEST(CmakeBuildTest, MakesNoErrorsOfWarningsWhenToldToIgnoreThem)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", "set(CMAKE_COMPILE_WARNING_AS_ERROR ON)\nadd_compile_options(-Wall)\n");
+    temp.writeFile("store/x/x.cpp", "int x() { int unused; return 1; }\n");
+    BuildRequest request = requestFor(temp, "store/x", true);
+    request.cmake.version = "3.24";
+    request.ignoresWarningErrors = true;
+
+    const auto built = buildAndInstall(request);
+
+    ASSERT_TRUE(built.has_value());
+    EXPECT_NE(built->value_or("").find(": warning: "), std::string::npos) << built->value_or("");
+    request.ignoresWarningErrors = false;
+    EXPECT_NE(outputOfFailure(request, BuildPhase::Build).find("-Werror"), std::string::npos);
 }
 
 /**
@@ -187,6 +211,21 @@ TEST(CmakeBuildTest, WithholdsTheFlagsOfTheEnvironment)
 }
 
 /**
+ * Compilers are asked for English, as their warnings are counted.
+ */
+TEST(CmakeBuildTest, AsksCompilersForEnglish)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", "file(WRITE ${CMAKE_CURRENT_SOURCE_DIR}/x.h \"// $ENV{LANGUAGE}\")\n");
+    const ScopedVariable language{ "LANGUAGE", "ja" };
+    const BuildRequest request = requestFor(temp, "store/x", true);
+
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    EXPECT_EQ(temp.readFile(installDirectory(request.directory) / "include/x.h"), "// C");
+}
+
+/**
  * A copy below the git repository of the user does not read the version of
  * that repository as its own.
  */
@@ -244,6 +283,30 @@ TEST(CmakeBuildTest, CompletesACopyBuiltOfflineOnceOnline)
     ASSERT_TRUE(buildAndInstall(request).has_value());
     EXPECT_TRUE(std::filesystem::exists(header));
     EXPECT_TRUE(isInstalled(request));
+}
+
+/**
+ * A build that goes on returns what the builds before it wrote as well, and
+ * one that starts from nothing does not.
+ */
+TEST(CmakeBuildTest, ReturnsWhatTheBuildsItGoesOnFromWrote)
+{
+    const TempDirectory temp;
+    writeProject(temp, "store/x", "add_compile_options(-Wall)\n");
+    temp.writeFile("store/x/x.cpp", "int x() { int unused; return 1; }\n");
+    BuildRequest request = requestFor(temp, "store/x", true);
+    const auto warningsIn = [](const auto& built) {
+        const std::string written = built.value_or(std::nullopt).value_or("");
+        return std::ranges::distance(written | std::views::split(std::string_view{ ": warning: " })) - 1;
+    };
+    request.offline = true;
+    ASSERT_EQ(warningsIn(buildAndInstall(request)), 1);
+
+    request.offline = false;
+    EXPECT_EQ(warningsIn(buildAndInstall(request)), 1);
+
+    request.arguments = { "-DX=1" };
+    EXPECT_EQ(warningsIn(buildAndInstall(request)), 1);
 }
 
 /**

@@ -25,6 +25,7 @@ struct CompileCommand {
     /// The directories the command names for headers, in the order and the
     /// form named: a header added to one may change what the source includes.
     std::vector<std::filesystem::path> searchedDirectories;
+    std::optional<std::string> fetchedDependency;  ///< The name of the dependency the source belongs to, when that is fetched.
 };
 
 }  // namespace scrap::Compile

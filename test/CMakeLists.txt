@@ -63,6 +63,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
+    unit/command/DependencyWarningsTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp
     unit/command/CmakeTextTest.cpp
@@ -90,6 +91,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/ToolTextTest.cpp
     unit/command/ToolchainUninstallTextTest.cpp
     unit/command/UrlStoreTextTest.cpp
+    unit/command/WarningKeepingRunnerTest.cpp
     unit/command/ToolchainDetailsTest.cpp
     unit/command/ToolchainDetailsTextTest.cpp
     unit/command/IndexUpdateReportTest.cpp
@@ -265,10 +267,12 @@ scrap_add_unit_test(check SOURCES
 scrap_add_unit_test(compile SOURCES
     unit/compile/CompilationDatabaseTest.cpp
     unit/compile/CompilePlannerTest.cpp
+    unit/compile/CompilerDiagnosticsTest.cpp
     unit/compile/CompilerDriverTest.cpp
     unit/compile/DependencyFileTest.cpp
     unit/compile/HeaderSearchTest.cpp
     unit/compile/IncludeDirectivesTest.cpp
+    unit/compile/WarningErrorsTest.cpp
 )
 
 # A test that runs steps at once waits on events alone, so a build that runs

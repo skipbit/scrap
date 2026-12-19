@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace scrap::Cmake {
@@ -25,9 +26,18 @@ struct Configuration {
     std::filesystem::path toolchainFile;  ///< Absolute.
     std::filesystem::path prefix;         ///< Where it is installed, absolute.
     Generator generator;
-    std::string buildType;               ///< Such as "Debug".
+    std::string buildType;  ///< Such as "Debug".
+    /// Whether what the project says makes errors of warnings is ignored,
+    /// where canIgnoreWarningErrors() has CMake able to.
+    bool ignoresWarningErrors = false;
     std::vector<std::string> arguments;  ///< Those the project is given besides, which win over the others.
 };
+
+/**
+ * @brief Whether the CMake of @p version can build a project without what it
+ *        says makes errors of warnings, as 3.24 and later can.
+ */
+[[nodiscard]] bool canIgnoreWarningErrors(std::string_view version);
 
 /**
  * @brief The command that has the CMake at @p cmake configure a project to

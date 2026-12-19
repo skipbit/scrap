@@ -39,7 +39,8 @@ std::vector<BuildStep> buildSteps(const std::vector<Compile::CompileCommand>& co
                                    .arguments = command.arguments,
                                    .inputs = { command.file },
                                    .searchedDirectories = command.searchedDirectories,
-                                   .dependencyFile = command.dependencyFile });
+                                   .dependencyFile = command.dependencyFile,
+                                   .fetchedDependency = command.fetchedDependency });
     }
     for (const Compile::ArchiveCommand& command : archives) {
         steps.push_back(BuildStep{ .kind = StepKind::Archive,
@@ -50,7 +51,8 @@ std::vector<BuildStep> buildSteps(const std::vector<Compile::CompileCommand>& co
                                    .arguments = command.arguments,
                                    .inputs = command.inputs,
                                    .searchedDirectories = {},
-                                   .dependencyFile = std::nullopt });
+                                   .dependencyFile = std::nullopt,
+                                   .fetchedDependency = std::nullopt });
     }
     for (const Compile::LinkCommand& command : links) {
         steps.push_back(BuildStep{ .kind = StepKind::Link,
@@ -61,7 +63,8 @@ std::vector<BuildStep> buildSteps(const std::vector<Compile::CompileCommand>& co
                                    .arguments = command.arguments,
                                    .inputs = command.inputs,
                                    .searchedDirectories = {},
-                                   .dependencyFile = std::nullopt });
+                                   .dependencyFile = std::nullopt,
+                                   .fetchedDependency = std::nullopt });
     }
     return steps;
 }

@@ -117,8 +117,10 @@ AllowShortEnumsOnASingleLine: false
 )yaml";
 
 // The checks clang-tidy enabled by default up to version 21; from 22 it
-// enables none without a configuration.
-constexpr std::string_view AnalysisChecks = "Checks: 'clang-diagnostic-*,clang-analyzer-*'\n";
+// enables none without a configuration. Which headers it reports by default
+// also changed, so those of the project are named.
+constexpr std::string_view AnalysisConfiguration = "Checks: 'clang-diagnostic-*,clang-analyzer-*'\n"
+                                                   "HeaderFilterRegex: '^(src|include)/'\n";
 
 }  // anonymous namespace
 
@@ -147,7 +149,7 @@ std::vector<TemplateFile> defaultTemplateFiles(std::string_view projectName)
     formatStyle += projectName;
     formatStyle += FormatStyleAfterName;
     files.push_back(TemplateFile{ .path = ".clang-format", .content = std::move(formatStyle) });
-    files.push_back(TemplateFile{ .path = ".clang-tidy", .content = std::string{ AnalysisChecks } });
+    files.push_back(TemplateFile{ .path = ".clang-tidy", .content = std::string{ AnalysisConfiguration } });
     return files;
 }
 

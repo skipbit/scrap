@@ -59,7 +59,8 @@ protected:
                           .arguments = { compiler().string(), "-c", source },
                           .inputs = { source },
                           .searchedDirectories = { "include" },
-                          .dependencyFile = "build/obj/main.o.d" };
+                          .dependencyFile = "build/obj/main.o.d",
+                          .fetchedDependency = std::nullopt };
     }
 
     [[nodiscard]] static Paths pathsOf(const StepRecord& record)
@@ -334,7 +335,8 @@ TEST_F(StepObservationTest, ObservesWhatALinkReads)
                           .arguments = { compiler().string(), "build/obj/main.o", "-o", "build/bin/hello" },
                           .inputs = { "build/obj/main.o" },
                           .searchedDirectories = {},
-                          .dependencyFile = std::nullopt };
+                          .dependencyFile = std::nullopt,
+                          .fetchedDependency = std::nullopt };
 
     const auto record = observeStep(link);
 

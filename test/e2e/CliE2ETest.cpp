@@ -6852,6 +6852,94 @@ TEST_F(CliE2ETest, BuildsDependenciesFetchedWithGit)
 }
 
 /**
+ * A dependency that makes errors of its warnings, also for what uses it,
+ * builds when it is fetched, and fails as it says at a path of this machine.
+ */
+TEST_F(CliE2ETest, BuildsAFetchedDependencyThatMakesErrorsOfItsWarnings)
+{
+    const std::string manifest = "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"mylib\"\ncompile-flags = [\"-Werror\"]\n\n[lib.public]\ncpp-compile-flags = [\"-Werror\"]\n";
+    const std::string header = "namespace mylib { int answer(); }\n";
+    const std::string source = "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n";
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("scrap.toml", manifest);
+    mylib.write("include/mylib/answer.h", header);
+    mylib.write("src/answer.cpp", source);
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+    writeFile("app/src/main.cpp", "#include <mylib/answer.h>\nint main() { int mine; return mylib::answer() - 42; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto fetched = runScrap({ "run" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
+    EXPECT_NE(fetched.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("src/main.cpp:2:"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText.find("answer.cpp:2:"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
+
+    auto again = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.exitCode, 0);
+    EXPECT_EQ(again.stderrText.find("warning:"), std::string::npos) << again.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(warnings));
+
+    writeFile("mylib/scrap.toml", manifest);
+    writeFile("mylib/include/mylib/answer.h", header);
+    writeFile("mylib/src/answer.cpp", source);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    auto local = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(local.exitedNormally) << local.stderrText;
+    EXPECT_NE(local.exitCode, 0);
+    EXPECT_NE(local.stderrText.find("error: failed to compile"), std::string::npos) << local.stderrText;
+}
+
+/**
+ * A build that compiles only some sources of a fetched dependency tells the
+ * warnings of all of them, as one that goes on after a build that stopped.
+ */
+TEST_F(CliE2ETest, KeepsTheWarningsOfSourcesItDoesNotCompileAgain)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("scrap.toml", "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"mylib\"\n");
+    mylib.write("src/warns.cpp", "int warns() { int unused; return 1; }\n");
+    mylib.write("src/clean.cpp", "int clean() { return 2; }\n");
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+    const std::filesystem::path directory = app / "build" / "debug" / "deps" / "mylib";
+    const std::string told = "warning: building the dependency 'mylib' gave 1 warning\n";
+    auto whole = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+    ASSERT_TRUE(whole.exitedNormally) << whole.stderrText;
+    ASSERT_NE(whole.stderrText.find(told), std::string::npos) << whole.stderrText;
+    ASSERT_TRUE(std::filesystem::remove(directory / "obj" / "mylib" / "src" / "clean.cpp.o"));
+
+    auto rest = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(rest.exitedNormally) << rest.stderrText;
+    EXPECT_EQ(rest.exitCode, 0) << rest.stderrText;
+    EXPECT_EQ(rest.stderrText.find("warns.cpp"), std::string::npos) << rest.stderrText;
+    EXPECT_NE(rest.stderrText.find(told), std::string::npos) << rest.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("warns.cpp:1:"), std::string::npos);
+
+    // As a build that was stopped before it told of them leaves it.
+    ASSERT_TRUE(std::filesystem::remove(directory / "warnings.txt"));
+    auto untold = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+    auto afterwards = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(untold.exitedNormally && afterwards.exitedNormally);
+    EXPECT_EQ(untold.stderrText.find("Compiling"), std::string::npos) << untold.stderrText;
+    EXPECT_NE(untold.stderrText.find(told), std::string::npos) << untold.stderrText;
+    EXPECT_EQ(afterwards.stderrText.find(told), std::string::npos) << afterwards.stderrText;
+}
+
+/**
  * A repository that is not there is reported with what git wrote, and a
  * missing git command with how to go on.
  */
@@ -7206,6 +7294,93 @@ TEST_F(CliE2ETest, BuildsACopyOfAGitDependencyWithCmakeOnce)
     EXPECT_EQ(again.exitCode, 0) << again.stderrText;
     EXPECT_EQ(again.stderrText.find("Building"), std::string::npos) << again.stderrText;
     EXPECT_EQ(again.stderrText.find("Linking"), std::string::npos) << again.stderrText;
+}
+
+/**
+ * What the compiler warns of in a dependency CMake builds is kept apart and
+ * counted when it is fetched, and shown for one at a path of this machine.
+ */
+TEST_F(CliE2ETest, TellsTheWarningsOfADependencyCmakeBuilds)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    const std::string lists = std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall)\nset_target_properties(mylib PROPERTIES COMPILE_WARNING_AS_ERROR ON)\n";
+    const std::string header = "namespace mylib { int answer(); }\n";
+    const std::string source = "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n";
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("CMakeLists.txt", lists);
+    mylib.write("include/mylib/answer.h", header);
+    mylib.write("src/answer.cpp", source);
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\", libs = [\"mylib\"] }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto fetched = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
+    EXPECT_NE(fetched.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText.find("answer.cpp"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
+
+    auto again = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("warning:"), std::string::npos) << again.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(warnings));
+
+    writeFile("mylib/CMakeLists.txt", std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall)\n");
+    writeFile("mylib/include/mylib/answer.h", header);
+    writeFile("mylib/src/answer.cpp", source);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\", libs = [\"mylib\"] }\n");
+    auto local = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(local.exitedNormally) << local.stderrText;
+    EXPECT_EQ(local.exitCode, 0) << local.stderrText;
+    EXPECT_NE(local.stderrText.find("answer.cpp:2:"), std::string::npos) << local.stderrText;
+}
+
+/**
+ * A dependency that gives its compiler -Werror itself stops at its warnings,
+ * and builds with the cmake-args its failure tells.
+ */
+TEST_F(CliE2ETest, TellsTheArgumentsThatHaveWarningsStayWarnings)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("CMakeLists.txt", std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall -Werror)\n");
+    mylib.write("include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    mylib.write("src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n");
+    const std::string commit = mylib.commit();
+    const std::string declared = std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\", libs = [\"mylib\"]";
+    writeFile("app/scrap.toml", declared + " }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto failed = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(failed.exitedNormally) << failed.stderrText;
+    EXPECT_NE(failed.exitCode, 0);
+    EXPECT_NE(failed.stderrText.find("error: failed to build the dependency 'mylib' with CMake\n"), std::string::npos) << failed.stderrText;
+    const std::size_t start = failed.stderrText.find("cmake-args = [");
+    ASSERT_NE(start, std::string::npos) << failed.stderrText;
+    const std::string arguments = failed.stderrText.substr(start, failed.stderrText.find(']', start) + 1 - start);
+
+    writeFile("app/scrap.toml", declared + ", " + arguments + " }\n");
+    auto built = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(built.exitedNormally) << built.stderrText;
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\n"), std::string::npos) << built.stderrText;
 }
 
 /**

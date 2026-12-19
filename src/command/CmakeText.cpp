@@ -4,13 +4,16 @@
 #include "cmake/InstalledLibraries.h"
 #include "command/PrintableText.h"
 #include "command/ProgressLine.h"
+#include "command/ToolOutput.h"
 #include "command/ToolText.h"
+#include "compile/CompilerDiagnostics.h"
 #include "tool/ExternalTool.h"
 
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -40,6 +43,39 @@ std::string_view describe(const Cmake::BuildPhase phase)
     std::unreachable();
 }
 
+/**
+ * The names of the warnings @p failed stopped at, when a build did at
+ * warnings its compiler made errors of.
+ */
+std::vector<std::string> warningsStoppedAt(const Cmake::CmakeFailed& failed)
+{
+    const auto* const exited = std::get_if<Tool::ToolFailed>(&failed.failure);
+    if ((failed.phase != Cmake::BuildPhase::Build) || (exited == nullptr)) {
+        return {};
+    }
+    return Compile::warningsMadeErrors(printableOutput(exited->output, false));
+}
+
+/**
+ * The hint on a build that failed, which stopped at @p warnings if any.
+ */
+std::string cmakeArgsHint(const std::string_view dependency, const std::vector<std::string>& warnings)
+{
+    const std::string table = "[dependencies." + printableName(dependency) + "]";
+    if (warnings.empty()) {
+        return "hint: see what CMake reported above; cmake-args in " + table + " gives it options of the dependency\n";
+    }
+    std::string hint = "hint: the dependency makes errors of warnings; have them stay warnings with cmake-args = [\"-DCMAKE_CXX_FLAGS=";
+    std::string_view separator;
+    for (const std::string& warning : warnings) {
+        hint += separator;
+        hint += "-Wno-error=" + warning;
+        separator = " ";
+    }
+    hint += "\"] in " + table + ", or CMAKE_C_FLAGS for C sources, or with an option of the dependency\n";
+    return hint;
+}
+
 std::string render(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::CmakeFailed& failed, const bool offline)
 {
     std::string heading = "error: failed to ";
@@ -48,9 +84,7 @@ std::string render(const std::string_view dependency, const Tool::ExternalTool& 
     heading += printableName(dependency);
     heading += "' with CMake";
     std::string text = renderToolFailure(cmake, heading, failed.failure);
-    text += "hint: see what CMake reported above; cmake-args in [dependencies.";
-    text += printableName(dependency);
-    text += "] gives it options of the dependency\n";
+    text += cmakeArgsHint(dependency, warningsStoppedAt(failed));
     if (offline) {
         text += "hint: --offline keeps what the dependency fetches with FetchContent from the network; build once without it to fetch that\n";
     }
