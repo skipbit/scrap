@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <string_view>
+
 using namespace scrap::Cmake;
 
 namespace {
@@ -14,6 +17,17 @@ BuildTools systemTools()
     return BuildTools{ .cCompiler = "/usr/bin/cc", .cxxCompiler = "/usr/bin/c++", .archiver = "/usr/bin/ar", .cArguments = {}, .cxxArguments = {}, .linkArguments = {}, .runtimeLibraryDirectories = {} };
 }
 
+/// What every toolchain file ends with.
+constexpr std::string_view OfflineSetting = "if(DEFINED ENV{SCRAP_CMAKE_OFFLINE})\n"
+                                            "    if(NOT FETCHCONTENT_FULLY_DISCONNECTED)\n"
+                                            "        set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL \"\" FORCE)\n"
+                                            "        set(SCRAP_DISCONNECTED ON CACHE INTERNAL \"\")\n"
+                                            "    endif()\n"
+                                            "elseif(SCRAP_DISCONNECTED)\n"
+                                            "    unset(FETCHCONTENT_FULLY_DISCONNECTED CACHE)\n"
+                                            "    unset(SCRAP_DISCONNECTED CACHE)\n"
+                                            "endif()\n";
+
 }  // namespace
 
 /**
@@ -24,7 +38,8 @@ TEST(ToolchainFileTest, NamesTheTools)
     EXPECT_EQ(renderToolchainFile(systemTools()),
               "set(CMAKE_C_COMPILER \"/usr/bin/cc\")\n"
               "set(CMAKE_CXX_COMPILER \"/usr/bin/c++\")\n"
-              "set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n");
+              "set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n"
+                  + std::string{ OfflineSetting });
 }
 
 /**
@@ -44,7 +59,8 @@ TEST(ToolchainFileTest, AddsTheArgumentsAsOptions)
     EXPECT_TRUE(text.ends_with(
         "add_compile_options(\"\\$<\\$<COMPILE_LANGUAGE:C>:SHELL:'-isysroot' '/sdk'>\")\n"
         "add_compile_options(\"\\$<\\$<COMPILE_LANGUAGE:CXX>:SHELL:'-stdlib=libc++' '-isysroot' '/sdk'>\")\n"
-        "add_link_options(\"SHELL:'-L' '/t/lib' '-Xlinker' '-rpath' '-Xlinker' '/t/lib' '-fuse-ld=lld'\")\n"))
+        "add_link_options(\"SHELL:'-L' '/t/lib' '-Xlinker' '-rpath' '-Xlinker' '/t/lib' '-fuse-ld=lld'\")\n"
+        + std::string{ OfflineSetting }))
         << text;
 }
 

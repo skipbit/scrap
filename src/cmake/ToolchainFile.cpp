@@ -101,6 +101,25 @@ std::string linkOptions(const BuildTools& tools)
     return arguments.empty() ? std::string{} : "add_link_options(" + cmakeArgument(shellOption(arguments)) + ")\n";
 }
 
+/**
+ * The commands that keep FetchContent from the network while
+ * OfflineVariable is set. CMake keeps the setting in its cache, so it is
+ * taken back once the variable is not set; one the project was configured
+ * with is left as it is.
+ */
+std::string offlineSetting()
+{
+    return "if(DEFINED ENV{" + std::string{ OfflineVariable } + "})\n"
+                                                                "    if(NOT FETCHCONTENT_FULLY_DISCONNECTED)\n"
+                                                                "        set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL \"\" FORCE)\n"
+                                                                "        set(SCRAP_DISCONNECTED ON CACHE INTERNAL \"\")\n"
+                                                                "    endif()\n"
+                                                                "elseif(SCRAP_DISCONNECTED)\n"
+                                                                "    unset(FETCHCONTENT_FULLY_DISCONNECTED CACHE)\n"
+                                                                "    unset(SCRAP_DISCONNECTED CACHE)\n"
+                                                                "endif()\n";
+}
+
 }  // anonymous namespace
 
 std::string renderToolchainFile(const BuildTools& tools)
@@ -111,6 +130,7 @@ std::string renderToolchainFile(const BuildTools& tools)
     text += compileOptions("C", tools.cArguments);
     text += compileOptions("CXX", tools.cxxArguments);
     text += linkOptions(tools);
+    text += offlineSetting();
     return text;
 }
 

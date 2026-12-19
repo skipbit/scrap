@@ -52,14 +52,16 @@ TEST(CmakeTextTest, RendersTheStepThatFailedWithWhatCmakeWrote)
     const std::string rest = " the dependency 'fmt' with CMake\nCMake Error: no\n"
                              "hint: see what CMake reported above; cmake-args in [dependencies.fmt] gives it options of the dependency\n";
 
-    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Configure, .failure = failed }), "error: failed to configure" + rest);
-    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Build, .failure = failed }), "error: failed to build" + rest);
-    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Install, .failure = failed }), "error: failed to install" + rest);
+    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Configure, .failure = failed }, false), "error: failed to configure" + rest);
+    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Build, .failure = failed }, false), "error: failed to build" + rest);
+    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Install, .failure = failed }, false), "error: failed to install" + rest);
+    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, CmakeFailed{ .phase = BuildPhase::Build, .failure = failed }, true),
+              "error: failed to build" + rest + "hint: --offline keeps what the dependency fetches with FetchContent from the network; build once without it to fetch that\n");
 }
 
 TEST(CmakeTextTest, RendersAFileThatCouldNotBeWritten)
 {
-    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, NotPrepared{ .path = "/p/build", .reason = "No space left on device" }),
+    EXPECT_EQ(renderCmakeFailure("fmt", Cmake, NotPrepared{ .path = "/p/build", .reason = "No space left on device" }, false),
               "error: cannot build the dependency 'fmt': cannot write '/p/build': No space left on device\n"
               "hint: check that the project directory can be written and has room\n");
 }

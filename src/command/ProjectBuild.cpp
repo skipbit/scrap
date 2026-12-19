@@ -219,7 +219,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     }
     noteBuildEnvironment(env, project, *compiles);
     const unsigned parallelism = jobs.value_or(Build::availableParallelism());
-    if (const auto built = buildCmakeDependencies(env, project, *compiles, parallelism); ! built.has_value()) {
+    if (const auto built = buildCmakeDependencies(env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
         return std::unexpected(built.error());
     }
 

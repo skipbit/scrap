@@ -22,11 +22,14 @@ struct RuntimeEnvironment;
  * @param project The project being built.
  * @param compiles What planProjectCompiles() planned for it.
  * @param parallelism How many programs one build runs at once.
+ * @param offline Whether what a dependency fetches with FetchContent is kept
+ *                from the network.
  * @return Nothing, or the exit code of the failure it reported (1).
  */
 [[nodiscard]] std::expected<void, int> buildCmakeDependencies(const RuntimeEnvironment& env,
                                                               const Project::LoadedProject& project,
                                                               ProjectCompiles& compiles,
-                                                              unsigned parallelism);
+                                                              unsigned parallelism,
+                                                              bool offline);
 
 }  // namespace scrap::Command

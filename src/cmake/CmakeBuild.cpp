@@ -33,6 +33,9 @@ constexpr std::string_view StagingDirectory = "staging";
 /// that records the request each was finished for.
 constexpr std::string_view RecordName = ".scrap-request";
 
+/// The file in the binary directory of a build that has been offline.
+constexpr std::string_view OfflineMark = ".scrap-offline";
+
 /// The file whose presence has CMake write what each target builds.
 constexpr std::string_view CodeModelQuery = ".cmake/api/v1/query/codemodel-v2";
 
@@ -155,7 +158,10 @@ std::expected<void, BuildFailure> copySource(const BuildRequest& request)
  */
 Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 {
-    Process::EnvironmentChanges changes{ .withheld = { "CFLAGS", "CXXFLAGS", "LDFLAGS", "DESTDIR" }, .given = {} };
+    Process::EnvironmentChanges changes{ .withheld = { "CFLAGS", "CXXFLAGS", "LDFLAGS", "DESTDIR", std::string{ OfflineVariable } }, .given = {} };
+    if (request.offline) {
+        changes.given.push_back(std::string{ OfflineVariable } + "=1");
+    }
     if (request.source.copied.has_value()) {
         changes.given.push_back("GIT_CEILING_DIRECTORIES=" + request.directory.string());
     }
@@ -206,6 +212,30 @@ std::expected<void, BuildFailure> configure(const BuildRequest& request, const s
     })
         .and_then([&] {
         return place(binaryDirectory(request.directory) / RecordName, record);
+    });
+}
+
+/**
+ * Configure @p request again, over the build there is, when an earlier one was
+ * offline and this one is not: CMake may have gone on without what it could
+ * not fetch. A build that is offline is marked for that.
+ */
+std::expected<void, BuildFailure> followNetwork(const BuildRequest& request)
+{
+    const std::filesystem::path mark = binaryDirectory(request.directory) / OfflineMark;
+    if (request.offline) {
+        return place(mark, {});
+    }
+    std::error_code ec;
+    if (! std::filesystem::exists(mark, ec)) {
+        return {};
+    }
+    return run(request, BuildPhase::Configure, configureCommandOf(request)).and_then([&]() -> std::expected<void, BuildFailure> {
+        std::filesystem::remove(mark, ec);
+        if (ec) {
+            return std::unexpected(NotPrepared{ .path = mark, .reason = ec.message() });
+        }
+        return {};
     });
 }
 
@@ -291,7 +321,10 @@ std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request)
     }
     const std::string cmake = request.cmake.program.string();
     const std::string binary = binaryDirectory(request.directory).string();
-    return run(request, BuildPhase::Build, { cmake, "--build", binary, "--parallel", std::to_string(request.parallelism) })
+    return followNetwork(request)
+        .and_then([&] {
+        return run(request, BuildPhase::Build, { cmake, "--build", binary, "--parallel", std::to_string(request.parallelism) });
+    })
         .and_then([&] {
         return install(request);
     })

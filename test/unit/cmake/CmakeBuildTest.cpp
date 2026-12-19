@@ -200,6 +200,36 @@ TEST(CmakeBuildTest, KeepsACopyFromTheRepositoryItLiesIn)
 }
 
 /**
+ * Offline, what a project fetches with FetchContent is not fetched; online
+ * again it is, though CMake had configured the project without it, and what
+ * was fetched then serves offline.
+ */
+TEST(CmakeBuildTest, FetchesNothingOffline)
+{
+    const TempDirectory temp;
+    temp.writeFile("y/y.h", "");
+    // From the policies of 3.30 on, CMake stops where it cannot fetch.
+    const std::string fetch = "cmake_policy(VERSION 3.15)\n"
+                              "include(FetchContent)\n"
+                              "FetchContent_Declare(y DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory \""
+                              + (temp.path() / "y").string() + "\" <SOURCE_DIR>)\n"
+                                                               "FetchContent_MakeAvailable(y)\n"
+                                                               "file(WRITE ${CMAKE_BINARY_DIR}/z.cpp \"#include <y.h>\\n\")\n"
+                                                               "add_library(z STATIC ${CMAKE_BINARY_DIR}/z.cpp)\n"
+                                                               "target_include_directories(z PRIVATE ${y_SOURCE_DIR})\n";
+    writeProject(temp, "x", fetch);
+    BuildRequest request = requestFor(temp, "x", false);
+    request.offline = true;
+    outputOfFailure(request, BuildPhase::Build);
+
+    request.offline = false;
+    EXPECT_TRUE(buildAndInstall(request).has_value());
+
+    request.offline = true;
+    EXPECT_TRUE(buildAndInstall(request).has_value());
+}
+
+/**
  * A failure tells what CMake was doing and what it wrote, and a build that
  * failed is not taken for an installed one.
  */

@@ -47,7 +47,8 @@ Cmake::BuildRequest requestFor(const TestSupport::TempDirectory& temp, const std
                                 .directory = temp.path() / "deps/x",
                                 .buildType = "Debug",
                                 .arguments = {},
-                                .parallelism = 2 };
+                                .parallelism = 2,
+                                .offline = false };
 }
 
 }  // namespace scrap::CmakeTest

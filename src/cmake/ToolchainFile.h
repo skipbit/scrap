@@ -2,9 +2,14 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace scrap::Cmake {
+
+/// The environment variable that, set while CMake runs, has the toolchain file
+/// keep FetchContent from the network.
+inline constexpr std::string_view OfflineVariable = "SCRAP_CMAKE_OFFLINE";
 
 /**
  * @brief What a CMake build compiles, archives and links with.

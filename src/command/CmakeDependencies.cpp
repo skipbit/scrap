@@ -41,6 +41,7 @@ struct SharedBuild {
     std::string generator;
     Cmake::BuildTools tools;
     unsigned parallelism;
+    bool offline;
 };
 
 /**
@@ -80,7 +81,7 @@ std::expected<Cmake::BuildTools, int> toolsFor(const RuntimeEnvironment& env, co
  * What the builds of @p compiles share, reporting what is missing for the
  * first of them, or the exit code of that failure.
  */
-std::expected<SharedBuild, int> prepare(const RuntimeEnvironment& env, const ProjectCompiles& compiles, const unsigned parallelism)
+std::expected<SharedBuild, int> prepare(const RuntimeEnvironment& env, const ProjectCompiles& compiles, const unsigned parallelism, const bool offline)
 {
     const std::string& first = compiles.cmakeDependencies.front().name;
     if (! Tool::findTool(CmakeName, env.systemSearchPaths).has_value()) {
@@ -100,7 +101,7 @@ std::expected<SharedBuild, int> prepare(const RuntimeEnvironment& env, const Pro
     if (! tools.has_value()) {
         return std::unexpected(tools.error());
     }
-    return SharedBuild{ .cmake = std::move(*cmake), .generator = std::move(*generator), .tools = std::move(*tools), .parallelism = parallelism };
+    return SharedBuild{ .cmake = std::move(*cmake), .generator = std::move(*generator), .tools = std::move(*tools), .parallelism = parallelism, .offline = offline };
 }
 
 /**
@@ -116,11 +117,12 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
                                        .directory = settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency.name),
                                        .buildType = std::string{ buildTypeOf(settings.profile) },
                                        .arguments = dependency.build.arguments,
-                                       .parallelism = shared.parallelism };
+                                       .parallelism = shared.parallelism,
+                                       .offline = shared.offline };
     if (! Cmake::isInstalled(request)) {
         std::cerr << renderCmakeBuilding(dependency.name);
         if (const auto built = Cmake::buildAndInstall(request); ! built.has_value()) {
-            std::cerr << renderCmakeFailure(dependency.name, shared.cmake, built.error());
+            std::cerr << renderCmakeFailure(dependency.name, shared.cmake, built.error(), shared.offline);
             return std::unexpected(1);
         }
     }
@@ -140,12 +142,13 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
 std::expected<void, int> buildCmakeDependencies(const RuntimeEnvironment& env,
                                                 const Project::LoadedProject& project,
                                                 ProjectCompiles& compiles,
-                                                const unsigned parallelism)
+                                                const unsigned parallelism,
+                                                const bool offline)
 {
     if (compiles.cmakeDependencies.empty()) {
         return {};
     }
-    const auto shared = prepare(env, compiles, parallelism);
+    const auto shared = prepare(env, compiles, parallelism, offline);
     if (! shared.has_value()) {
         return std::unexpected(shared.error());
     }

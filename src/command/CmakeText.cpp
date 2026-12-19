@@ -40,7 +40,7 @@ std::string_view describe(const Cmake::BuildPhase phase)
     std::unreachable();
 }
 
-std::string render(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::CmakeFailed& failed)
+std::string render(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::CmakeFailed& failed, const bool offline)
 {
     std::string heading = "error: failed to ";
     heading += describe(failed.phase);
@@ -51,10 +51,13 @@ std::string render(const std::string_view dependency, const Tool::ExternalTool& 
     text += "hint: see what CMake reported above; cmake-args in [dependencies.";
     text += printableName(dependency);
     text += "] gives it options of the dependency\n";
+    if (offline) {
+        text += "hint: --offline keeps what the dependency fetches with FetchContent from the network; build once without it to fetch that\n";
+    }
     return text;
 }
 
-std::string render(const std::string_view dependency, [[maybe_unused]] const Tool::ExternalTool& cmake, const Cmake::NotPrepared& failed)
+std::string render(const std::string_view dependency, [[maybe_unused]] const Tool::ExternalTool& cmake, const Cmake::NotPrepared& failed, [[maybe_unused]] const bool offline)
 {
     return cannotBuild(dependency) + "cannot write '" + printablePath(failed.path) + "': " + failed.reason + "\nhint: check that the project directory can be written and has room\n";
 }
@@ -76,10 +79,10 @@ std::string renderCmakeBuilding(const std::string_view dependency)
     return alignedVerb("Building") + ' ' + printableName(dependency) + " with CMake\n";
 }
 
-std::string renderCmakeFailure(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::BuildFailure& failure)
+std::string renderCmakeFailure(const std::string_view dependency, const Tool::ExternalTool& cmake, const Cmake::BuildFailure& failure, const bool offline)
 {
     return std::visit([&](const auto& alternative) {
-        return render(dependency, cmake, alternative);
+        return render(dependency, cmake, alternative, offline);
     }, failure);
 }
 

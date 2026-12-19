@@ -125,7 +125,8 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (targets->empty()) {
         return checkNothing(project, profile, loaded->requested);
     }
-    auto compiles = planProjectCompiles(*ctx.env, project, profile, *targets, requestedDependencyOptions(ctx.options));
+    const DependencyOptions dependencyOptions = requestedDependencyOptions(ctx.options);
+    auto compiles = planProjectCompiles(*ctx.env, project, profile, *targets, dependencyOptions);
     if (! compiles.has_value()) {
         return compiles.error();
     }
@@ -141,7 +142,7 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     noteCheckTool(project, *tool);
     const unsigned parallelism = requestedJobs(ctx.options).value_or(Build::availableParallelism());
     // The headers of a dependency CMake builds are there once it is installed.
-    if (const auto built = buildCmakeDependencies(*ctx.env, project, *compiles, parallelism); ! built.has_value()) {
+    if (const auto built = buildCmakeDependencies(*ctx.env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
         return built.error();
     }
     return checkFiles(*tool, project, profile, files, parallelism);

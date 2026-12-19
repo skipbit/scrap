@@ -36,6 +36,7 @@ struct BuildRequest {
     std::string buildType;               ///< Such as "Debug".
     std::vector<std::string> arguments;  ///< Those the project is configured with besides what scrap gives.
     unsigned parallelism = 1;
+    bool offline = false;  ///< Keep what the project fetches with FetchContent from the network.
 };
 
 /**
