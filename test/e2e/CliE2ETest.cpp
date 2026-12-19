@@ -6852,6 +6852,42 @@ TEST_F(CliE2ETest, BuildsDependenciesFetchedWithGit)
 }
 
 /**
+ * A dependency that makes errors of its warnings, also for what uses it,
+ * builds when it is fetched, and fails as it says at a path of this machine.
+ */
+TEST_F(CliE2ETest, BuildsAFetchedDependencyThatMakesErrorsOfItsWarnings)
+{
+    const std::string manifest = "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"mylib\"\ncompile-flags = [\"-Werror\"]\n\n[lib.public]\ncpp-compile-flags = [\"-Werror\"]\n";
+    const std::string header = "namespace mylib { int answer(); }\n";
+    const std::string source = "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n";
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("scrap.toml", manifest);
+    mylib.write("include/mylib/answer.h", header);
+    mylib.write("src/answer.cpp", source);
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+    writeFile("app/src/main.cpp", "#include <mylib/answer.h>\nint main() { int mine; return mylib::answer() - 42; }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto fetched = runScrap({ "run" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("[-Wunused-variable]"), std::string::npos) << fetched.stderrText;
+
+    writeFile("mylib/scrap.toml", manifest);
+    writeFile("mylib/include/mylib/answer.h", header);
+    writeFile("mylib/src/answer.cpp", source);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
+    auto local = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(local.exitedNormally) << local.stderrText;
+    EXPECT_NE(local.exitCode, 0);
+    EXPECT_NE(local.stderrText.find("error: failed to compile"), std::string::npos) << local.stderrText;
+}
+
+/**
  * A repository that is not there is reported with what git wrote, and a
  * missing git command with how to go on.
  */

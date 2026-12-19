@@ -103,7 +103,9 @@ struct TargetLanguages {
  * against its root, it is compiled at the standards its project states, and
  * what it builds is written below deps/<name>/ in the build directory. What
  * uses a library of another project also searches the include/ of that
- * project, before the directories of its public settings.
+ * project, before the directories of its public settings. The compile flags
+ * of a dependency that is fetched go on without what makes errors of
+ * warnings, also where its public ones reach another target.
  *
  * @param settings What the commands of the build share.
  * @param targets Each target with its sources, as collectSources() returned them.

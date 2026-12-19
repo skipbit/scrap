@@ -269,6 +269,7 @@ scrap_add_unit_test(compile SOURCES
     unit/compile/DependencyFileTest.cpp
     unit/compile/HeaderSearchTest.cpp
     unit/compile/IncludeDirectivesTest.cpp
+    unit/compile/WarningErrorsTest.cpp
 )
 
 # A test that runs steps at once waits on events alone, so a build that runs
