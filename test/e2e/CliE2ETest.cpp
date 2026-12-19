@@ -7305,6 +7305,44 @@ TEST_F(CliE2ETest, TellsTheWarningsOfADependencyCmakeBuilds)
 }
 
 /**
+ * A dependency that gives its compiler -Werror itself stops at its warnings,
+ * and builds with the cmake-args its failure tells.
+ */
+TEST_F(CliE2ETest, TellsTheArgumentsThatHaveWarningsStayWarnings)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("CMakeLists.txt", std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall -Werror)\n");
+    mylib.write("include/mylib/answer.h", "namespace mylib { int answer(); }\n");
+    mylib.write("src/answer.cpp", "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n");
+    const std::string commit = mylib.commit();
+    const std::string declared = std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\", libs = [\"mylib\"]";
+    writeFile("app/scrap.toml", declared + " }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto failed = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(failed.exitedNormally) << failed.stderrText;
+    EXPECT_NE(failed.exitCode, 0);
+    EXPECT_NE(failed.stderrText.find("error: failed to build the dependency 'mylib' with CMake\n"), std::string::npos) << failed.stderrText;
+    const std::size_t start = failed.stderrText.find("cmake-args = [");
+    ASSERT_NE(start, std::string::npos) << failed.stderrText;
+    const std::string arguments = failed.stderrText.substr(start, failed.stderrText.find(']', start) + 1 - start);
+
+    writeFile("app/scrap.toml", declared + ", " + arguments + " }\n");
+    auto built = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(built.exitedNormally) << built.stderrText;
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\n"), std::string::npos) << built.stderrText;
+}
+
+/**
  * Without CMake on PATH a dependency that needs it is not built, and how to
  * install CMake is told.
  */
