@@ -42,6 +42,8 @@ using FetchedContent = std::variant<FetchedArchive, FetchedCommit>;
 struct CmakeBuild {
     std::vector<std::string> libraries;  ///< What to link of what it installs.
     std::vector<std::string> arguments;  ///< Those it is configured with.
+
+    friend bool operator==(const CmakeBuild&, const CmakeBuild&) = default;
 };
 
 /**

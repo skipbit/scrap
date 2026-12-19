@@ -114,7 +114,7 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
                                        .generator = shared.generator,
                                        .tools = shared.tools,
                                        .source = { .root = dependency.root, .copied = dependency.fetchedRoot },
-                                       .directory = settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency.name),
+                                       .directory = settings.projectRoot / dependency.directory,
                                        .buildType = std::string{ buildTypeOf(settings.profile) },
                                        .arguments = dependency.build.arguments,
                                        .parallelism = shared.parallelism,

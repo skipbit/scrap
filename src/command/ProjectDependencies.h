@@ -22,6 +22,7 @@ struct CmakeDependency {
     std::filesystem::path root;                        ///< Where its CMakeLists.txt is, absolute.
     std::optional<std::filesystem::path> fetchedRoot;  ///< The root of the fetched dependency it is or lies in, absolute.
     Project::CmakeBuild build;
+    std::filesystem::path directory;  ///< Where it is built and installed, relative to the project root.
 };
 
 /**

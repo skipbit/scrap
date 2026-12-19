@@ -68,21 +68,25 @@ std::expected<Project::TargetSources, int> libraryTargetOf(const Project::Loaded
 }
 
 /**
- * The library target of @p dependency, which CMake builds and installs below
- * @p buildDirectory. Its headers are in include/ there, where those of a
+ * The library target of @p dependency, which CMake builds and installs in
+ * @p directory. Its headers are in include/ there, where those of a
  * dependency are.
  */
-Project::TargetSources cmakeLibraryTarget(Project::ResolvedDependency dependency, const Project::DependencyGraph& graph, const std::filesystem::path& buildDirectory)
+Project::TargetSources cmakeLibraryTarget(Project::ResolvedDependency dependency, const Project::DependencyGraph& graph, const std::filesystem::path& directory)
 {
-    dependency.root = Cmake::installDirectory(Compile::dependencyDirectory(buildDirectory, dependency.name));
+    dependency.root = Cmake::installDirectory(directory);
     return Project::finishLibraryTarget(dependency, graph, Project::definedLibraryTarget(dependency.library, {}));
 }
 
 /**
- * @p dependency as CMake builds it as @p build says, with its places made
- * absolute from @p projectRoot.
+ * @p dependency as CMake builds it as @p build says in @p directory, with its
+ * places made absolute from @p projectRoot.
  */
-CmakeDependency cmakeDependency(const std::filesystem::path& projectRoot, const Project::ResolvedDependency& dependency, const Project::CmakeBuild& build, const Project::DependencyGraph& graph)
+CmakeDependency cmakeDependency(const std::filesystem::path& projectRoot,
+                                const Project::ResolvedDependency& dependency,
+                                const Project::CmakeBuild& build,
+                                const std::filesystem::path& directory,
+                                const Project::DependencyGraph& graph)
 {
     const auto absolute = [&projectRoot](const std::filesystem::path& path) {
         return (projectRoot / path).lexically_normal();
@@ -90,7 +94,8 @@ CmakeDependency cmakeDependency(const std::filesystem::path& projectRoot, const 
     return CmakeDependency{ .name = dependency.name,
                             .root = absolute(dependency.root),
                             .fetchedRoot = Project::fetchedRootOf(dependency, graph).transform(absolute),
-                            .build = build };
+                            .build = build,
+                            .directory = directory };
 }
 
 }  // anonymous namespace
@@ -121,8 +126,9 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
     BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, *graph), .cmakeDependencies = {} };
     for (const Project::ResolvedDependency& dependency : graph->dependencies) {
         if (dependency.cmake.has_value()) {
-            build.sources.push_back(cmakeLibraryTarget(dependency, *graph, buildDirectory));
-            build.cmakeDependencies.push_back(cmakeDependency(project.root, dependency, *dependency.cmake, *graph));
+            const std::filesystem::path directory = Compile::dependencyDirectory(buildDirectory, dependency.name);
+            build.sources.push_back(cmakeLibraryTarget(dependency, *graph, directory));
+            build.cmakeDependencies.push_back(cmakeDependency(project.root, dependency, *dependency.cmake, directory, *graph));
             continue;
         }
         auto library = libraryTargetOf(project, dependency, *graph);

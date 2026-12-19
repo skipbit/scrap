@@ -86,11 +86,20 @@ std::optional<Json::Value> follow(const std::filesystem::path& replies, const Js
 }
 
 /**
+ * Where CMake writes its replies to the queries of the build kept in
+ * @p directory.
+ */
+std::filesystem::path replyDirectory(const std::filesystem::path& directory)
+{
+    return binaryDirectory(directory) / ".cmake/api/v1/reply";
+}
+
+/**
  * The targets of the build kept in @p directory, as CMake lists them.
  */
 std::vector<Json::Value> targetsOf(const std::filesystem::path& directory)
 {
-    const std::filesystem::path replies = binaryDirectory(directory) / ".cmake/api/v1/reply";
+    const std::filesystem::path replies = replyDirectory(directory);
     const auto index = lastIndex(replies).and_then(readJson);
     const Json::Value* const reply = index.has_value() ? index->member("reply") : nullptr;
     const Json::Value* const reference = (reply != nullptr) ? reply->member("codemodel-v2") : nullptr;
@@ -120,7 +129,7 @@ std::optional<std::string> fileOfTarget(const std::filesystem::path& directory, 
         if ((target == nullptr) || (*target != name)) {
             continue;
         }
-        const auto described = follow(binaryDirectory(directory) / ".cmake/api/v1/reply", listed);
+        const auto described = follow(replyDirectory(directory), listed);
         const std::string* const file = described.has_value() ? described->stringMember("nameOnDisk") : nullptr;
         return (file != nullptr) ? std::optional{ *file } : std::nullopt;
     }
