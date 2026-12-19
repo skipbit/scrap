@@ -183,7 +183,9 @@ scrap_add_unit_test(fetch SOURCES
 # The CMake tests build small projects with the CMake on PATH.
 scrap_add_unit_test(cmake SOURCES
     unit/cmake/CmakeBuildTest.cpp
+    unit/cmake/CmakeProject.cpp
     unit/cmake/ConfigureCommandTest.cpp
+    unit/cmake/InstalledLibrariesTest.cpp
     unit/cmake/ToolchainFileTest.cpp
 )
 

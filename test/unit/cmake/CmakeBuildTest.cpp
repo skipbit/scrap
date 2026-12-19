@@ -1,78 +1,25 @@
 #include "cmake/CmakeBuild.h"
 
+#include "support/GitTestRepository.h"
 #include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 #include "tool/ExternalTool.h"
+#include "unit/cmake/CmakeProject.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <optional>
-#include <ranges>
 #include <string>
-#include <string_view>
 #include <variant>
-#include <vector>
 
 using namespace scrap::Cmake;
+using namespace scrap::CmakeTest;
+using scrap::TestSupport::GitTestRepository;
 using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
 
 namespace {
-
-/**
- * The directories PATH lists.
- */
-std::vector<std::filesystem::path> searchPaths()
-{
-    const char* const path = std::getenv("PATH");  // NOLINT(concurrency-mt-unsafe): the tests run in one thread
-    std::vector<std::filesystem::path> directories;
-    for (const auto part : std::string_view{ (path != nullptr) ? path : "" } | std::views::split(':')) {
-        directories.emplace_back(std::string_view{ part });
-    }
-    return directories;
-}
-
-/**
- * The program named @p name on PATH, failing the test without one.
- */
-std::filesystem::path program(const std::string_view name)
-{
-    const auto found = scrap::Tool::findTool(name, searchPaths());
-    EXPECT_TRUE(found.has_value()) << name;
-    return found.value_or(std::filesystem::path{});
-}
-
-/**
- * Write a CMake project at @p directory below @p temp that installs the
- * library x and its header, after running @p commands.
- */
-void writeProject(const TempDirectory& temp, const std::string& directory, const std::string& commands = {})
-{
-    temp.writeFile(directory + "/CMakeLists.txt",
-                   "cmake_minimum_required(VERSION 3.15...3.31)\nproject(x CXX)\n" + commands
-                       + "add_library(x x.cpp)\ninstall(TARGETS x ARCHIVE DESTINATION \"${CMAKE_INSTALL_PREFIX}/lib\")\ninstall(FILES x.h DESTINATION include)\n");
-    temp.writeFile(directory + "/x.cpp", "int x() { return 1; }\n");
-    temp.writeFile(directory + "/x.h", "int x();\n");
-}
-
-/**
- * The request to build the project at @p source below @p temp, as a copy
- * when @p copied.
- */
-BuildRequest requestFor(const TempDirectory& temp, const std::string& source, const bool copied)
-{
-    const std::filesystem::path root = temp.path() / source;
-    return BuildRequest{ .cmake = { .name = "cmake", .program = program("cmake"), .version = "1" },
-                         .generator = findGenerator(searchPaths()).value_or(""),
-                         .tools = { .cCompiler = program("cc"), .cxxCompiler = program("c++"), .archiver = program("ar"), .cArguments = {}, .cxxArguments = {}, .linkArguments = {}, .runtimeLibraryDirectories = {} },
-                         .source = { .root = root, .copied = copied ? std::optional{ root } : std::nullopt },
-                         .directory = temp.path() / "deps/x",
-                         .buildType = "Debug",
-                         .arguments = {},
-                         .parallelism = 2 };
-}
 
 /**
  * What CMake wrote when building @p request failed in @p phase, failing the
@@ -245,7 +192,7 @@ TEST(CmakeBuildTest, KeepsACopyFromTheRepositoryItLiesIn)
     const TempDirectory temp;
     writeProject(temp, "store/x", "execute_process(COMMAND git rev-parse --show-toplevel WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} RESULT_VARIABLE found OUTPUT_QUIET ERROR_QUIET)\n"
                                   "if(found EQUAL 0)\nmessage(FATAL_ERROR \"reads another repository\")\nendif()\n");
-    ASSERT_EQ(std::system(("git init -q '" + temp.path().string() + "'").c_str()), 0);  // NOLINT(concurrency-mt-unsafe): the tests run in one thread
+    const GitTestRepository repository{ temp.path() };
 
     const auto built = buildAndInstall(requestFor(temp, "store/x", true));
 

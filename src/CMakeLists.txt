@@ -174,10 +174,11 @@ scrap_apply_compile_settings(scrap_git WARNINGS_AS_ERRORS)
 add_library(scrap_cmake STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CmakeBuild.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureCommand.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstalledLibraries.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ToolchainFile.cpp
 )
 target_include_directories(scrap_cmake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scrap_cmake PUBLIC scrap_tool PRIVATE scrap_file scrap_process)
+target_link_libraries(scrap_cmake PUBLIC scrap_tool PRIVATE scrap_file scrap_json scrap_process)
 scrap_apply_compile_settings(scrap_cmake WARNINGS_AS_ERRORS)
 
 # Running clang-format on the files of a project
