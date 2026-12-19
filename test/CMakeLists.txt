@@ -65,6 +65,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/BuildProgressTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp
+    unit/command/CmakeTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
     unit/command/GitStoreTextTest.cpp
     unit/command/MetadataProtocolProviderTest.cpp
@@ -133,6 +134,7 @@ scrap_add_unit_test(environment SOURCES
 
 scrap_add_unit_test(file SOURCES
     unit/file/FileLockTest.cpp
+    unit/file/MirrorTreeTest.cpp
     unit/file/StagedFileTest.cpp
     unit/file/WholeFileTest.cpp
     unit/file/WorkDirectoryTest.cpp
@@ -177,6 +179,22 @@ scrap_add_unit_test(fetch SOURCES
     unit/fetch/UrlFetchOverTheNetworkTest.cpp
     unit/fetch/UrlPolicyTest.cpp
     PROPERTIES TIMEOUT 120
+)
+
+# The CMake tests build small projects with the CMake on PATH.
+scrap_add_unit_test(cmake SOURCES
+    unit/cmake/CmakeBuildTest.cpp
+    unit/cmake/CmakeProject.cpp
+    unit/cmake/ConfigureCommandTest.cpp
+    unit/cmake/InstalledLibrariesTest.cpp
+    unit/cmake/ToolchainFileTest.cpp
+)
+
+# The projects these tests build are built with the compilers of this tree, as
+# PATH may hold none.
+target_compile_definitions(scrap_gtest_cmake PRIVATE
+    SCRAP_TEST_CXX="${CMAKE_CXX_COMPILER}"
+    SCRAP_TEST_CC="${CMAKE_C_COMPILER}"
 )
 
 # The git tests fetch from repositories on disk.

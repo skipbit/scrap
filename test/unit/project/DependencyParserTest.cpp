@@ -243,4 +243,8 @@ TEST(DependencyParserTest, ReportsHowADependencyCannotBeBuilt)
               "scrap.toml:7:17: error: dependencies.a.lib.public.include-dirs: must not leave the root of the dependency");
     EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\nbuild = \"cmake\"\n[dependencies.a.lib]\nsrc = [\"x.cc\"]\n"),
               "scrap.toml:7:1: error: dependencies.a.lib: is not used, as build = \"cmake\" has CMake build the dependency; remove one of them");
+    EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\nlibs = [\"a\"]\n[dependencies.a.lib]\nsrc = [\"x.cc\"]\n"),
+              "scrap.toml:6:8: error: dependencies.a.libs: is not used, as scrap builds the dependency from dependencies.a.lib; remove one of them");
+    EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\ncmake-args = [\"-DX=1\"]\n[dependencies.a.lib]\nsrc = [\"x.cc\"]\n"),
+              "scrap.toml:6:14: error: dependencies.a.cmake-args: is not used, as scrap builds the dependency from dependencies.a.lib; remove one of them");
 }

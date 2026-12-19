@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/DependencyOptions.h"
+#include "command/ProjectDependencies.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompileCommand.h"
 #include "compile/CompilePlanner.h"
@@ -23,6 +24,9 @@ struct ProjectCompiles {
     bool systemCompilers;  ///< Whether the compilers are those of the system rather than of an installed toolchain.
     std::vector<Project::TargetSources> sources;
     std::vector<Compile::CompileCommand> commands;
+    /// What CMake is to build before the commands run, as
+    /// buildCmakeDependencies() does.
+    std::vector<CmakeDependency> cmakeDependencies;
 };
 
 /**

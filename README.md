@@ -218,9 +218,10 @@ scrap is in early alpha development.
 - **Settings per target** - include directories, defines and flags, as shown in [Simple Configuration](#-simple-configuration)
 - **Path dependencies** - `mylib = { path = "../mylib" }` under `[dependencies]` builds the scrap project at that path as a static library of the same build, below `build/<profile>/deps/mylib/`, and `scrap.lock` records where it is. Its `include/` and its `[lib.public]` settings reach every target of the project; those of its own dependencies reach them only when it declares them with `public = true`.
 - **Dependencies from git and URLs** - `{ git = "<repository>", tag = "<tag>" }`, with `branch` or `rev` in place of `tag`, is fetched with the `git` on `PATH`, submodules included, and `{ url = "<archive>", sha256 = "<hash>" }` is a `.tar.xz` or `.tar.gz` archive. Both are kept below `SCRAP_HOME` and shared among projects, and `scrap.lock` fixes the commit or the hash. `scrap build`, `scrap run` and `scrap check` take `--locked`, which fails instead of updating `scrap.lock`, and `--offline`, which fails instead of fetching
-- **Dependencies without a `scrap.toml`** - `[dependencies.<name>.lib]` lists the sources to build one from, and `[dependencies.<name>.lib.public]` the include directories what uses it needs. Those built with CMake are read and reported as not built yet
+- **Dependencies without a `scrap.toml`** - `[dependencies.<name>.lib]` lists the sources to build one from, and `[dependencies.<name>.lib.public]` the include directories what uses it needs
+- **Dependencies built with CMake** - a dependency that has a `CMakeLists.txt` and no `scrap.toml`, or that is declared with `build = "cmake"`, is built and installed with the CMake, 3.15 or later, and the Ninja or else Make on `PATH`. `libs = ["gtest"]` names the static libraries to link, by their file or their CMake target, and `cmake-args` gives options of the dependency. CMake gets the compilers and the profile of the build, and not the defines, flags or standard of the project. `--offline` also keeps what such a dependency fetches with FetchContent from the network, though not what it downloads in another way. `scrap check` builds these dependencies too, as the sources read the headers they install
 - **Running** - `scrap run` builds the executable and starts it with the arguments after `--`, and exits with its exit code. `--bin <name>` chooses the executable when there is more than one, and `-j <n>` sets how many steps of the build run at once
-- **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS and the compilers of the system it built with, and warns once of each that is not what it was when last recorded, with what that means
+- **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS, the compilers of the system and the CMake it built with, and warns once of each that is not what it was when last recorded, with what that means
 - **Cleaning** - `scrap clean` removes `build/`
 - **Formatting** - `scrap format` formats the sources with the `clang-format` on `PATH`, and `--check` reports the files it would change, as shown in [Formatting](#-formatting)
 - **Static analysis** - `scrap check` analyzes the sources with the `clang-tidy` on `PATH` and the commands a build would compile them with, as shown in [Static Analysis](#-static-analysis)
@@ -228,7 +229,7 @@ scrap is in early alpha development.
 - **External commands** - an executable named `scrap-<name>` on `PATH` runs as `scrap <name>` and is listed in `scrap --help`
 
 📅 **Planned**
-- Package management: dependencies built with CMake, a package registry, and `scrap add`, `scrap search` and `scrap update`
+- Package management: a package registry, and `scrap add`, `scrap search` and `scrap update`
 - Binary package distribution and package publishing tools
 - Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
 - Cross-compilation

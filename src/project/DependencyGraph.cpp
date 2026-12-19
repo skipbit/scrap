@@ -60,9 +60,12 @@ struct Declarer {
 
 /**
  * How a declaration builds a dependency: from its definition at the standards
- * of the project declaring it, or, without one, as the dependency says.
+ * of the project declaring it, or, without one, with CMake or as the manifest
+ * of the dependency says, with what the declaration gives CMake.
  */
 struct DeclaredBuild {
+    bool withCmake = false;
+    CmakeBuild cmake;
     std::optional<LibraryDefinition> definition;
     LanguageStandard standard{};
     CStandard cStandard{};
@@ -71,14 +74,11 @@ struct DeclaredBuild {
 };
 
 /**
- * How @p declarer builds @p dependency.
+ * What the declaration of @p dependency gives CMake.
  */
-DeclaredBuild buildOf(const Declarer& declarer, const Dependency& dependency)
+CmakeBuild cmakeBuildOf(const Dependency& dependency)
 {
-    if (! dependency.definition.has_value()) {
-        return {};
-    }
-    return DeclaredBuild{ .definition = dependency.definition, .standard = declarer.standard, .cStandard = declarer.cStandard };
+    return CmakeBuild{ .libraries = dependency.cmakeLibraries, .arguments = dependency.cmakeArguments };
 }
 
 /**
@@ -112,18 +112,6 @@ std::filesystem::path locate(const std::filesystem::path& base, const std::files
 }
 
 /**
- * The kind of build this version does not run yet that @p dependency asks
- * for, if any.
- */
-std::optional<UnbuiltKind> unbuiltKindOf(const Dependency& dependency)
-{
-    if (dependency.buildsWithCmake) {
-        return UnbuiltKind::Cmake;
-    }
-    return std::nullopt;
-}
-
-/**
  * Whether the dependency @p request names, whose directory the file system
  * resolves at @p directory, has a manifest.
  */
@@ -138,6 +126,29 @@ std::expected<bool, DependencyGraphError> hasManifest(const DependencyRequest& r
         return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
     }
     return found;
+}
+
+/**
+ * How @p declarer builds @p dependency, which @p request names and whose
+ * files are in @p directory. Without a manifest there, CMake builds it whether
+ * or not the declaration says so.
+ */
+std::expected<DeclaredBuild, DependencyGraphError> buildOf(const Declarer& declarer, const Dependency& dependency, const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    DeclaredBuild build{ .withCmake = dependency.buildsWithCmake,
+                         .cmake = cmakeBuildOf(dependency),
+                         .definition = dependency.definition };
+    if (build.definition.has_value()) {
+        build.standard = declarer.standard;
+        build.cStandard = declarer.cStandard;
+        return build;
+    }
+    const auto found = hasManifest(request, directory);
+    if (! found.has_value()) {
+        return std::unexpected(found.error());
+    }
+    build.withCmake = build.withCmake || ! *found;
+    return build;
 }
 
 /**
@@ -173,6 +184,67 @@ std::expected<void, DependencyGraphError> checkPackageName(const DependencyReque
 }
 
 /**
+ * Check that a manifest in @p directory, if there is one, names the
+ * dependency @p request names. Nothing else of it is read, as the dependency
+ * is not built from it.
+ */
+std::expected<void, DependencyGraphError> checkNameIfStated(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    const auto found = hasManifest(request, directory);
+    if (! found.has_value()) {
+        return std::unexpected(found.error());
+    }
+    return *found ? checkPackageName(request, directory) : std::expected<void, DependencyGraphError>{};
+}
+
+/**
+ * Whether the dependency @p request names has a CMakeLists.txt in
+ * @p directory.
+ */
+std::expected<bool, DependencyGraphError> hasCmakeLists(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    std::error_code ec;
+    const bool found = std::filesystem::exists(directory / CmakeListsName, ec);
+    if (ec) {
+        return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
+    }
+    return found;
+}
+
+/**
+ * Whether the dependency @p request names, to be built with CMake, has a
+ * CMakeLists.txt in @p directory, after checking that a manifest there, if
+ * there is one, names it.
+ */
+std::expected<bool, DependencyGraphError> checkCmakeDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+{
+    if (auto named = checkNameIfStated(request, directory); ! named.has_value()) {
+        return std::unexpected(std::move(named.error()));
+    }
+    return hasCmakeLists(request, directory);
+}
+
+/**
+ * The dependency @p request names, built with CMake as @p dependency says.
+ */
+ResolvedDependency cmakeDependencyOf(const DependencyRequest& request, const Dependency& dependency)
+{
+    return ResolvedDependency{ .name = request.name,
+                               .root = request.path,
+                               .library = Target{ .kind = TargetKind::Library, .name = request.name, .source = {}, .settings = {}, .publicSettings = {} },
+                               .targets = {},
+                               .dependencies = {},
+                               .standard = LanguageStandard::Cxx23,
+                               .cStandard = CStandard::C17,
+                               .listedSources = std::nullopt,
+                               // scrap does not compile the sources of a CMake dependency, so no standard is checked.
+                               .takesStandardsOfDeclarer = true,
+                               .cmake = cmakeBuildOf(dependency),
+                               .fetched = std::nullopt,
+                               .partOf = std::nullopt };
+}
+
+/**
  * The dependency @p request names, built from @p definition at the standards
  * of @p declarer. A manifest in @p directory is read only for its name.
  */
@@ -181,14 +253,8 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                                                               const std::filesystem::path& directory,
                                                                               const LibraryDefinition& definition)
 {
-    const auto found = hasManifest(request, directory);
-    if (! found.has_value()) {
-        return std::unexpected(found.error());
-    }
-    if (*found) {
-        if (auto named = checkPackageName(request, directory); ! named.has_value()) {
-            return std::unexpected(std::move(named.error()));
-        }
+    if (auto named = checkNameIfStated(request, directory); ! named.has_value()) {
+        return std::unexpected(std::move(named.error()));
     }
     const Target library{ .kind = TargetKind::Library,
                           .name = request.name,
@@ -204,30 +270,44 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
                                .cStandard = declarer.cStandard,
                                .listedSources = definition.sources,
                                .takesStandardsOfDeclarer = true,
+                               .cmake = std::nullopt,
                                .fetched = std::nullopt,
                                .partOf = std::nullopt };
 }
 
 /**
- * The dependency @p request names, read as the scrap project in
- * @p directory.
+ * The dependency @p request names, declared as @p dependency without a
+ * definition: the scrap project in @p directory, or the CMake project when the
+ * declaration asks for it or there is no scrap project.
  */
-std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory)
+std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory, const Dependency& dependency)
 {
+    if (dependency.buildsWithCmake) {
+        const auto found = checkCmakeDependency(request, directory);
+        if (! found.has_value()) {
+            return std::unexpected(found.error());
+        }
+        if (! *found) {
+            return std::unexpected(DependencyWithoutCmakeLists{ .request = request });
+        }
+        return cmakeDependencyOf(request, dependency);
+    }
     const auto found = hasManifest(request, directory);
     if (! found.has_value()) {
         return std::unexpected(found.error());
     }
     if (! *found) {
-        std::error_code ec;
-        const bool hasCmakeLists = std::filesystem::exists(directory / CmakeListsName, ec);
-        if (ec) {
-            return std::unexpected(DependencyUnreadable{ .request = request, .reason = ec.message() });
+        const auto buildable = checkCmakeDependency(request, directory);
+        if (! buildable.has_value()) {
+            return std::unexpected(buildable.error());
         }
-        if (hasCmakeLists) {
-            return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = UnbuiltKind::Cmake });
+        if (! *buildable) {
+            return std::unexpected(DependencyWithoutBuild{ .request = request });
         }
-        return std::unexpected(DependencyWithoutBuild{ .request = request });
+        return cmakeDependencyOf(request, dependency);
+    }
+    if (cmakeBuildOf(dependency) != CmakeBuild{}) {
+        return std::unexpected(DependencyCmakeKeysUnused{ .request = request });
     }
     auto manifest = loadManifestNamed(request, directory);
     if (! manifest.has_value()) {
@@ -250,6 +330,7 @@ std::expected<ResolvedDependency, DependencyGraphError> readDependency(const Dep
                                .cStandard = manifest->package.cStandard,
                                .listedSources = std::nullopt,
                                .takesStandardsOfDeclarer = false,
+                               .cmake = std::nullopt,
                                .fetched = std::nullopt,
                                .partOf = std::nullopt };
 }
@@ -359,7 +440,11 @@ std::expected<void, DependencyGraphError> takeAgain(const Resolution& resolution
     if (std::ranges::contains(resolution.visits, dependency.name, nameOf)) {
         return std::unexpected(cycleTo(resolution.visits, dependency.name));
     }
-    if (first.build != buildOf(declarer, dependency)) {
+    const auto build = buildOf(declarer, dependency, request, first.location);
+    if (! build.has_value()) {
+        return std::unexpected(build.error());
+    }
+    if (first.build != *build) {
         return std::unexpected(DependencyBuiltTwoWays{ .first = first.request, .second = request });
     }
     return {};
@@ -399,9 +484,6 @@ std::expected<std::optional<FetchedContent>, DependencyGraphError> obtain(Resolu
 std::expected<void, DependencyGraphError> take(Resolution& resolution, const Declarer& declarer, const Dependency& dependency)
 {
     DependencyRequest request = requestOf(declarer, dependency);
-    if (const auto kind = unbuiltKindOf(dependency); kind.has_value()) {
-        return std::unexpected(DependencyNotBuiltYet{ .request = request, .kind = *kind });
-    }
     if (std::holds_alternative<PathSource>(dependency.source)) {
         if (auto inside = checkInsideFetched(resolution, declarer, request); ! inside.has_value()) {
             return std::unexpected(std::move(inside.error()));
@@ -420,13 +502,17 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
         return std::unexpected(location.error());
     }
     const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
-    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory);
+    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory, dependency);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }
+    auto build = buildOf(declarer, dependency, request, directory);
+    if (! build.has_value()) {
+        return std::unexpected(std::move(build.error()));
+    }
     read->partOf = fetched->has_value() ? std::nullopt : declarer.fetchedOwner;
     read->fetched = *fetched;
-    resolution.known.emplace(dependency.name, Known{ .request = request, .location = *location, .fetched = std::move(*fetched), .build = buildOf(declarer, dependency) });
+    resolution.known.emplace(dependency.name, Known{ .request = request, .location = *location, .fetched = std::move(*fetched), .build = std::move(*build) });
     resolution.visits.push_back(Visit{ .dependency = std::move(*read), .next = 0 });
     return {};
 }

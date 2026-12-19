@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/ProjectCompiles.h"
+#include "compile/BuildProfile.h"
 #include "project/ProjectLoader.h"
 #include "tool/ExternalTool.h"
 
@@ -23,6 +24,13 @@ struct RuntimeEnvironment;
 void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const Project::LoadedProject& project,
                           const ProjectCompiles& compiles);
+
+/**
+ * @brief Record the version of @p cmake, which builds dependencies of
+ *        @p project for @p profile, beside what noteBuildEnvironment()
+ *        records, and warn as it does.
+ */
+void noteCmake(const Project::LoadedProject& project, Compile::BuildProfile profile, const Tool::ExternalTool& cmake);
 
 /**
  * @brief Record the version of @p tool scrap format runs in @p project, and

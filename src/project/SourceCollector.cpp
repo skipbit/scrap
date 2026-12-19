@@ -227,7 +227,7 @@ std::expected<CollectedSources, SourceCollectionError> collectSources(const std:
         if (library.has_value() && (target.kind == TargetKind::Executable)) {
             libraries.push_back(LibraryName{ .dependency = {}, .target = *library });
         }
-        collected.targets.push_back(TargetSources{ .target = target, .sources = std::move(sources), .uses = libraries, .links = libraries, .dependency = std::nullopt });
+        collected.targets.push_back(TargetSources{ .target = target, .sources = std::move(sources), .uses = libraries, .links = libraries, .dependency = std::nullopt, .prebuiltLibraries = {} });
     }
     collected.leftOut = std::move(scanned->leftOut);
     return collected;

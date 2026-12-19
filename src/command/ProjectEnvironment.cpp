@@ -99,14 +99,26 @@ std::vector<Environment::RecordedItem> toolItems(const Tool::ExternalTool& tool)
     return { { .name = tool.name, .value = tool.version } };
 }
 
+/**
+ * The name of the record of the builds for @p profile.
+ */
+std::string recordNameOf(const Compile::BuildProfile profile)
+{
+    return std::filesystem::path{ Compile::buildDirectoryOf(profile) }.filename().string();
+}
+
 }  // anonymous namespace
 
 void noteBuildEnvironment(const RuntimeEnvironment& env,
                           const Project::LoadedProject& project,
                           const ProjectCompiles& compiles)
 {
-    const std::string name = std::filesystem::path{ Compile::buildDirectoryOf(compiles.settings.profile) }.filename().string();
-    noteRecord(project, name, buildEnvironment(env, compiles.settings, compiles.systemCompilers), renderBuildEnvironmentChange);
+    noteRecord(project, recordNameOf(compiles.settings.profile), buildEnvironment(env, compiles.settings, compiles.systemCompilers), renderBuildEnvironmentChange);
+}
+
+void noteCmake(const Project::LoadedProject& project, const Compile::BuildProfile profile, const Tool::ExternalTool& cmake)
+{
+    noteRecord(project, recordNameOf(profile), { { .name = std::string{ CmakeItem }, .value = cmake.version } }, renderBuildEnvironmentChange);
 }
 
 void noteFormatTool(const Project::LoadedProject& project, const Tool::ExternalTool& tool)

@@ -4,6 +4,7 @@
 #include "check/ClangTidy.h"
 #include "check/ParallelAnalysis.h"
 #include "command/CheckText.h"
+#include "command/CmakeDependencies.h"
 #include "command/DependencyOptions.h"
 #include "command/InvocationContext.h"
 #include "command/ProjectBuild.h"
@@ -15,6 +16,7 @@
 #include "command/ToolLookup.h"
 #include "command/ToolOutput.h"
 #include "compile/BuildProfile.h"
+#include "project/FileSelection.h"
 #include "project/Manifest.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -36,31 +38,28 @@ namespace {
 constexpr std::string_view CommandName = "check";
 
 /**
- * The sources of @p targets, each compiled with the commands for @p profile
- * that are written to compile_commands.json first. The sources of
- * dependencies are compiled for the build but not checked. A project that states it
- * builds nothing has none, and its database is emptied, as a build empties
- * it, without asking the system for a compiler.
+ * Check @p project, which states it builds nothing, for @p profile: its
+ * compile_commands.json is emptied, as a build empties it, without asking the
+ * system for a compiler, and each of the @p requested files is left out with
+ * a warning. Returns the exit code.
  */
-std::expected<std::vector<std::filesystem::path>, int> sourcesToCheck(const RuntimeEnvironment& env,
-                                                                      const Project::LoadedProject& project,
-                                                                      const Compile::BuildProfile profile,
-                                                                      const std::vector<Project::Target>& targets,
-                                                                      const DependencyOptions& dependencyOptions)
+int checkNothing(const Project::LoadedProject& project, const Compile::BuildProfile profile, const std::vector<Project::RequestedPath>& requested)
 {
-    if (targets.empty()) {
-        const auto written = writeProjectDatabase(project, profile, {});
-        if (! written.has_value()) {
-            return std::unexpected(written.error());
-        }
-        return std::vector<std::filesystem::path>{};
+    if (const auto written = writeProjectDatabase(project, profile, {}); ! written.has_value()) {
+        return written.error();
     }
-    const auto compiles = planProjectCompiles(env, project, profile, targets, dependencyOptions);
-    if (! compiles.has_value()) {
-        return std::unexpected(compiles.error());
-    }
+    static_cast<void>(selectRequestedFiles({}, requested, CommandName));
+    return 0;
+}
+
+/**
+ * The sources of the project itself among those @p compiles compiles. Those of
+ * dependencies are not checked.
+ */
+std::vector<std::filesystem::path> sourcesToCheck(const ProjectCompiles& compiles)
+{
     std::vector<std::filesystem::path> sources;
-    for (const Project::TargetSources& target : compiles->sources) {
+    for (const Project::TargetSources& target : compiles.sources) {
         if (! target.dependency.has_value()) {
             sources.insert(sources.end(), target.sources.begin(), target.sources.end());
         }
@@ -123,11 +122,15 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (! targets.has_value()) {
         return targets.error();
     }
-    const auto sources = sourcesToCheck(*ctx.env, project, profile, *targets, requestedDependencyOptions(ctx.options));
-    if (! sources.has_value()) {
-        return sources.error();
+    if (targets->empty()) {
+        return checkNothing(project, profile, loaded->requested);
     }
-    const std::vector<std::filesystem::path> files = selectRequestedFiles(*sources, loaded->requested, CommandName);
+    const DependencyOptions dependencyOptions = requestedDependencyOptions(ctx.options);
+    auto compiles = planProjectCompiles(*ctx.env, project, profile, *targets, dependencyOptions);
+    if (! compiles.has_value()) {
+        return compiles.error();
+    }
+    const std::vector<std::filesystem::path> files = selectRequestedFiles(sourcesToCheck(*compiles), loaded->requested, CommandName);
     if (files.empty()) {
         return 0;
     }
@@ -137,7 +140,12 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
         return tool.error();
     }
     noteCheckTool(project, *tool);
-    return checkFiles(*tool, project, profile, files, requestedJobs(ctx.options).value_or(Build::availableParallelism()));
+    const unsigned parallelism = requestedJobs(ctx.options).value_or(Build::availableParallelism());
+    // The headers of a dependency CMake builds are there once it is installed.
+    if (const auto built = buildCmakeDependencies(*ctx.env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
+        return built.error();
+    }
+    return checkFiles(*tool, project, profile, files, parallelism);
 }
 
 }  // namespace scrap::Command

@@ -37,6 +37,9 @@ TEST(EnvironmentTextTest, TellsWhatTheBuildCompilesAgain)
     EXPECT_EQ(renderBuildEnvironmentChange({ .name = std::string{ SystemCCompilerItem }, .before = "gcc 13.3.0", .after = "gcc 14.2.0" }),
               "warning: the C compiler of the system is gcc 14.2.0, but was gcc 13.3.0 when the compilers of the system last built this project\n"
               "hint: the C sources are compiled again with it\n");
+    EXPECT_EQ(renderBuildEnvironmentChange({ .name = std::string{ CmakeItem }, .before = "3.28.3", .after = "4.1.0" }),
+              "warning: CMake is 4.1.0, but was 3.28.3 when it last built a dependency of this project\n"
+              "hint: the dependencies it builds are built again with it\n");
 }
 
 /**

@@ -34,6 +34,7 @@ find_package(Zlib REQUIRED)
 # Files and directories on disk, depending on nothing else in scrap
 add_library(scrap_file STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/file/FileLock.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/file/MirrorTree.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/PosixFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/StagedFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/file/WholeFile.cpp
@@ -162,12 +163,24 @@ scrap_apply_compile_settings(scrap_tool WARNINGS_AS_ERRORS)
 
 # Fetching commits of git repositories with the git command
 add_library(scrap_git STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/git/RepositoryVariables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/git/Submodules.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/git/driver/GitCommand.cpp
 )
 target_include_directories(scrap_git PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_git PRIVATE scrap_file scrap_process scrap_tool)
 scrap_apply_compile_settings(scrap_git WARNINGS_AS_ERRORS)
+
+# Building a project with CMake
+add_library(scrap_cmake STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CmakeBuild.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureCommand.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstalledLibraries.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ToolchainFile.cpp
+)
+target_include_directories(scrap_cmake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_cmake PUBLIC scrap_tool PRIVATE scrap_file scrap_git scrap_json scrap_process)
+scrap_apply_compile_settings(scrap_cmake WARNINGS_AS_ERRORS)
 
 # Running clang-format on the files of a project
 add_library(scrap_format STATIC
@@ -292,12 +305,15 @@ scrap_apply_compile_settings(scrap_build WARNINGS_AS_ERRORS)
 add_library(scrap_command STATIC
     ${SCRAP_VERSION_SOURCE}
     ${CMAKE_CURRENT_SOURCE_DIR}/command/Application.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ArchiverLookup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/BuildCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/BuildProgress.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/BuiltinCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CheckCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CheckText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CleanCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/CmakeDependencies.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/CmakeText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandCatalog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandPath.cpp
@@ -378,7 +394,7 @@ target_include_directories(scrap_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # only headers used within the command library may name them.
 target_link_libraries(scrap_command
     PUBLIC scrap_project scrap_compile scrap_build
-    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_store scrap_format scrap_check scrap_tool scrap_environment CLI11::CLI11
+    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_store scrap_format scrap_check scrap_tool scrap_environment scrap_cmake CLI11::CLI11
 )
 add_dependencies(scrap_command scrap_version_source)
 scrap_apply_compile_settings(scrap_command WARNINGS_AS_ERRORS)

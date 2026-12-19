@@ -40,6 +40,9 @@ constexpr std::string_view LastBuilt = "when this project was last built";
 /// When a compiler of the system was recorded, which a build with an installed toolchain leaves as it is.
 constexpr std::string_view LastBuiltBySystem = "when the compilers of the system last built this project";
 
+/// When CMake was recorded, which a build without a dependency it builds leaves as it is.
+constexpr std::string_view LastBuiltWithCmake = "when it last built a dependency of this project";
+
 /**
  * The warning and hints of @p change, a version of the tool it names that
  * scrap @p command last ran in the project, with @p difference telling what
@@ -70,6 +73,9 @@ std::string renderBuildEnvironmentChange(const Environment::EnvironmentChange& c
     }
     if (change.name == SystemCCompilerItem) {
         return changedLine(change, "the C compiler of the system", {}, LastBuiltBySystem) + "hint: the C sources are compiled again with it\n";
+    }
+    if (change.name == CmakeItem) {
+        return changedLine(change, "CMake", {}, LastBuiltWithCmake) + "hint: the dependencies it builds are built again with it\n";
     }
     return changedLine(change, printableText(change.name), {}, LastBuilt);
 }

@@ -4,7 +4,9 @@
 #include "build/Parallelism.h"
 #include "build/StepHistory.h"
 #include "build/StepRunner.h"
+#include "command/ArchiverLookup.h"
 #include "command/BuildProgress.h"
+#include "command/CmakeDependencies.h"
 #include "command/DependencyOptions.h"
 #include "command/ParsedOptions.h"
 #include "command/ProjectCompiles.h"
@@ -20,7 +22,6 @@
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
 #include "project/TargetResolver.h"
-#include "toolchain/SystemArchiver.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -69,11 +70,9 @@ std::expected<std::vector<Compile::ArchiveCommand>, int> planArchives(const Runt
     if (std::ranges::none_of(targets, Project::isArchived)) {
         return std::vector<Compile::ArchiveCommand>{};
     }
-    const auto archiver = Toolchain::findArchiver(settings.cxx.compiler, env.systemSearchPaths);
+    const auto archiver = lookUpArchiver(settings.cxx.compiler, env.systemSearchPaths);
     if (! archiver.has_value()) {
-        const auto& named = archiver.error().named;
-        std::cerr << (named.has_value() ? renderArchiverNotFound(*named, settings.cxx.compiler) : renderArchiverNotNamed(settings.cxx.compiler));
-        return std::unexpected(1);
+        return std::unexpected(archiver.error());
     }
     return Compile::planArchiveCommands(settings, *archiver, targets);
 }
@@ -214,11 +213,15 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
         return std::filesystem::path{ Compile::buildDirectoryOf(profile) };
     }
 
-    const auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
+    auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
     }
     noteBuildEnvironment(env, project, *compiles);
+    const unsigned parallelism = jobs.value_or(Build::availableParallelism());
+    if (const auto built = buildCmakeDependencies(env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
+        return std::unexpected(built.error());
+    }
 
     // The database covers every target, so it does not change with the one
     // asked for; only the targets chosen are compiled and linked.
@@ -227,7 +230,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
                                 compiles->settings,
                                 Compile::planCompileCommands(compiles->settings, kept),
                                 kept,
-                                jobs.value_or(Build::availableParallelism()));
+                                parallelism);
     if (! built.has_value()) {
         return std::unexpected(built.error());
     }

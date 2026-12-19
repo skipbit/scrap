@@ -4,6 +4,8 @@
 #include "project/Manifest.h"
 #include "project/SourceCollector.h"
 
+#include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace scrap::Project {
@@ -62,6 +64,16 @@ namespace scrap::Project {
  *                dependency.
  */
 [[nodiscard]] TargetSources definedLibraryTarget(const Target& library, const std::vector<std::filesystem::path>& sources);
+
+/**
+ * @brief The root of the fetched dependency whose files those of
+ *        @p dependency are among: its own, or that of the one that holds it.
+ *
+ * @param dependency A dependency of the graph.
+ * @param graph The graph it belongs to.
+ * @return The root, or nothing for a directory of this machine.
+ */
+[[nodiscard]] std::optional<std::filesystem::path> fetchedRootOf(const ResolvedDependency& dependency, const DependencyGraph& graph);
 
 /**
  * @brief The library target of @p dependency, placed where the dependency

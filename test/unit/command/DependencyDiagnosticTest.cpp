@@ -129,6 +129,17 @@ TEST(DependencyDiagnosticTest, RendersADependencyWithoutABuild)
 }
 
 /**
+ * libs or cmake-args on a scrap project say they are not used, and both ways
+ * out of it.
+ */
+TEST(DependencyDiagnosticTest, RendersCmakeKeysThatAreNotUsed)
+{
+    EXPECT_EQ(renderDependencyGraphError(DependencyCmakeKeysUnused{ .request = mylibOfApp() }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is a scrap project, which uses no libs or cmake-args\n"
+              "hint: remove them from [dependencies], or add build = \"cmake\" to have CMake build the dependency\n");
+}
+
+/**
  * A conflict with the project itself names the project rather than a
  * dependency of nothing.
  */
@@ -153,7 +164,7 @@ TEST(DependencyDiagnosticTest, RendersADependencyBuiltTwoWays)
 
     EXPECT_EQ(renderDependencyGraphError(DependencyBuiltTwoWays{ .first = first, .second = second }),
               "error: two declarations build the dependency 'x' differently: the dependency 'x' of 'app' at '../x', and the dependency 'x' of 'mid' at '../x'\n"
-              "hint: give each the same [dependencies.x.lib], from projects of the same std and c-std, or declare it in one project alone\n");
+              "hint: give each the same build, libs, cmake-args and [dependencies.x.lib], the last from projects of the same std and c-std, or declare it in one project alone\n");
 }
 
 /**
@@ -167,13 +178,14 @@ TEST(DependencyDiagnosticTest, RendersACycle)
 }
 
 /**
- * A dependency this version cannot build says so, by how it is written.
+ * A dependency to be built with CMake that has no CMakeLists.txt names where
+ * it was looked for and both ways out of it.
  */
-TEST(DependencyDiagnosticTest, RendersADependencyNotBuiltYet)
+TEST(DependencyDiagnosticTest, RendersADependencyWithoutCmakeLists)
 {
-    EXPECT_EQ(renderDependencyGraphError(DependencyNotBuiltYet{ .request = mylibOfApp(), .kind = UnbuiltKind::Cmake }),
-              "error: the dependency 'mylib' of 'app' at '../mylib' is built with CMake, which this version of scrap does not build yet\n"
-              "hint: use a path dependency on a scrap project instead\n");
+    EXPECT_EQ(renderDependencyGraphError(DependencyWithoutCmakeLists{ .request = mylibOfApp() }),
+              "error: the dependency 'mylib' of 'app' at '../mylib' is to be built with CMake, and has no CMakeLists.txt\n"
+              "hint: remove build = \"cmake\", or point path at a directory with a CMakeLists.txt\n");
 }
 
 /**
