@@ -8,6 +8,7 @@
 #include "command/BuildProgress.h"
 #include "command/CmakeDependencies.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyWarnings.h"
 #include "command/ParsedOptions.h"
 #include "command/ProjectCompiles.h"
 #include "command/ProjectDiagnostic.h"
@@ -148,9 +149,13 @@ std::expected<void, int> runBuild(const RuntimeEnvironment& env,
     }
     Build::ProgramStepRunner runner;
     Build::RecordedStepHistory history{ settings.buildDirectory };
-    StreamBuildReporter reporter{ std::cerr, standardErrorIsTerminal() };
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ std::cerr, standardErrorIsTerminal(), warnings };
     const auto steps = Build::buildSteps(compiles, *archives, Compile::planLinkCommands(settings, targets));
     const auto built = Build::runSteps(steps, runner, history, reporter, parallelism);
+    for (const auto& [dependency, ofDependency] : warnings) {
+        reportWarnings(std::cerr, settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency), dependency, ofDependency);
+    }
     if (! built.has_value()) {
         std::cerr << renderStepFailures(built.error());
         return std::unexpected(1);

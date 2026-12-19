@@ -45,7 +45,8 @@ CompileCommand compileCommand(const char* target, const char* source)
                            .output = output,
                            .arguments = { "/usr/bin/c++", "-c", source },
                            .dependencyFile = output + ".d",
-                           .searchedDirectories = { "include", "src" } };
+                           .searchedDirectories = { "include", "src" },
+                           .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -61,7 +62,8 @@ BuildStep stepFor(const char* subject, StepKind kind = StepKind::Compile)
                       .arguments = { "/usr/bin/c++", subject },
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 /**
@@ -154,9 +156,9 @@ public:
         _timeline->record("started " + step.subject.string());
     }
 
-    void finished(const BuildStep& step, std::string_view output) override
+    void finished(const BuildStep& step, const StepResult& result) override
     {
-        _timeline->record("finished " + step.subject.string() + " [" + std::string{ output } + "]");
+        _timeline->record("finished " + step.subject.string() + " [" + result.output + "]");
     }
 
 private:

@@ -1,6 +1,7 @@
 #include "command/BuildProgress.h"
 
 #include "build/BuildStep.h"
+#include "command/DependencyWarnings.h"
 #include "compile/BuildProfile.h"
 
 #include <gtest/gtest.h>
@@ -10,7 +11,11 @@
 #include <string>
 
 using scrap::Build::BuildStep;
+using scrap::Build::StepFailure;
+using scrap::Build::StepFailureKind;
 using scrap::Build::StepKind;
+using scrap::Build::StepResult;
+using scrap::Command::DependencyWarnings;
 using scrap::Command::renderBuildFinished;
 using scrap::Command::renderRunning;
 using scrap::Command::StreamBuildReporter;
@@ -28,7 +33,8 @@ BuildStep compileStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 BuildStep archiveStep()
@@ -41,7 +47,8 @@ BuildStep archiveStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
 }
 
 BuildStep linkStep()
@@ -54,7 +61,16 @@ BuildStep linkStep()
                       .arguments = {},
                       .inputs = {},
                       .searchedDirectories = {},
-                      .dependencyFile = std::nullopt };
+                      .dependencyFile = std::nullopt,
+                      .fetchedDependency = std::nullopt };
+}
+
+/**
+ * What a step that succeeded and wrote @p output came to.
+ */
+StepResult wrote(const std::string& output)
+{
+    return StepResult{ .output = output, .failure = std::nullopt };
 }
 
 }  // namespace
@@ -65,7 +81,8 @@ BuildStep linkStep()
 TEST(BuildProgressTest, WritesALineForEachStep)
 {
     std::ostringstream out;
-    StreamBuildReporter reporter{ out, false };
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ out, false, warnings };
 
     reporter.started(compileStep());
     reporter.started(archiveStep());
@@ -84,9 +101,10 @@ TEST(BuildProgressTest, WritesALineForEachStep)
 TEST(BuildProgressTest, WritesWhatTheProgramWrote)
 {
     std::ostringstream out;
-    StreamBuildReporter reporter{ out, false };
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ out, false, warnings };
 
-    reporter.finished(compileStep(), "src/main.cpp:1:1: warning: unused");
+    reporter.finished(compileStep(), wrote("src/main.cpp:1:1: warning: unused"));
 
     EXPECT_EQ(out.str(), "src/main.cpp:1:1: warning: unused\n");
 }
@@ -97,9 +115,10 @@ TEST(BuildProgressTest, WritesWhatTheProgramWrote)
 TEST(BuildProgressTest, WritesNothingForAProgramThatWroteNothing)
 {
     std::ostringstream out;
-    StreamBuildReporter reporter{ out, false };
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ out, false, warnings };
 
-    reporter.finished(compileStep(), "");
+    reporter.finished(compileStep(), wrote(""));
 
     EXPECT_TRUE(out.str().empty());
 }
@@ -114,11 +133,34 @@ TEST(BuildProgressTest, KeepsColorOnlyWhereItWasAskedFor)
     std::ostringstream kept;
     std::ostringstream removed;
 
-    StreamBuildReporter{ kept, true }.finished(compileStep(), colored);
-    StreamBuildReporter{ removed, false }.finished(compileStep(), colored);
+    DependencyWarnings warnings;
+    StreamBuildReporter{ kept, true, warnings }.finished(compileStep(), wrote(colored));
+    StreamBuildReporter{ removed, false, warnings }.finished(compileStep(), wrote(colored));
 
     EXPECT_EQ(kept.str(), colored);
     EXPECT_EQ(removed.str(), "error: boom\n");
+}
+
+/**
+ * The warnings of a fetched dependency are kept apart. What else its
+ * compiler wrote, and all it wrote of a source that failed, is written.
+ */
+TEST(BuildProgressTest, KeepsTheWarningsOfAFetchedDependencyApart)
+{
+    std::ostringstream out;
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ out, false, warnings };
+    BuildStep step = compileStep();
+    step.fetchedDependency = "mylib";
+
+    reporter.finished(step, wrote("a.cpp:1:1: warning: kept\n"));
+    reporter.finished(step, wrote("something else\n"));
+    reporter.finished(step, StepResult{ .output = "a.cpp:1:1: warning: w\na.cpp:2:1: error: e\n", .failure = StepFailure{ .kind = StepFailureKind::Exited, .path = {}, .code = {}, .status = 1 } });
+
+    EXPECT_EQ(out.str(), "something else\na.cpp:1:1: warning: w\na.cpp:2:1: error: e\n");
+    ASSERT_EQ(warnings.size(), 1);
+    EXPECT_EQ(warnings.at("mylib").count, 1);
+    EXPECT_EQ(warnings.at("mylib").text, "a.cpp:1:1: warning: kept\n");
 }
 
 /**
@@ -128,7 +170,8 @@ TEST(BuildProgressTest, KeepsColorOnlyWhereItWasAskedFor)
 TEST(BuildProgressTest, EscapesWhatItCannotPrint)
 {
     std::ostringstream out;
-    StreamBuildReporter reporter{ out, false };
+    DependencyWarnings warnings;
+    StreamBuildReporter reporter{ out, false, warnings };
     BuildStep step = compileStep();
     step.target = "he\x1b[31mllo";
 

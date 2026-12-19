@@ -194,6 +194,18 @@ bool isFetched(const Project::TargetSources& entry)
 }
 
 /**
+ * The name of the fetched dependency @p entry is the target of, or nothing
+ * for any other target.
+ */
+std::optional<std::string> fetchedDependencyOf(const Project::TargetSources& entry)
+{
+    if (entry.dependency.has_value() && entry.dependency->isFetched) {
+        return entry.dependency->name;
+    }
+    return std::nullopt;
+}
+
+/**
  * @p flags as @p applied gives them to a compile: those of a fetched
  * dependency make no errors of warnings.
  */
@@ -355,7 +367,7 @@ std::vector<CompileCommand> planCompileCommands(const BuildSettings& settings, c
                 dependencyFile = dependencies;
             }
             arguments.insert(arguments.end(), { "-c", file.string(), "-o", output.string() });
-            commands.push_back(CompileCommand{ .target = entry.target.name, .directory = settings.projectRoot, .file = file, .output = output, .arguments = std::move(arguments), .dependencyFile = std::move(dependencyFile), .searchedDirectories = searched });
+            commands.push_back(CompileCommand{ .target = entry.target.name, .directory = settings.projectRoot, .file = file, .output = output, .arguments = std::move(arguments), .dependencyFile = std::move(dependencyFile), .searchedDirectories = searched, .fetchedDependency = fetchedDependencyOf(entry) });
         }
     }
     return commands;

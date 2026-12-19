@@ -840,6 +840,8 @@ TEST(CompilePlannerTest, MakesNoErrorsOfWarningsForAFetchedDependency)
     };
     EXPECT_EQ(flagsOf(commands[0]), (std::vector<std::string>{ "-Werror=shadow", "-DPUBLIC", "-Wconversion" }));
     EXPECT_EQ(flagsOf(commands[1]), (std::vector<std::string>{ "-DOWN", "-DPUBLIC", "-Wconversion" }));
+    EXPECT_EQ(commands[0].fetchedDependency, std::nullopt);
+    EXPECT_EQ(commands[1].fetchedDependency, "mylib");
 }
 
 /**

@@ -63,6 +63,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
+    unit/command/DependencyWarningsTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp
     unit/command/CmakeTextTest.cpp
@@ -269,6 +270,7 @@ scrap_add_unit_test(compile SOURCES
     unit/compile/DependencyFileTest.cpp
     unit/compile/HeaderSearchTest.cpp
     unit/compile/IncludeDirectivesTest.cpp
+    unit/compile/WarningCountTest.cpp
     unit/compile/WarningErrorsTest.cpp
 )
 

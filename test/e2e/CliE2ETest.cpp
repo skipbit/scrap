@@ -6874,7 +6874,18 @@ TEST_F(CliE2ETest, BuildsAFetchedDependencyThatMakesErrorsOfItsWarnings)
 
     ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
     EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
-    EXPECT_NE(fetched.stderrText.find("[-Wunused-variable]"), std::string::npos) << fetched.stderrText;
+    const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
+    EXPECT_NE(fetched.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("src/main.cpp:2:"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText.find("answer.cpp:2:"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
+
+    auto again = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.exitCode, 0);
+    EXPECT_EQ(again.stderrText.find("warning:"), std::string::npos) << again.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(warnings));
 
     writeFile("mylib/scrap.toml", manifest);
     writeFile("mylib/include/mylib/answer.h", header);

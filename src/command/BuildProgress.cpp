@@ -1,6 +1,7 @@
 #include "command/BuildProgress.h"
 
 #include "build/BuildStep.h"
+#include "command/DependencyWarnings.h"
 #include "command/PrintableText.h"
 #include "command/ProgressLine.h"
 #include "command/ToolOutput.h"
@@ -34,9 +35,10 @@ std::string_view verbFor(const Build::BuildStep& step)
 
 }  // anonymous namespace
 
-StreamBuildReporter::StreamBuildReporter(std::ostream& out, const bool keepColor)
+StreamBuildReporter::StreamBuildReporter(std::ostream& out, const bool keepColor, DependencyWarnings& warnings)
     : _out(&out)
     , _keepColor(keepColor)
+    , _warnings(&warnings)
 {
 }
 
@@ -45,9 +47,15 @@ void StreamBuildReporter::started(const Build::BuildStep& step)
     *_out << alignedVerb(verbFor(step)) << ' ' << printableName(step.target) << " (" << printablePath(step.subject) << ")\n";
 }
 
-void StreamBuildReporter::finished([[maybe_unused]] const Build::BuildStep& step, const std::string_view output)
+void StreamBuildReporter::finished(const Build::BuildStep& step, const Build::StepResult& result)
 {
-    writeToolOutput(*_out, output, _keepColor);
+    if (step.fetchedDependency.has_value()) {
+        BuildWarnings& warnings = (*_warnings)[*step.fetchedDependency];
+        if ((! result.failure.has_value()) && takeWarnings(warnings, result.output)) {
+            return;
+        }
+    }
+    writeToolOutput(*_out, result.output, _keepColor);
 }
 
 std::string renderBuildFinished(const Compile::BuildProfile profile)
