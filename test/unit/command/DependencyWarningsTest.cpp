@@ -21,9 +21,9 @@ TEST(DependencyWarningsTest, TakesWhatHoldsAWarningWithoutItsColor)
 {
     BuildWarnings warnings;
 
-    EXPECT_TRUE(takeWarnings(warnings, "/a/x.cpp:1:1: \x1b[01;35m\x1b[Kwarning: \x1b[m\x1b[Kfirst"));
-    EXPECT_FALSE(takeWarnings(warnings, "/a/x.cpp:1:1: note: nothing\n"));
-    EXPECT_TRUE(takeWarnings(warnings, "/a/y.cpp:1:1: warning: second\n"));
+    takeWarnings(warnings, "/a/x.cpp:1:1: \x1b[01;35m\x1b[Kwarning: \x1b[m\x1b[Kfirst");
+    takeWarnings(warnings, "/a/x.cpp:1:1: note: nothing\n");
+    takeWarnings(warnings, "/a/y.cpp:1:1: warning: second\n");
 
     EXPECT_EQ(warnings.count, 2);
     EXPECT_EQ(warnings.text, "/a/x.cpp:1:1: warning: first\n/a/y.cpp:1:1: warning: second\n");

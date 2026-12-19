@@ -153,7 +153,7 @@ private:
             _history->succeeded(step);
         }
         lock.lock();
-        _reporter->finished(step, result);
+        _reporter->finished(step, result.output);
         if (result.failure.has_value()) {
             _failures.push_back(FailedStep{ .step = step, .failure = *result.failure, .output = std::move(result.output) });
         }

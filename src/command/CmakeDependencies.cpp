@@ -26,7 +26,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -117,7 +116,7 @@ void tellWarnings(const CmakeDependency& dependency, const std::filesystem::path
 {
     if (dependency.fetchedRoot.has_value()) {
         BuildWarnings warnings;
-        std::ignore = takeWarnings(warnings, output);
+        takeWarnings(warnings, output);
         reportWarnings(std::cerr, directory, dependency.name, warnings);
     } else if (holdsWarnings(output)) {
         writeToolOutput(std::cerr, output, standardErrorIsTerminal());

@@ -156,9 +156,9 @@ public:
         _timeline->record("started " + step.subject.string());
     }
 
-    void finished(const BuildStep& step, const StepResult& result) override
+    void finished(const BuildStep& step, std::string_view output) override
     {
-        _timeline->record("finished " + step.subject.string() + " [" + result.output + "]");
+        _timeline->record("finished " + step.subject.string() + " [" + std::string{ output } + "]");
     }
 
 private:

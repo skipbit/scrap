@@ -6899,6 +6899,37 @@ TEST_F(CliE2ETest, BuildsAFetchedDependencyThatMakesErrorsOfItsWarnings)
 }
 
 /**
+ * A build that compiles only some sources of a fetched dependency tells the
+ * warnings of all of them, as one that goes on after a build that stopped.
+ */
+TEST_F(CliE2ETest, KeepsTheWarningsOfSourcesItDoesNotCompileAgain)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("scrap.toml", "[package]\nname = \"mylib\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"mylib\"\n");
+    mylib.write("src/warns.cpp", "int warns() { int unused; return 1; }\n");
+    mylib.write("src/clean.cpp", "int clean() { return 2; }\n");
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\" }\n");
+    writeFile("app/src/main.cpp", "int main() { return 0; }\n");
+    const std::filesystem::path app = _root / "app";
+    const std::filesystem::path directory = app / "build" / "debug" / "deps" / "mylib";
+    const std::string told = "warning: the compiler warned 1 time in the dependency 'mylib'\n";
+    auto whole = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+    ASSERT_TRUE(whole.exitedNormally) << whole.stderrText;
+    ASSERT_NE(whole.stderrText.find(told), std::string::npos) << whole.stderrText;
+    ASSERT_TRUE(std::filesystem::remove(directory / "obj" / "mylib" / "src" / "clean.cpp.o"));
+
+    auto rest = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(rest.exitedNormally) << rest.stderrText;
+    EXPECT_EQ(rest.exitCode, 0) << rest.stderrText;
+    EXPECT_EQ(rest.stderrText.find("warns.cpp"), std::string::npos) << rest.stderrText;
+    EXPECT_NE(rest.stderrText.find(told), std::string::npos) << rest.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("warns.cpp:1:"), std::string::npos);
+}
+
+/**
  * A repository that is not there is reported with what git wrote, and a
  * missing git command with how to go on.
  */

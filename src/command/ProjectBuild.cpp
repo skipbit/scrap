@@ -15,6 +15,7 @@
 #include "command/ProjectEnvironment.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolOutput.h"
+#include "command/WarningKeepingRunner.h"
 #include "compile/ArchiveCommand.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompileCommand.h"
@@ -147,14 +148,14 @@ std::expected<void, int> runBuild(const RuntimeEnvironment& env,
     if (! archives.has_value()) {
         return std::unexpected(archives.error());
     }
-    Build::ProgramStepRunner runner;
+    Build::ProgramStepRunner programs;
+    WarningKeepingRunner runner{ programs };
     Build::RecordedStepHistory history{ settings.buildDirectory };
-    DependencyWarnings warnings;
-    StreamBuildReporter reporter{ std::cerr, standardErrorIsTerminal(), warnings };
+    StreamBuildReporter reporter{ std::cerr, standardErrorIsTerminal() };
     const auto steps = Build::buildSteps(compiles, *archives, Compile::planLinkCommands(settings, targets));
     const auto built = Build::runSteps(steps, runner, history, reporter, parallelism);
-    for (const auto& [dependency, ofDependency] : warnings) {
-        reportWarnings(std::cerr, settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency), dependency, ofDependency);
+    for (const std::string& dependency : runner.compiledDependencies()) {
+        reportWarnings(std::cerr, settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency), dependency, keptWarnings(steps, dependency));
     }
     if (! built.has_value()) {
         std::cerr << renderStepFailures(built.error());

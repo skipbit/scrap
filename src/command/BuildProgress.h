@@ -2,7 +2,6 @@
 
 #include "build/BuildReporter.h"
 #include "build/BuildStep.h"
-#include "command/DependencyWarnings.h"
 #include "compile/BuildProfile.h"
 
 #include <filesystem>
@@ -27,28 +26,21 @@ namespace scrap::Command {
  * output is not a terminal the colour is taken back out, so a log holds the
  * diagnostics and not the sequences that colour them. Whatever else a
  * diagnostic carries reaches the terminal as text, never as instructions.
- *
- * What a compiler warned of in a source of a fetched dependency is kept
- * apart instead of written, for the project cannot correct it. What it wrote
- * of a source that failed is written.
  */
 class StreamBuildReporter final : public Build::BuildReporter {
 public:
     /**
      * @param out Where the progress and the compiler's output go.
      * @param keepColor Whether to leave the colour the compiler wrote.
-     * @param warnings Where the warnings of fetched dependencies are kept,
-     *                 with an entry for each one compiled.
      */
-    StreamBuildReporter(std::ostream& out, bool keepColor, DependencyWarnings& warnings);
+    StreamBuildReporter(std::ostream& out, bool keepColor);
 
     void started(const Build::BuildStep& step) override;
-    void finished(const Build::BuildStep& step, const Build::StepResult& result) override;
+    void finished(const Build::BuildStep& step, std::string_view output) override;
 
 private:
     std::ostream* _out;
     bool _keepColor;
-    DependencyWarnings* _warnings;
 };
 
 /**

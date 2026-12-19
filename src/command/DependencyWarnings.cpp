@@ -21,19 +21,18 @@ constexpr std::string_view WarningsFileName = "warnings.txt";
 
 }  // anonymous namespace
 
-bool takeWarnings(BuildWarnings& warnings, const std::string_view output)
+void takeWarnings(BuildWarnings& warnings, const std::string_view output)
 {
     const std::string text = printableOutput(output, false);
     const std::size_t count = Compile::countWarnings(text);
     if (count == 0) {
-        return false;
+        return;
     }
     warnings.count += count;
     warnings.text += text;
     if (! text.ends_with('\n')) {
         warnings.text += '\n';
     }
-    return true;
 }
 
 bool holdsWarnings(const std::string_view output)

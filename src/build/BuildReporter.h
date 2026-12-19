@@ -2,6 +2,8 @@
 
 #include "build/BuildStep.h"
 
+#include <string_view>
+
 namespace scrap::Build {
 
 /**
@@ -26,9 +28,9 @@ public:
      * @brief @p step has ended, whether or not it succeeded.
      *
      * @param step The step that ran.
-     * @param result What it came to, with what its program wrote.
+     * @param output What its program wrote, which may be empty.
      */
-    virtual void finished(const BuildStep& step, const StepResult& result) = 0;
+    virtual void finished(const BuildStep& step, std::string_view output) = 0;
 
 protected:
     BuildReporter() = default;

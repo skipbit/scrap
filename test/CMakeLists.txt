@@ -91,6 +91,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/ToolTextTest.cpp
     unit/command/ToolchainUninstallTextTest.cpp
     unit/command/UrlStoreTextTest.cpp
+    unit/command/WarningKeepingRunnerTest.cpp
     unit/command/ToolchainDetailsTest.cpp
     unit/command/ToolchainDetailsTextTest.cpp
     unit/command/IndexUpdateReportTest.cpp

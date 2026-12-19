@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <iosfwd>
-#include <map>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,18 +18,9 @@ struct BuildWarnings {
 };
 
 /**
- * @brief The warnings of each fetched dependency a build compiled sources of,
- *        by its name.
- */
-using DependencyWarnings = std::map<std::string, BuildWarnings>;
-
-/**
  * @brief Add @p output to @p warnings when a compiler warned in it.
- *
- * @return Whether it was added; what holds no warning is for the caller to
- *         write.
  */
-[[nodiscard]] bool takeWarnings(BuildWarnings& warnings, std::string_view output);
+void takeWarnings(BuildWarnings& warnings, std::string_view output);
 
 /**
  * @brief Whether a compiler warned in @p output, which may have colour.
