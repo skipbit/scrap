@@ -1,5 +1,6 @@
 #include "command/ProjectBuild.h"
 
+#include "build/BuildStep.h"
 #include "build/BuildSteps.h"
 #include "build/Parallelism.h"
 #include "build/StepHistory.h"
@@ -33,6 +34,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -134,6 +136,20 @@ std::vector<Project::TargetSources> sourcesOf(const std::vector<Project::TargetS
 }
 
 /**
+ * The names of the fetched dependencies @p steps compile sources of.
+ */
+std::set<std::string> fetchedDependenciesOf(const std::vector<Build::BuildStep>& steps)
+{
+    std::set<std::string> names;
+    for (const Build::BuildStep& step : steps) {
+        if (step.fetchedDependency.has_value()) {
+            names.insert(*step.fetchedDependency);
+        }
+    }
+    return names;
+}
+
+/**
  * Run @p compiles, then archive and link @p targets, @p parallelism steps at
  * once, reporting each step as it runs. A step whose inputs have not changed
  * since it last succeeded is not run.
@@ -154,8 +170,13 @@ std::expected<void, int> runBuild(const RuntimeEnvironment& env,
     StreamBuildReporter reporter{ std::cerr, standardErrorIsTerminal() };
     const auto steps = Build::buildSteps(compiles, *archives, Compile::planLinkCommands(settings, targets));
     const auto built = Build::runSteps(steps, runner, history, reporter, parallelism);
-    for (const std::string& dependency : runner.compiledDependencies()) {
-        reportWarnings(std::cerr, settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency), dependency, keptWarnings(steps, dependency));
+    for (const std::string& dependency : fetchedDependenciesOf(steps)) {
+        const std::filesystem::path directory = settings.projectRoot / Compile::dependencyDirectory(settings.buildDirectory, dependency);
+        const BuildWarnings warnings = keptWarnings(steps, dependency);
+        // A build that was stopped told of none.
+        if (runner.compiledDependencies().contains(dependency) || (! areReported(directory, warnings))) {
+            reportWarnings(std::cerr, directory, dependency, warnings);
+        }
     }
     if (! built.has_value()) {
         std::cerr << renderStepFailures(built.error());

@@ -6927,6 +6927,16 @@ TEST_F(CliE2ETest, KeepsTheWarningsOfSourcesItDoesNotCompileAgain)
     EXPECT_EQ(rest.stderrText.find("warns.cpp"), std::string::npos) << rest.stderrText;
     EXPECT_NE(rest.stderrText.find(told), std::string::npos) << rest.stderrText;
     EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("warns.cpp:1:"), std::string::npos);
+
+    // As a build that was stopped before it told of them leaves it.
+    ASSERT_TRUE(std::filesystem::remove(directory / "warnings.txt"));
+    auto untold = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+    auto afterwards = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    ASSERT_TRUE(untold.exitedNormally && afterwards.exitedNormally);
+    EXPECT_EQ(untold.stderrText.find("Compiling"), std::string::npos) << untold.stderrText;
+    EXPECT_NE(untold.stderrText.find(told), std::string::npos) << untold.stderrText;
+    EXPECT_EQ(afterwards.stderrText.find(told), std::string::npos) << afterwards.stderrText;
 }
 
 /**

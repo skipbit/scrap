@@ -51,6 +51,12 @@ void takeWarnings(BuildWarnings& warnings, std::string_view output);
 [[nodiscard]] std::string renderDependencyWarnings(std::string_view name, const BuildWarnings& warnings, const std::filesystem::path& file, std::error_code written);
 
 /**
+ * @brief Whether @p warnings are those warnings.txt in @p directory holds, so
+ *        reportWarnings() told of them.
+ */
+[[nodiscard]] bool areReported(const std::filesystem::path& directory, const BuildWarnings& warnings);
+
+/**
  * @brief Keep the warnings of the dependency @p name in warnings.txt, and
  *        write to @p out how many there are and where they can be read.
  *

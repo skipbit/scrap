@@ -68,6 +68,11 @@ std::string renderDependencyWarnings(const std::string_view name, const BuildWar
     return text;
 }
 
+bool areReported(const std::filesystem::path& directory, const BuildWarnings& warnings)
+{
+    return File::readWholeFile(directory / WarningsFileName).value_or(std::string{}) == warnings.text;
+}
+
 void reportWarnings(std::ostream& out, const std::filesystem::path& directory, const std::string& name, const BuildWarnings& warnings)
 {
     const std::filesystem::path file = directory / WarningsFileName;
