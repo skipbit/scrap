@@ -42,7 +42,7 @@ Cmake::BuildRequest requestFor(const TestSupport::TempDirectory& temp, const std
     const std::filesystem::path root = temp.path() / source;
     return Cmake::BuildRequest{ .cmake = { .name = "cmake", .program = program("cmake"), .version = "1" },
                                 .generator = Cmake::findGenerator(TestSupport::directoriesOfPath()).value_or(""),
-                                .tools = { .cCompiler = program("cc"), .cxxCompiler = program("c++"), .archiver = program("ar"), .cArguments = {}, .cxxArguments = {}, .linkArguments = {}, .runtimeLibraryDirectories = {} },
+                                .tools = { .cCompiler = SCRAP_TEST_CC, .cxxCompiler = SCRAP_TEST_CXX, .archiver = program("ar"), .cArguments = {}, .cxxArguments = {}, .linkArguments = {}, .runtimeLibraryDirectories = {} },
                                 .source = { .root = root, .copied = copied ? std::optional{ root } : std::nullopt },
                                 .directory = temp.path() / "deps/x",
                                 .buildType = "Debug",

@@ -7158,7 +7158,7 @@ TEST_F(CliE2ETest, BuildsAPathDependencyWithCmake)
     writeFile("app/src/main.cpp", CmakeMylibUser);
     const std::filesystem::path app = _root / "app";
 
-    auto first = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto first = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
 
     ASSERT_TRUE(first.exitedNormally) << first.stderrText;
     ASSERT_EQ(first.exitCode, 0) << first.stderrText;
@@ -7168,7 +7168,7 @@ TEST_F(CliE2ETest, BuildsAPathDependencyWithCmake)
     EXPECT_FALSE(std::filesystem::exists(_root / "mylib" / "build"));
 
     writeFile("mylib/src/answer.cpp", "#include <mylib/answer.h>\nint mylib::answer() { return 41; }\n");
-    auto changed = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto changed = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
 
     ASSERT_TRUE(changed.exitedNormally) << changed.stderrText;
     EXPECT_EQ(changed.exitCode, 1) << changed.stderrText;
@@ -7193,14 +7193,14 @@ TEST_F(CliE2ETest, BuildsACopyOfAGitDependencyWithCmakeOnce)
     writeFile("app/src/main.cpp", CmakeMylibUser);
     const std::filesystem::path app = _root / "app";
 
-    auto first = runScrap({ "run" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto first = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
 
     ASSERT_TRUE(first.exitedNormally) << first.stderrText;
     ASSERT_EQ(first.exitCode, 0) << first.stderrText;
     EXPECT_TRUE(std::filesystem::exists(_root / "sources" / "git" / commit / "CMakeLists.txt"));
     EXPECT_FALSE(std::filesystem::exists(_root / "sources" / "git" / commit / "written.txt"));
 
-    auto again = runScrap({ "build" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto again = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
 
     ASSERT_TRUE(again.exitedNormally) << again.stderrText;
     EXPECT_EQ(again.exitCode, 0) << again.stderrText;
@@ -7214,15 +7214,11 @@ TEST_F(CliE2ETest, BuildsACopyOfAGitDependencyWithCmakeOnce)
  */
 TEST_F(CliE2ETest, SaysHowToInstallCmakeForADependencyThatNeedsIt)
 {
-    const std::filesystem::path tools = _temp->makeDirectory("tools");
-    if (! linkTools(tools, { "cc" })) {
-        GTEST_SKIP() << "no cc on PATH";
-    }
     writeFile("mylib/CMakeLists.txt", MylibCmakeLists);
     writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\" }\n");
     writeFile("app/src/main.cpp", CmakeMylibUser);
 
-    auto result = runScrap({ "build" }, { realCompiler(), "PATH=" + tools.string() }, _root / "app", BuildTimeout);
+    auto result = runScrap({ "build" }, { realCompiler(), realCCompiler(), "PATH=" + (_root / "empty").string() }, _root / "app", BuildTimeout);
 
     ASSERT_TRUE(result.exitedNormally) << result.stderrText;
     EXPECT_EQ(result.exitCode, 1);
@@ -7239,8 +7235,8 @@ TEST_F(CliE2ETest, CheckBuildsTheDependenciesCmakeBuildsBeforeItAnalyzes)
 {
     const auto path = pathWithCmake(_root / "bin");
     const std::filesystem::path tools = _temp->makeDirectory("tools");
-    if (! path.has_value() || ! linkTools(tools, { "cc", "cmake", "make" })) {
-        GTEST_SKIP() << "no cmake, or no cc or make, on PATH";
+    if (! path.has_value() || ! linkTools(tools, { "cmake", "make" })) {
+        GTEST_SKIP() << "no cmake or no make on PATH";
     }
     writeFile("mylib/CMakeLists.txt", MylibCmakeLists);
     writeFile("mylib/include/mylib/answer.h", "namespace mylib { int answer(); }\n");
@@ -7252,16 +7248,16 @@ TEST_F(CliE2ETest, CheckBuildsTheDependenciesCmakeBuildsBeforeItAnalyzes)
     const std::filesystem::path installed = app / "build" / "debug" / "deps" / "mylib" / "install" / "include" / "mylib" / "answer.h";
     makeDummy("clang-tidy", stubClangTidy(_root));
 
-    auto header = runScrap({ "check", "include/app.h" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto header = runScrap({ "check", "include/app.h" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
     ASSERT_EQ(header.exitCode, 0) << header.stderrText;
     EXPECT_FALSE(std::filesystem::exists(installed));
 
-    auto untooled = runScrap({ "check" }, { realCompiler(), "PATH=" + tools.string() }, app, BuildTimeout);
+    auto untooled = runScrap({ "check" }, { realCompiler(), realCCompiler(), "PATH=" + tools.string() }, app, BuildTimeout);
     EXPECT_EQ(untooled.exitCode, 1);
     EXPECT_NE(untooled.stderrText.find("error: clang-tidy not found in PATH\n"), std::string::npos) << untooled.stderrText;
     EXPECT_FALSE(std::filesystem::exists(installed));
 
-    auto checked = runScrap({ "check" }, { realCompiler(), *path }, app, BuildTimeout);
+    auto checked = runScrap({ "check" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
     ASSERT_TRUE(checked.exitedNormally) << checked.stderrText;
     EXPECT_EQ(checked.exitCode, 0) << checked.stderrText;
     EXPECT_TRUE(std::filesystem::exists(installed));

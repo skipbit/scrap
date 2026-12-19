@@ -190,6 +190,13 @@ scrap_add_unit_test(cmake SOURCES
     unit/cmake/ToolchainFileTest.cpp
 )
 
+# The projects these tests build are built with the compilers of this tree, as
+# PATH may hold none.
+target_compile_definitions(scrap_gtest_cmake PRIVATE
+    SCRAP_TEST_CXX="${CMAKE_CXX_COMPILER}"
+    SCRAP_TEST_CC="${CMAKE_C_COMPILER}"
+)
+
 # The git tests fetch from repositories on disk.
 scrap_add_unit_test(git SOURCES
     unit/git/GitFetchTest.cpp
