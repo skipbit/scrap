@@ -1,5 +1,6 @@
 #include "cmake/CmakeBuild.h"
 
+#include "cmake/ConfigureCommand.h"
 #include "support/GitTestRepository.h"
 #include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
@@ -200,6 +201,42 @@ TEST(CmakeBuildTest, KeepsACopyFromTheRepositoryItLiesIn)
 }
 
 /**
+ * A library goes to the install directory although the project declares where
+ * libraries go as a path, which CMake would take from where it runs.
+ */
+TEST(CmakeBuildTest, InstallsWhereAProjectDeclaresThePathOfItsLibraries)
+{
+    const TempDirectory temp;
+    writeProject(temp, "x", "set(CMAKE_INSTALL_LIBDIR lib CACHE PATH \"\")\ninstall(FILES x.h DESTINATION ${CMAKE_INSTALL_LIBDIR})\n");
+    const BuildRequest request = requestFor(temp, "x", false);
+
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    EXPECT_TRUE(std::filesystem::exists(installDirectory(request.directory) / "lib/x.h"));
+}
+
+/**
+ * A build program that moved has the project built from nothing with the one
+ * there is.
+ */
+TEST(CmakeBuildTest, BuildsWithABuildProgramThatMoved)
+{
+    const TempDirectory temp;
+    writeProject(temp, "x");
+    BuildRequest request = requestFor(temp, "x", false);
+    const std::filesystem::path program = request.generator.program;
+    request.generator.program = temp.path() / "moved" / program.filename();
+    std::filesystem::create_directory(temp.path() / "moved");
+    std::filesystem::create_symlink(program, request.generator.program);
+    ASSERT_TRUE(buildAndInstall(request).has_value());
+
+    std::filesystem::remove(request.generator.program);
+    request.generator.program = program;
+
+    EXPECT_TRUE(buildAndInstall(request).has_value());
+}
+
+/**
  * A git that a project runs does not act on the repository the environment
  * names.
  */
@@ -272,7 +309,7 @@ TEST(CmakeBuildTest, ChoosesTheGeneratorByTheProgramsThereAre)
     const TempDirectory temp;
     EXPECT_EQ(findGenerator({ temp.path() }), std::nullopt);
     temp.writeScript("make", "");
-    EXPECT_EQ(findGenerator({ temp.path() }), "Unix Makefiles");
+    EXPECT_EQ(findGenerator({ temp.path() }), (Generator{ .name = "Unix Makefiles", .program = temp.path() / "make" }));
     temp.writeScript("ninja", "");
-    EXPECT_EQ(findGenerator({ temp.path() }), "Ninja");
+    EXPECT_EQ(findGenerator({ temp.path() }), (Generator{ .name = "Ninja", .program = temp.path() / "ninja" }));
 }

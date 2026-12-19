@@ -15,11 +15,13 @@ std::vector<std::string> configureCommand(const std::filesystem::path& cmake, co
         "-B",
         configuration.binary.string(),
         "-G",
-        configuration.generator,
+        configuration.generator.name,
+        "-DCMAKE_MAKE_PROGRAM=" + configuration.generator.program.string(),
         "-DCMAKE_TOOLCHAIN_FILE=" + configuration.toolchainFile.string(),
         "-DCMAKE_BUILD_TYPE=" + configuration.buildType,
         "-DCMAKE_INSTALL_PREFIX=" + configuration.prefix.string(),
-        "-DCMAKE_INSTALL_LIBDIR=lib",
+        // Without a type, a project that declares it as a path has CMake make it absolute.
+        "-DCMAKE_INSTALL_LIBDIR:PATH=lib",
         "-DBUILD_SHARED_LIBS=OFF",
     };
     command.insert(command.end(), configuration.arguments.begin(), configuration.arguments.end());

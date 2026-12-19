@@ -285,13 +285,13 @@ std::expected<void, BuildFailure> recordInstalled(const BuildRequest& request, c
 
 }  // anonymous namespace
 
-std::optional<std::string> findGenerator(const std::vector<std::filesystem::path>& searchPaths)
+std::optional<Generator> findGenerator(const std::vector<std::filesystem::path>& searchPaths)
 {
-    if (Tool::findTool("ninja", searchPaths).has_value()) {
-        return "Ninja";
+    if (auto ninja = Tool::findTool("ninja", searchPaths); ninja.has_value()) {
+        return Generator{ .name = "Ninja", .program = std::move(*ninja) };
     }
-    if (Tool::findTool("make", searchPaths).has_value()) {
-        return "Unix Makefiles";
+    if (auto make = Tool::findTool("make", searchPaths); make.has_value()) {
+        return Generator{ .name = "Unix Makefiles", .program = std::move(*make) };
     }
     return std::nullopt;
 }

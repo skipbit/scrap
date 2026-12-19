@@ -1,6 +1,7 @@
 #include "command/CmakeDependencies.h"
 
 #include "cmake/CmakeBuild.h"
+#include "cmake/ConfigureCommand.h"
 #include "cmake/InstalledLibraries.h"
 #include "cmake/ToolchainFile.h"
 #include "command/ArchiverLookup.h"
@@ -38,7 +39,7 @@ constexpr std::string_view CmakeName = "cmake";
  */
 struct SharedBuild {
     Tool::ExternalTool cmake;
-    std::string generator;
+    Cmake::Generator generator;
     Cmake::BuildTools tools;
     unsigned parallelism;
     bool offline;

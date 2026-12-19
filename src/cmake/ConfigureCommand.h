@@ -7,6 +7,16 @@
 namespace scrap::Cmake {
 
 /**
+ * @brief What CMake writes a build for, and the program that runs it.
+ */
+struct Generator {
+    std::string name;  ///< Such as "Ninja".
+    std::filesystem::path program;
+
+    friend bool operator==(const Generator&, const Generator&) = default;
+};
+
+/**
  * @brief How a CMake project is configured.
  */
 struct Configuration {
@@ -14,9 +24,9 @@ struct Configuration {
     std::filesystem::path binary;         ///< Where CMake builds it, absolute.
     std::filesystem::path toolchainFile;  ///< Absolute.
     std::filesystem::path prefix;         ///< Where it is installed, absolute.
-    std::string generator;                ///< Such as "Ninja".
-    std::string buildType;                ///< Such as "Debug".
-    std::vector<std::string> arguments;   ///< Those the project is given besides, which win over the others.
+    Generator generator;
+    std::string buildType;               ///< Such as "Debug".
+    std::vector<std::string> arguments;  ///< Those the project is given besides, which win over the others.
 };
 
 /**

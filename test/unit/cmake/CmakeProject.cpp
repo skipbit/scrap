@@ -1,6 +1,7 @@
 #include "unit/cmake/CmakeProject.h"
 
 #include "cmake/CmakeBuild.h"
+#include "cmake/ConfigureCommand.h"
 #include "support/GitTestRepository.h"
 #include "support/TempDirectory.h"
 #include "tool/ExternalTool.h"
@@ -41,7 +42,7 @@ Cmake::BuildRequest requestFor(const TestSupport::TempDirectory& temp, const std
 {
     const std::filesystem::path root = temp.path() / source;
     return Cmake::BuildRequest{ .cmake = { .name = "cmake", .program = program("cmake"), .version = "1" },
-                                .generator = Cmake::findGenerator(TestSupport::directoriesOfPath()).value_or(""),
+                                .generator = Cmake::findGenerator(TestSupport::directoriesOfPath()).value_or(Cmake::Generator{}),
                                 .tools = { .cCompiler = SCRAP_TEST_CC, .cxxCompiler = SCRAP_TEST_CXX, .archiver = program("ar"), .cArguments = {}, .cxxArguments = {}, .linkArguments = {}, .runtimeLibraryDirectories = {} },
                                 .source = { .root = root, .copied = copied ? std::optional{ root } : std::nullopt },
                                 .directory = temp.path() / "deps/x",

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cmake/ConfigureCommand.h"
 #include "cmake/ToolchainFile.h"
 #include "tool/ExternalTool.h"
 
@@ -29,7 +30,7 @@ struct ProjectSource {
  */
 struct BuildRequest {
     Tool::ExternalTool cmake;
-    std::string generator;  ///< As findGenerator() chose it.
+    Generator generator;  ///< As findGenerator() chose it.
     BuildTools tools;
     ProjectSource source;
     std::filesystem::path directory;     ///< Where everything of the build is kept, absolute.
@@ -70,7 +71,7 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  * @brief The generator of the build program on @p searchPaths: that of Ninja,
  *        else that of Make, or nothing without either.
  */
-[[nodiscard]] std::optional<std::string> findGenerator(const std::vector<std::filesystem::path>& searchPaths);
+[[nodiscard]] std::optional<Generator> findGenerator(const std::vector<std::filesystem::path>& searchPaths);
 
 /**
  * @brief Where CMake builds a project whose build is kept in @p directory.
