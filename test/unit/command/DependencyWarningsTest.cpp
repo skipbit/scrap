@@ -66,8 +66,8 @@ TEST(DependencyWarningsTest, SaysHowManyAndWhereTheyAre)
 {
     const std::filesystem::path file = "/b/warnings.txt";
 
-    EXPECT_EQ(renderDependencyWarnings("mylib", BuildWarnings{ .count = 1, .text = "first\n" }, file, {}), "warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '/b/warnings.txt'\n");
-    EXPECT_EQ(renderDependencyWarnings("mylib", BuildWarnings{ .count = 2, .text = "second\n" }, file, {}), "warning: the compiler warned 2 times in the dependency 'mylib'\nhint: read what it wrote in '/b/warnings.txt'\n");
+    EXPECT_EQ(renderDependencyWarnings("mylib", BuildWarnings{ .count = 1, .text = "first\n" }, file, {}), "warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '/b/warnings.txt'\n");
+    EXPECT_EQ(renderDependencyWarnings("mylib", BuildWarnings{ .count = 2, .text = "second\n" }, file, {}), "warning: building the dependency 'mylib' gave 2 warnings\nhint: read them in '/b/warnings.txt'\n");
 }
 
 TEST(DependencyWarningsTest, SaysNothingWithoutWarnings)
@@ -80,7 +80,7 @@ TEST(DependencyWarningsTest, WritesTheWarningsFirstWhenTheyCannotBeKept)
     const std::error_code cause = std::make_error_code(std::errc::no_such_file_or_directory);
 
     EXPECT_EQ(renderDependencyWarnings("mylib", BuildWarnings{ .count = 1, .text = "first\n" }, "/b/warnings.txt", cause),
-              "first\nwarning: the compiler warned 1 time in the dependency 'mylib'\nnote: cannot write them to '/b/warnings.txt': " + cause.message() + "\n");
+              "first\nwarning: building the dependency 'mylib' gave 1 warning\nnote: cannot write them to '/b/warnings.txt': " + cause.message() + "\n");
 }
 
 TEST(DependencyWarningsTest, ReportsWhereTheWarningsWereKept)
@@ -90,7 +90,7 @@ TEST(DependencyWarningsTest, ReportsWhereTheWarningsWereKept)
 
     reportWarnings(out, temp.path(), "mylib", BuildWarnings{ .count = 1, .text = "first\n" });
 
-    EXPECT_EQ(out.str(), "warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '" + (temp.path() / "warnings.txt").string() + "'\n");
+    EXPECT_EQ(out.str(), "warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '" + (temp.path() / "warnings.txt").string() + "'\n");
     EXPECT_EQ(temp.readFile("warnings.txt"), "first\n");
 }
 
@@ -113,5 +113,5 @@ TEST(DependencyWarningsTest, WritesTheWarningsItCannotKeep)
 
     reportWarnings(out, temp.path() / "missing", "mylib", BuildWarnings{ .count = 1, .text = "first\n" });
 
-    EXPECT_TRUE(out.str().starts_with("first\nwarning: the compiler warned 1 time in the dependency 'mylib'\nnote: cannot write them to '")) << out.str();
+    EXPECT_TRUE(out.str().starts_with("first\nwarning: building the dependency 'mylib' gave 1 warning\nnote: cannot write them to '")) << out.str();
 }

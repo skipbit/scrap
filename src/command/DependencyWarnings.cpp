@@ -59,11 +59,11 @@ std::string renderDependencyWarnings(const std::string_view name, const BuildWar
     if (written) {
         text += warnings.text;
     }
-    text += "warning: the compiler warned " + std::to_string(warnings.count) + (warnings.count == 1 ? " time" : " times") + " in the dependency '" + printableName(name) + "'\n";
+    text += "warning: building the dependency '" + printableName(name) + "' gave " + std::to_string(warnings.count) + (warnings.count == 1 ? " warning" : " warnings") + "\n";
     if (written) {
         text += "note: cannot write them to '" + printablePath(file) + "': " + written.message() + '\n';
     } else {
-        text += "hint: read what it wrote in '" + printablePath(file) + "'\n";
+        text += "hint: read them in '" + printablePath(file) + "'\n";
     }
     return text;
 }

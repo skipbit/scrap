@@ -6875,7 +6875,7 @@ TEST_F(CliE2ETest, BuildsAFetchedDependencyThatMakesErrorsOfItsWarnings)
     ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
     EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
     const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
-    EXPECT_NE(fetched.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
     EXPECT_NE(fetched.stderrText.find("src/main.cpp:2:"), std::string::npos) << fetched.stderrText;
     EXPECT_EQ(fetched.stderrText.find("answer.cpp:2:"), std::string::npos) << fetched.stderrText;
     EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
@@ -6914,7 +6914,7 @@ TEST_F(CliE2ETest, KeepsTheWarningsOfSourcesItDoesNotCompileAgain)
     writeFile("app/src/main.cpp", "int main() { return 0; }\n");
     const std::filesystem::path app = _root / "app";
     const std::filesystem::path directory = app / "build" / "debug" / "deps" / "mylib";
-    const std::string told = "warning: the compiler warned 1 time in the dependency 'mylib'\n";
+    const std::string told = "warning: building the dependency 'mylib' gave 1 warning\n";
     auto whole = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
     ASSERT_TRUE(whole.exitedNormally) << whole.stderrText;
     ASSERT_NE(whole.stderrText.find(told), std::string::npos) << whole.stderrText;
@@ -7314,7 +7314,7 @@ TEST_F(CliE2ETest, TellsTheWarningsOfADependencyCmakeBuilds)
     ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
     EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
     const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
-    EXPECT_NE(fetched.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\nhint: read them in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
     EXPECT_EQ(fetched.stderrText.find("answer.cpp"), std::string::npos) << fetched.stderrText;
     EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
 
@@ -7370,7 +7370,7 @@ TEST_F(CliE2ETest, TellsTheArgumentsThatHaveWarningsStayWarnings)
 
     ASSERT_TRUE(built.exitedNormally) << built.stderrText;
     EXPECT_EQ(built.exitCode, 0) << built.stderrText;
-    EXPECT_NE(built.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\n"), std::string::npos) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("warning: building the dependency 'mylib' gave 1 warning\n"), std::string::npos) << built.stderrText;
 }
 
 /**
