@@ -7256,6 +7256,55 @@ TEST_F(CliE2ETest, BuildsACopyOfAGitDependencyWithCmakeOnce)
 }
 
 /**
+ * What the compiler warns of in a dependency CMake builds is kept apart and
+ * counted when it is fetched, and shown for one at a path of this machine.
+ */
+TEST_F(CliE2ETest, TellsTheWarningsOfADependencyCmakeBuilds)
+{
+    const auto path = pathWithCmake(_root / "bin");
+    if (! path.has_value()) {
+        GTEST_SKIP() << "no cmake on PATH";
+    }
+    const std::string lists = std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall)\nset_target_properties(mylib PROPERTIES COMPILE_WARNING_AS_ERROR ON)\n";
+    const std::string header = "namespace mylib { int answer(); }\n";
+    const std::string source = "#include <mylib/answer.h>\nnamespace mylib { int answer() { int unused; return 42; } }\n";
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    mylib.write("CMakeLists.txt", lists);
+    mylib.write("include/mylib/answer.h", header);
+    mylib.write("src/answer.cpp", source);
+    const std::string commit = mylib.commit();
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", rev = \"" + commit + "\", libs = [\"mylib\"] }\n");
+    writeFile("app/src/main.cpp", CmakeMylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto fetched = runScrap({ "run" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    const std::filesystem::path warnings = std::filesystem::canonical(app) / "build" / "debug" / "deps" / "mylib" / "warnings.txt";
+    EXPECT_NE(fetched.stderrText.find("warning: the compiler warned 1 time in the dependency 'mylib'\nhint: read what it wrote in '" + warnings.string() + "'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText.find("answer.cpp"), std::string::npos) << fetched.stderrText;
+    EXPECT_NE(readFile("app/build/debug/deps/mylib/warnings.txt").find("answer.cpp:2:"), std::string::npos);
+
+    auto again = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(again.exitedNormally) << again.stderrText;
+    EXPECT_EQ(again.stderrText.find("warning:"), std::string::npos) << again.stderrText;
+    EXPECT_TRUE(std::filesystem::exists(warnings));
+
+    writeFile("mylib/CMakeLists.txt", std::string{ MylibCmakeLists } + "target_compile_options(mylib PRIVATE -Wall)\n");
+    writeFile("mylib/include/mylib/answer.h", header);
+    writeFile("mylib/src/answer.cpp", source);
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { path = \"../mylib\", libs = [\"mylib\"] }\n");
+    auto local = runScrap({ "build" }, { realCompiler(), realCCompiler(), *path }, app, BuildTimeout);
+
+    ASSERT_TRUE(local.exitedNormally) << local.stderrText;
+    EXPECT_EQ(local.exitCode, 0) << local.stderrText;
+    EXPECT_NE(local.stderrText.find("answer.cpp:2:"), std::string::npos) << local.stderrText;
+}
+
+/**
  * Without CMake on PATH a dependency that needs it is not built, and how to
  * install CMake is told.
  */

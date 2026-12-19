@@ -101,8 +101,13 @@ using BuildFailure = std::variant<CmakeFailed, NotPrepared>;
  * waits for another to end. The compiler flags of the environment do not reach
  * CMake, nor do DESTDIR, which installs elsewhere, and the variables that
  * point git at a repository of the caller's. A copy is kept from
- * reading the git repository it lies in as its own.
+ * reading the git repository it lies in as its own, and is built without
+ * what the project says makes errors of warnings, where CMake can. Compilers
+ * are asked for English, so their warnings can be counted.
+ *
+ * @return What CMake wrote while it built, or nothing when another build had
+ *         installed the same meanwhile; else why it failed.
  */
-[[nodiscard]] std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request);
+[[nodiscard]] std::expected<std::optional<std::string>, BuildFailure> buildAndInstall(const BuildRequest& request);
 
 }  // namespace scrap::Cmake

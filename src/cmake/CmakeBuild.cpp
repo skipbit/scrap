@@ -80,6 +80,7 @@ std::vector<std::string> configureCommandOf(const BuildRequest& request)
                                            .prefix = installDirectory(request.directory),
                                            .generator = request.generator,
                                            .buildType = request.buildType,
+                                           .ignoresWarningErrors = request.source.copied.has_value() && canIgnoreWarningErrors(request.cmake.version),
                                            .arguments = request.arguments });
 }
 
@@ -228,7 +229,7 @@ std::expected<void, BuildFailure> copySource(const BuildRequest& request)
  */
 Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 {
-    Process::EnvironmentChanges changes{ .withheld = Git::repositoryVariables(), .given = {} };
+    Process::EnvironmentChanges changes{ .withheld = Git::repositoryVariables(), .given = { "LANGUAGE=C" } };
     changes.withheld.insert(changes.withheld.end(), { "CFLAGS", "CXXFLAGS", "LDFLAGS", "DESTDIR", std::string{ OfflineVariable } });
     if (request.offline) {
         changes.given.push_back(std::string{ OfflineVariable } + "=1");
@@ -241,9 +242,9 @@ Process::EnvironmentChanges environmentFor(const BuildRequest& request)
 
 /**
  * Run @p command, the @p phase of building @p request, with @p given set in
- * its environment.
+ * its environment, and return what it wrote.
  */
-std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given = {})
+std::expected<std::string, BuildFailure> outputOf(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given)
 {
     Process::EnvironmentChanges environment = environmentFor(request);
     environment.given.insert(environment.given.end(), given.begin(), given.end());
@@ -260,7 +261,15 @@ std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPh
     if (completion->exitCode != 0) {
         return std::unexpected(CmakeFailed{ .phase = phase, .failure = Tool::ToolFailed{ .exitCode = completion->exitCode, .signal = completion->signal, .output = std::move(completion->output) } });
     }
-    return {};
+    return std::move(completion->output);
+}
+
+/**
+ * Run @p command as outputOf() does, without what it wrote.
+ */
+std::expected<void, BuildFailure> run(const BuildRequest& request, const BuildPhase phase, const std::vector<std::string>& command, const std::vector<std::string>& given = {})
+{
+    return outputOf(request, phase, command, given).transform([](const std::string&) {});
 }
 
 /**
@@ -403,7 +412,7 @@ bool isInstalled(const BuildRequest& request)
     return ! returnsOnline(request) && finishedFor(installDirectory(request.directory), recordOf(request));
 }
 
-std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request)
+std::expected<std::optional<std::string>, BuildFailure> buildAndInstall(const BuildRequest& request)
 {
     const std::filesystem::path lockFile = request.directory / LockName;
     std::error_code ec;
@@ -413,25 +422,30 @@ std::expected<void, BuildFailure> buildAndInstall(const BuildRequest& request)
         return std::unexpected(NotPrepared{ .path = lockFile, .reason = lock.error().message() });
     }
     if (isInstalled(request)) {
-        return {};
+        return std::nullopt;
     }
     const std::string record = recordOf(request);
     if (! finishedFor(binaryDirectory(request.directory), record)) {
         if (auto configured = configure(request, record); ! configured.has_value()) {
-            return configured;
+            return std::unexpected(std::move(configured.error()));
         }
     }
     const std::string cmake = request.cmake.program.string();
     const std::string binary = binaryDirectory(request.directory).string();
+    std::string written;
     return followNetwork(request)
         .and_then([&] {
-        return run(request, BuildPhase::Build, { cmake, "--build", binary, "--parallel", std::to_string(request.parallelism) });
+        return outputOf(request, BuildPhase::Build, { cmake, "--build", binary, "--parallel", std::to_string(request.parallelism) }, {});
     })
-        .and_then([&] {
+        .and_then([&](std::string output) {
+        written = std::move(output);
         return install(request);
     })
         .and_then([&] {
         return recordInstalled(request, record);
+    })
+        .transform([&] {
+        return std::optional{ std::move(written) };
     });
 }
 

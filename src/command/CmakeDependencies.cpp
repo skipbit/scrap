@@ -6,11 +6,13 @@
 #include "cmake/ToolchainFile.h"
 #include "command/ArchiverLookup.h"
 #include "command/CmakeText.h"
+#include "command/DependencyWarnings.h"
 #include "command/ProjectCompiles.h"
 #include "command/ProjectDependencies.h"
 #include "command/ProjectEnvironment.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolLookup.h"
+#include "command/ToolOutput.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompilePlanner.h"
 #include "project/ProjectLoader.h"
@@ -106,6 +108,22 @@ std::expected<SharedBuild, int> prepare(const RuntimeEnvironment& env, const Pro
 }
 
 /**
+ * Tell what compilers warned of in @p output, which CMake wrote while it
+ * built the dependency @p name as @p request says: apart for a fetched one,
+ * and in full for a directory of this machine.
+ */
+void tellWarnings(const Cmake::BuildRequest& request, const std::string& name, const std::string& output)
+{
+    BuildWarnings warnings;
+    const bool warned = takeWarnings(warnings, output);
+    if (request.source.copied.has_value()) {
+        reportWarnings(std::cerr, request.directory, name, warnings);
+    } else if (warned) {
+        writeToolOutput(std::cerr, output, standardErrorIsTerminal());
+    }
+}
+
+/**
  * Build @p dependency with CMake for @p settings, and return the libraries
  * it is linked as, or the exit code of the failure it reported.
  */
@@ -122,9 +140,13 @@ std::expected<std::vector<std::filesystem::path>, int> buildDependency(const Sha
                                        .offline = shared.offline };
     if (! Cmake::isInstalled(request)) {
         std::cerr << renderCmakeBuilding(dependency.name);
-        if (const auto built = Cmake::buildAndInstall(request); ! built.has_value()) {
+        const auto built = Cmake::buildAndInstall(request);
+        if (! built.has_value()) {
             std::cerr << renderCmakeFailure(dependency.name, shared.cmake, built.error(), shared.offline);
             return std::unexpected(1);
+        }
+        if (const std::optional<std::string>& written = *built; written.has_value()) {
+            tellWarnings(request, dependency.name, *written);
         }
     }
     auto libraries = Cmake::findLibraries(request.directory, dependency.build.libraries);
