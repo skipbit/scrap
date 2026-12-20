@@ -28,8 +28,9 @@ int DependencyUpdateCommandHandler::execute(const InvocationContext& ctx)
         return before.error();
     }
     const std::vector<std::string>& names = ctx.options.positional;
+    const Project::Lockfile kept = names.empty() ? Project::withoutCommits(*before) : Project::withoutCommitsOf(*before, names);
     const DependencyOptions options;
-    const auto resolution = resolveDependencies(*ctx.env, *project, Project::withoutCommitsOf(*before, names), options);
+    const auto resolution = resolveDependencies(*ctx.env, *project, kept, options);
     if (! resolution.has_value()) {
         return resolution.error();
     }

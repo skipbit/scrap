@@ -93,9 +93,14 @@ struct Lockfile {
 [[nodiscard]] std::optional<std::string> lockedCommitOf(const Lockfile& lockfile, std::string_view name, const GitSource& source);
 
 /**
- * @brief @p lockfile without the git dependencies named in @p names, or
- *        without any git dependency when @p names is empty, so that resolving
- *        with it asks their repositories for the commits they name now.
+ * @brief @p lockfile without its git dependencies, so that resolving with it
+ *        asks their repositories for the commits they name now.
+ */
+[[nodiscard]] Lockfile withoutCommits(Lockfile lockfile);
+
+/**
+ * @brief @p lockfile without those of its git dependencies that @p names
+ *        names, as withoutCommits() leaves out all.
  */
 [[nodiscard]] Lockfile withoutCommitsOf(Lockfile lockfile, const std::vector<std::string>& names);
 

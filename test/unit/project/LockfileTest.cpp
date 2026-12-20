@@ -291,15 +291,16 @@ TEST(LockfileTest, FixesACommitForItsNameAndSource)
 }
 
 /**
- * The commits of the named git dependencies are left out, or those of all;
- * an archive and a path stay whether named or not.
+ * The commits of all git dependencies are left out, or of those named; an
+ * archive and a path stay whether named or not.
  */
 TEST(LockfileTest, LeavesOutTheCommitsOfGitDependencies)
 {
     const Lockfile lockfile = lockfileOfEachKind();
     const Lockfile withoutGit{ .dependencies = { lockfile.dependencies.front(), lockfile.dependencies.back() } };
 
-    EXPECT_EQ(withoutCommitsOf(lockfile, {}), withoutGit);
+    EXPECT_EQ(withoutCommits(lockfile), withoutGit);
+    EXPECT_EQ(withoutCommitsOf(lockfile, {}), lockfile);
     EXPECT_EQ(withoutCommitsOf(lockfile, { "cli11", "archive", "mylib" }), withoutGit);
     EXPECT_EQ(withoutCommitsOf(lockfile, { "archive", "mylib" }), lockfile);
 }
