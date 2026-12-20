@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/RuntimeEnvironment.h"
+#include "project/Lockfile.h"
 #include "toolchain/SystemCompiler.h"
 #include "toolchain/ToolchainChoice.h"
 
@@ -19,6 +20,7 @@ enum class ChoiceSource : std::uint8_t {
     Variable,             ///< SCRAP_TOOLCHAIN, with no [toolchain] name in the project.
     VariableOverProject,  ///< SCRAP_TOOLCHAIN, in place of the project's [toolchain] name.
     Project,              ///< The project's [toolchain] name.
+    FixedProject,         ///< scrap.lock, which fixes a version the project's [toolchain] name names.
     GlobalDefault         ///< The global default.
 };
 
@@ -30,6 +32,15 @@ struct NamedToolchain {
     std::string text;
     Toolchain::ToolchainChoice choice;
     ChoiceSource source = ChoiceSource::Variable;
+};
+
+/**
+ * @brief The toolchain of a project: the one its manifest names, and the one
+ *        its lockfile fixes.
+ */
+struct ProjectToolchain {
+    std::optional<std::string> named;               ///< The [toolchain] name, when there is one.
+    std::optional<Project::LockedToolchain> fixed;  ///< That of scrap.lock, when it has one.
 };
 
 /**
@@ -51,15 +62,17 @@ struct NamedToolchain {
 [[nodiscard]] std::string_view describeCOrigin(Toolchain::CompilerOrigin origin);
 
 /**
- * @brief The toolchain SCRAP_TOOLCHAIN or the project's [toolchain] name
- *        (@p projectToolchain) names, in that order, before the global
- *        default is read.
+ * @brief The toolchain SCRAP_TOOLCHAIN or @p project names, in that order,
+ *        before the global default is read.
+ *
+ * The version scrap.lock fixes is the one the project names, as long as its
+ * [toolchain] name names that version too.
  *
  * @return The toolchain, nothing when neither names one, or the error and
  *         hint lines for a name that is no choice.
  */
 [[nodiscard]] std::expected<std::optional<NamedToolchain>, std::string> namedAboveGlobalDefault(const RuntimeEnvironment& env,
-                                                                                                const std::optional<std::string>& projectToolchain);
+                                                                                                const ProjectToolchain& project);
 
 /**
  * @brief What names a toolchain above the global default for the working
@@ -92,8 +105,7 @@ struct NamedAboveHere {
 
 /**
  * @brief The toolchain named for a build, in order of precedence:
- *        SCRAP_TOOLCHAIN, the project's [toolchain] name, then the global
- *        default.
+ *        SCRAP_TOOLCHAIN, @p project, then the global default.
  *
  * The global default is read only when nothing before it names a
  * toolchain, so a config.toml that cannot be read stops only a build that
@@ -102,6 +114,6 @@ struct NamedAboveHere {
  * @return The toolchain, nothing when none is named, or the error and hint
  *         lines to report.
  */
-[[nodiscard]] std::expected<std::optional<NamedToolchain>, std::string> namedToolchain(const RuntimeEnvironment& env, const std::optional<std::string>& projectToolchain);
+[[nodiscard]] std::expected<std::optional<NamedToolchain>, std::string> namedToolchain(const RuntimeEnvironment& env, const ProjectToolchain& project);
 
 }  // namespace scrap::Command

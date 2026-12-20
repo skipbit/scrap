@@ -102,6 +102,9 @@ constexpr std::string_view ManifestWithoutTargets = "bin = []\n\n[package]\nname
 /// The source the default layout expects, which gives a project one target.
 constexpr std::string_view MainSource = "int main() { return 0; }\n";
 
+/// The digest installWorkingToolchain() records.
+constexpr std::string_view DigestOfInstalled = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+
 /// Two executables that each print their own name, and a source they share.
 constexpr std::string_view TwoExecutablesManifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n"
                                                     "[[bin]]\nname = \"app\"\nsrc = \"src/main.cpp\"\n\n"
@@ -440,7 +443,8 @@ protected:
      * compiler that adds a line naming the toolchain to compilers-used and
      * its arguments, one a line, to compiler-arguments, and then runs the
      * compiler this test binary was built with, so a build with it succeeds
-     * and says which toolchain it used and how.
+     * and says which toolchain it used and how. Its digest is
+     * DigestOfInstalled.
      */
     void installWorkingToolchain(std::string_view family, std::string_view version) const
     {
@@ -451,6 +455,19 @@ protected:
         for (const char* host : { "linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64" }) {
             const auto compiler = _temp->writeFile("toolchains/" + std::string{ family } + "/" + std::string{ version } + "/" + host + "/bin/g++", body);
             std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+        }
+        recordDigest(family, version, DigestOfInstalled);
+    }
+
+    /**
+     * Record @p digest as that of @p family @p version, laid out by
+     * installToolchain(), for every host.
+     */
+    void recordDigest(std::string_view family, std::string_view version, std::string_view digest) const
+    {
+        for (const char* host : { "linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64" }) {
+            _temp->writeFile("toolchains/" + std::string{ family } + "/" + std::string{ version } + "/" + host + "/.scrap-toolchain.toml",
+                             "compiler = 'bin/g++'\ningot-integrity = '" + std::string{ digest } + "'\n");
         }
     }
 
@@ -4143,6 +4160,224 @@ TEST_F(CliE2ETest, BuildsWithAToolchainItInstalled)
 
     EXPECT_EQ(built.exitCode, 0) << built.stderrText;
     EXPECT_NE(built.stderrText.find("Using the toolchain 'gcc@15.2.0'"), std::string::npos) << built.stderrText;
+}
+
+namespace {
+
+/** A manifest of an executable that names @p toolchain. */
+std::string manifestNaming(const std::string_view toolchain)
+{
+    return std::string{ ValidManifest } + "[toolchain]\nname = \"" + std::string{ toolchain } + "\"\n";
+}
+
+/** The text of a scrap.lock that fixes @p name alone, at @p digest for this host. */
+std::string lockOf(const std::string_view name, const std::string_view digest)
+{
+    return "version = 1\n\n[toolchain]\nname = '" + std::string{ name } + "'\n\n[toolchain.digest]\n" + hostDirectoryName() + " = '" + std::string{ digest } + "'\n";
+}
+
+}  // anonymous namespace
+
+/**
+ * A build fixes the newest installed version the project names, and keeps to
+ * it when a newer one is installed, until the project names another.
+ */
+TEST_F(CliE2ETest, BuildKeepsToTheToolchainItFixed)
+{
+    installWorkingToolchain("gcc", "15.1.0");
+    installWorkingToolchain("gcc", "15.2.0");
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto first = runScrap({ "build" }, {}, hello, BuildTimeout);
+    ASSERT_EQ(first.exitCode, 0) << first.stderrText;
+    EXPECT_NE(first.stderrText.find("Using the toolchain 'gcc@15.2.0' (from scrap.toml)\n"), std::string::npos) << first.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", DigestOfInstalled));
+
+    installWorkingToolchain("gcc", "15.3.0");
+    for (const char* command : { "build", "run", "check" }) {
+        auto kept = runScrap({ command, "--locked" }, {}, hello, BuildTimeout);
+        EXPECT_NE(kept.stderrText.find("Using the toolchain 'gcc@15.2.0' (from scrap.toml, fixed by scrap.lock)\n"), std::string::npos) << command << kept.stderrText;
+        EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", DigestOfInstalled)) << command;
+    }
+
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15.1"));
+    auto locked = runScrap({ "build", "--locked" }, {}, hello, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_EQ(locked.stderrText,
+              "Using the toolchain 'gcc@15.1.0' (from scrap.toml)\n"
+              "error: scrap.lock has to be updated, and --locked forbids it\n"
+              "note: it does not hold the toolchain 'gcc@15.1.0', which the project names\n"
+              "hint: run the command once without --locked to update scrap.lock\n");
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", DigestOfInstalled));
+
+    auto moved = runScrap({ "build" }, {}, hello, BuildTimeout);
+    EXPECT_EQ(moved.exitCode, 0) << moved.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.1.0", DigestOfInstalled));
+}
+
+/**
+ * The version scrap.lock fixes is used as it is, not as a series.
+ */
+TEST_F(CliE2ETest, BuildTakesTheFixedVersionAsItIsWritten)
+{
+    installWorkingToolchain("gcc", "15.2");
+    installWorkingToolchain("gcc", "15.2.1");
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2", DigestOfInstalled));
+
+    auto built = runScrap({ "build" }, {}, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("Using the toolchain 'gcc@15.2' ("), std::string::npos) << built.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2", DigestOfInstalled));
+}
+
+/**
+ * scrap.lock holds system by its name, and no toolchain for a project that
+ * names none, whatever the global default is.
+ */
+TEST_F(CliE2ETest, BuildFixesOnlyTheToolchainTheProjectNames)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    ASSERT_EQ(runScrap({ "toolchain", "select", "gcc@15.2.0" }, {}, _root).exitCode, 0);
+    writeFile("hello/scrap.toml", ValidManifest);
+    writeFile("hello/src/main.cpp", MainSource);
+    const std::filesystem::path hello = _root / "hello";
+
+    ASSERT_EQ(runScrap({ "build", "--locked" }, {}, hello, BuildTimeout).exitCode, 0);
+    EXPECT_FALSE(std::filesystem::exists(hello / "scrap.lock"));
+
+    writeFile("hello/scrap.toml", manifestNaming("system"));
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, hello, BuildTimeout).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), "version = 1\n\n[toolchain]\nname = 'system'\n");
+
+    writeFile("hello/scrap.toml", ValidManifest);
+    auto locked = runScrap({ "build", "--locked" }, {}, hello, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_NE(locked.stderrText.find("note: it holds the toolchain 'system', and the project no longer names one\n"), std::string::npos) << locked.stderrText;
+    ASSERT_EQ(runScrap({ "build" }, {}, hello, BuildTimeout).exitCode, 0);
+    EXPECT_FALSE(std::filesystem::exists(hello / "scrap.lock"));
+}
+
+/**
+ * SCRAP_TOOLCHAIN is used in place of the fixed toolchain, which stays in
+ * scrap.lock, or stays out of it.
+ */
+TEST_F(CliE2ETest, BuildLeavesTheFixedToolchainWhenTheVariableNamesAnother)
+{
+    installWorkingToolchain("gcc", "15.1.0");
+    installWorkingToolchain("gcc", "15.2.0");
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    const std::filesystem::path hello = _root / "hello";
+
+    ASSERT_EQ(runScrap({ "build", "--locked" }, { "SCRAP_TOOLCHAIN=gcc@15.1.0" }, hello, BuildTimeout).exitCode, 0);
+    EXPECT_FALSE(std::filesystem::exists(hello / "scrap.lock"));
+
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", DigestOfInstalled));
+    auto built = runScrap({ "build" }, { "SCRAP_TOOLCHAIN=gcc@15.1.0" }, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("Using the toolchain 'gcc@15.1.0' (from SCRAP_TOOLCHAIN, overriding scrap.toml)\n"), std::string::npos) << built.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", DigestOfInstalled));
+}
+
+/**
+ * The digests for other hosts come from the saved copy of the index, and are
+ * not read again. The one for this host is added where it is missing.
+ */
+TEST_F(CliE2ETest, BuildFixesTheDigestsTheSavedIndexHas)
+{
+    const std::string compiler = "#!/bin/sh\nexec '" + std::string{ SCRAP_TEST_CXX } + "' \"$@\"\n";
+    const std::string ingot = compilerIngot(compiler);
+    const std::string digest = "sha256:" + sha256Of(ingot);
+    const auto otherIngot = [](const char digit) {
+        return "\n[[toolchains.ingots]]\nplatform = 'other'\narch = 'host'\nurl = 'https://example.org/i'\nsha256 = '" + std::string(64, digit) + "'\n";
+    };
+    const auto other = [](const char digit) {
+        return "other-host = 'sha256:" + std::string(64, digit) + "'\n";
+    };
+    ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot, .extraIngotKeys = otherIngot('a') } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    ASSERT_EQ(runScrap({ "toolchain", "install", "gcc@15.2.0" }, index, _root).exitCode, 0);
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+    const std::filesystem::path hello = _root / "hello";
+    const std::size_t requests = server.requests();
+
+    ASSERT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", digest) + other('a'));
+    EXPECT_EQ(server.requests(), requests);
+
+    server.offer("gcc", { { .version = "15.2.0", .ingot = ingot, .extraIngotKeys = otherIngot('b') } });
+    ASSERT_EQ(runScrap({ "toolchain", "update" }, index, _root).exitCode, 0);
+    ASSERT_EQ(runScrap({ "build", "--locked" }, index, hello, BuildTimeout).exitCode, 0);
+
+    const std::string withoutThisHost = "version = 1\n\n[toolchain]\nname = 'gcc@15.2.0'\n\n[toolchain.digest]\n" + other('a');
+    writeFile("hello/scrap.lock", withoutThisHost);
+    auto locked = runScrap({ "build", "--locked" }, index, hello, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_NE(locked.stderrText.find("note: it holds no digest of the toolchain 'gcc@15.2.0' for this OS and architecture\n"), std::string::npos) << locked.stderrText;
+    ASSERT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", digest) + other('a'));
+}
+
+/**
+ * An installed toolchain that is another build than the fixed one stops the
+ * build, with what brings the two together.
+ */
+TEST_F(CliE2ETest, BuildStopsWhenAnotherBuildOfTheToolchainIsFixed)
+{
+    const std::string compiler = "#!/bin/sh\nexec '" + std::string{ SCRAP_TEST_CXX } + "' \"$@\"\n";
+    ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = compilerIngot(compiler) } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    ASSERT_EQ(runScrap({ "toolchain", "install", "gcc@15.2.0" }, index, _root).exitCode, 0);
+    const std::string made = compilerIngot(compiler + "# again\n");
+    const std::string fixed = lockOf("gcc@15.2.0", "sha256:" + sha256Of(made));
+    const std::string difference = "error: the installed toolchain 'gcc@15.2.0' is not the build scrap.lock fixes\n"
+                                   "note: scrap.lock fixes sha256:"
+                                   + sha256Of(made) + "\nnote: sha256:" + sha256Of(compilerIngot(compiler)) + " is installed\n";
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", fixed);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto unlisted = runScrap({ "build" }, index, hello, BuildTimeout);
+    EXPECT_EQ(unlisted.exitCode, 1);
+    EXPECT_EQ(unlisted.stderrText,
+              difference + "hint: run 'scrap update --toolchain' to fix the installed one instead, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n");
+
+    server.offer("gcc", { { .version = "15.2.0", .ingot = made } });
+    ASSERT_EQ(runScrap({ "toolchain", "update" }, index, _root).exitCode, 0);
+    auto listed = runScrap({ "build" }, index, hello, BuildTimeout);
+    EXPECT_EQ(listed.exitCode, 1);
+    EXPECT_EQ(listed.stderrText, difference + "hint: run 'scrap toolchain install --force gcc@15.2.0' to install the one scrap.lock fixes\n");
+    EXPECT_FALSE(std::filesystem::exists(hello / "build"));
+
+    ASSERT_EQ(runScrap({ "toolchain", "install", "--force", "gcc@15.2.0" }, index, _root).exitCode, 0);
+    auto built = runScrap({ "build", "--locked" }, index, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), fixed);
+}
+
+/**
+ * A toolchain installed without a record of its digest cannot be fixed.
+ */
+TEST_F(CliE2ETest, BuildFixesNoToolchainWithoutADigest)
+{
+    installToolchain("gcc", "15.2.0");
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+
+    auto built = runScrap({ "build" }, {}, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 1);
+    EXPECT_EQ(built.stderrText,
+              "error: the installed toolchain 'gcc@15.2.0' has no digest recorded for scrap.lock to fix\n"
+              "hint: run 'scrap toolchain install --force gcc@15.2.0' to install it again\n");
+    EXPECT_FALSE(std::filesystem::exists(_root / "hello" / "scrap.lock"));
 }
 
 /**

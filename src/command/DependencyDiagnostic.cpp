@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -385,6 +386,28 @@ std::string lockedHint()
     return text;
 }
 
+namespace {
+
+/**
+ * The lines saying how the toolchain of scrap.lock (@p before) differs from
+ * the one the build uses (@p after), if it does.
+ */
+std::string toolchainOutdated(const std::optional<Project::LockedToolchain>& before, const std::optional<Project::LockedToolchain>& after)
+{
+    if (before == after) {
+        return {};
+    }
+    if (! after.has_value()) {
+        return "note: it holds the toolchain '" + printableText(before->name) + "', and the project no longer names one\n";
+    }
+    if (before.has_value() && (before->name == after->name)) {
+        return "note: it holds no digest of the toolchain '" + printableText(after->name) + "' for this OS and architecture\n";
+    }
+    return "note: it does not hold the toolchain '" + printableText(after->name) + "', which the project names\n";
+}
+
+}  // anonymous namespace
+
 std::string renderLockfileOutdated(const Project::Lockfile& before, const Project::Lockfile& after)
 {
     std::string text = "error: ";
@@ -400,6 +423,7 @@ std::string renderLockfileOutdated(const Project::Lockfile& before, const Projec
             text += "note: it holds '" + printableName(dependency.name) + "', which the project no longer has\n";
         }
     }
+    text += toolchainOutdated(before.toolchain, after.toolchain);
     text += lockedHint();
     return text;
 }

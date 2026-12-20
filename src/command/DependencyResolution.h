@@ -45,6 +45,14 @@ struct DependencyResolution {
                                                                            const DependencyOptions& options);
 
 /**
+ * @brief Report on standard error that @p lockfile differs from what
+ *        scrap.lock held @p before, when @p options has it locked.
+ *
+ * @return Nothing when the command may go on, or the exit code (1).
+ */
+[[nodiscard]] std::expected<void, int> checkLocked(const Project::Lockfile& before, const Project::Lockfile& lockfile, const DependencyOptions& options);
+
+/**
  * @brief Write @p lockfile as scrap.lock of @p project, unless @p options has
  *        it locked or it fixes what the file did when it was read.
  *

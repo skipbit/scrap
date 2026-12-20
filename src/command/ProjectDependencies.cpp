@@ -8,6 +8,7 @@
 #include "compile/CompilePlanner.h"
 #include "project/DependencyGraph.h"
 #include "project/DependencyUse.h"
+#include "project/Lockfile.h"
 #include "project/Manifest.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -101,19 +102,16 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
                                                   const Project::LoadedProject& project,
                                                   std::vector<Project::TargetSources> targets,
                                                   const std::filesystem::path& buildDirectory,
+                                                  const Project::Lockfile& fixed,
                                                   const DependencyOptions& options)
 {
-    const auto fixed = readLockfile(project);
-    if (! fixed.has_value()) {
-        return std::unexpected(fixed.error());
-    }
-    const auto resolution = resolveDependencies(env, project, *fixed, options);
+    auto resolution = resolveDependencies(env, project, fixed, options);
     if (! resolution.has_value()) {
         return std::unexpected(resolution.error());
     }
     const Project::DependencyGraph& graph = resolution->graph;
 
-    BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, graph), .cmakeDependencies = {} };
+    BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, graph), .cmakeDependencies = {}, .lockfile = std::move(resolution->lockfile) };
     for (const Project::ResolvedDependency& dependency : graph.dependencies) {
         if (dependency.cmake.has_value()) {
             const std::filesystem::path directory = Compile::dependencyDirectory(buildDirectory, dependency.name);
@@ -126,10 +124,6 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
             return std::unexpected(library.error());
         }
         build.sources.push_back(std::move(*library));
-    }
-
-    if (const auto written = writeLockfile(project, *fixed, resolution->lockfile, options); ! written.has_value()) {
-        return std::unexpected(written.error());
     }
     return build;
 }

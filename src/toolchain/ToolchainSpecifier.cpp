@@ -13,7 +13,10 @@ namespace scrap::Toolchain {
 
 bool ToolchainSpecifier::matches(std::string_view family, const ToolchainVersion& version) const
 {
-    return (this->family == family) && ((! this->version.has_value()) || version.startsWith(*this->version));
+    if ((this->family != family) || ! this->version.has_value()) {
+        return this->family == family;
+    }
+    return exact ? (version.text() == this->version->text()) : version.startsWith(*this->version);
 }
 
 std::expected<ToolchainSpecifier, std::string> parseToolchainSpecifier(std::string_view text)

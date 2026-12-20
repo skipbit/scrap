@@ -171,6 +171,33 @@ std::string renderNoCCompilerRecorded(std::string_view specifier, std::string_vi
     return rendered;
 }
 
+std::string renderNoDigestRecorded(const std::string_view name)
+{
+    const std::string shown = printableText(name);
+    std::string rendered = "error: the installed toolchain '" + shown;
+    rendered += "' has no digest recorded for scrap.lock to fix\nhint: run 'scrap toolchain install --force ";
+    rendered += shown;
+    rendered += "' to install it again\n";
+    return rendered;
+}
+
+std::string renderNotTheLockedBuild(const std::string_view name, const std::string_view installed, const std::string_view locked, const bool canBeInstalled)
+{
+    const std::string shown = printableText(name);
+    std::string rendered = "error: the installed toolchain '" + shown;
+    rendered += "' is not the build scrap.lock fixes\n";
+    rendered += "note: scrap.lock fixes " + printableText(locked) + "\n";
+    rendered += "note: " + printableText(installed) + " is installed\n";
+    if (canBeInstalled) {
+        rendered += "hint: run 'scrap toolchain install --force ";
+        rendered += shown;
+        rendered += "' to install the one scrap.lock fixes\n";
+        return rendered;
+    }
+    rendered += "hint: run 'scrap update --toolchain' to fix the installed one instead, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n";
+    return rendered;
+}
+
 std::string renderNoToolchainForHost(const ToolchainNamedIn namedIn)
 {
     const std::string_view error = "error: no toolchain is built for this host\n";

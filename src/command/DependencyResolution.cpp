@@ -37,11 +37,19 @@ std::expected<DependencyResolution, int> resolveDependencies(const RuntimeEnviro
     }
     Project::Lockfile lockfile = Project::lockfileOf(*graph);
     lockfile.toolchain = fixed.toolchain;
-    if (options.locked && (lockfile != fixed)) {
-        std::cerr << renderLockfileOutdated(fixed, lockfile);
-        return std::unexpected(1);
+    if (const auto checked = checkLocked(fixed, lockfile, options); ! checked.has_value()) {
+        return std::unexpected(checked.error());
     }
     return DependencyResolution{ .graph = std::move(*graph), .lockfile = std::move(lockfile) };
+}
+
+std::expected<void, int> checkLocked(const Project::Lockfile& before, const Project::Lockfile& lockfile, const DependencyOptions& options)
+{
+    if (options.locked && (lockfile != before)) {
+        std::cerr << renderLockfileOutdated(before, lockfile);
+        return std::unexpected(1);
+    }
+    return {};
 }
 
 std::expected<void, int> writeLockfile(const Project::LoadedProject& project,

@@ -13,11 +13,13 @@ namespace scrap::Toolchain {
  * @brief Which toolchains a user means, written <family>[@<version>].
  *
  * The version may be cut short to name a series: gcc@15 names every 15.x.y.
- * It never names an OS or an architecture, which are always the host's.
+ * It never names an OS or an architecture, which are always the host's. An
+ * exact one names its version alone, as written.
  */
 struct ToolchainSpecifier {
     std::string family;
     std::optional<ToolchainVersion> version;  ///< Nothing names every version of the family.
+    bool exact = false;                       ///< Whether the version is no series: gcc@15.2 is not 15.2.0 then.
 
     /** Whether the toolchain @p family @p version is one this names. */
     [[nodiscard]] bool matches(std::string_view family, const ToolchainVersion& version) const;

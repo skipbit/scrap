@@ -32,6 +32,7 @@ ToolchainNamedIn namedIn(const ChoiceSource source)
     case ChoiceSource::VariableOverProject:
         return ToolchainNamedIn::Variable;
     case ChoiceSource::Project:
+    case ChoiceSource::FixedProject:
         return ToolchainNamedIn::Project;
     case ChoiceSource::GlobalDefault:
         return ToolchainNamedIn::GlobalDefault;
@@ -59,7 +60,8 @@ std::expected<ChosenCompiler, Toolchain::NoCompiler> systemCompiler(const Runtim
         return ChosenCompiler{ .compiler = std::move(found->path),
                                .runtimeLibraryDirectories = {},
                                .arguments = { .compile = {}, .link = {} },
-                               .installed = false,
+                               .toolchain = std::nullopt,
+                               .source = source,
                                .announcement = std::move(announcement),
                                .cCompiler = std::nullopt };
     }
@@ -195,7 +197,8 @@ std::expected<ChosenCompiler, std::string> installedCompiler(const RuntimeEnviro
     return ChosenCompiler{ .compiler = std::move(compiler),
                            .runtimeLibraryDirectories = std::move(found->runtimeLibraryDirectories),
                            .arguments = std::move(found->arguments),
-                           .installed = true,
+                           .toolchain = ToolchainInUse{ .name = { .family = std::move(found->family), .version = std::move(found->version) }, .integrity = std::move(found->ingotIntegrity) },
+                           .source = named.source,
                            .announcement = std::move(announcement),
                            .cCompiler = std::move(cCompiler) };
 }
@@ -203,10 +206,10 @@ std::expected<ChosenCompiler, std::string> installedCompiler(const RuntimeEnviro
 }  // anonymous namespace
 
 std::expected<ChosenCompiler, std::string> chooseCompiler(const RuntimeEnvironment& env,
-                                                          const std::optional<std::string>& projectToolchain,
+                                                          const ProjectToolchain& project,
                                                           const CSources cSources)
 {
-    const auto named = namedToolchain(env, projectToolchain);
+    const auto named = namedToolchain(env, project);
     if (! named.has_value()) {
         return std::unexpected(named.error());
     }
