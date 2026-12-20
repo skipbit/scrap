@@ -64,9 +64,10 @@ std::vector<std::string> pathOf(const toml::table& root)
     std::vector<std::string> path;
     const toml::table* table = &root;
     while (table != nullptr && ! table->empty() && ! table->is_inline()) {
-        const auto& [key, value] = *table->begin();
-        path.emplace_back(key.str());
-        table = value.as_table();
+        // What the iterator points at is kept in the iterator itself.
+        const auto only = table->begin();
+        path.emplace_back(only->first.str());
+        table = only->second.as_table();
     }
     return path;
 }
