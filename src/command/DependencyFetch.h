@@ -5,7 +5,27 @@
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
 
+#include <expected>  // IWYU pragma: keep
+
 namespace scrap::Command {
+
+/**
+ * @brief Obtain what @p source holds, to declare it as a dependency.
+ *
+ * The commit and the hash are those the lockfile fixes for the same name and
+ * source, if any, and what the source holds now otherwise. Both are kept in
+ * the store below the scrap home.
+ *
+ * @param env The environment of the command.
+ * @param lockfile What scrap.lock holds; nothing fixed when there is none.
+ * @param request The dependency to be declared.
+ * @param source Where it is fetched from.
+ * @return The archive with its hash, or the commit with its id.
+ */
+[[nodiscard]] std::expected<Project::FetchedContent, Project::SourceNotObtained> obtainContent(const RuntimeEnvironment& env,
+                                                                                               const Project::Lockfile& lockfile,
+                                                                                               const Project::DependencyRequest& request,
+                                                                                               const Project::RemoteSource& source);
 
 /**
  * @brief What obtains each fetched dependency from the store below the scrap

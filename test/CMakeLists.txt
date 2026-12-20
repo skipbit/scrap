@@ -59,11 +59,13 @@ scrap_add_unit_test(command SOURCES
     unit/command/DefaultHelpRendererTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
     unit/command/DependencyDiagnosticTest.cpp
+    unit/command/DependencyEditTextTest.cpp
     unit/command/DependencyFetchTest.cpp
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
     unit/command/DependencyResolutionTest.cpp
+    unit/command/DependencySourceOptionsTest.cpp
     unit/command/DependencyUpdateTextTest.cpp
     unit/command/DependencyWarningsTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
@@ -71,6 +73,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/CmakeTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
     unit/command/GitStoreTextTest.cpp
+    unit/command/ManifestChangeTest.cpp
     unit/command/MetadataProtocolProviderTest.cpp
     unit/command/PrintableTextTest.cpp
     unit/command/ProjectCommandResolverTest.cpp

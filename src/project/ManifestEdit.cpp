@@ -185,30 +185,73 @@ std::string basicString(const std::string_view text)
 }
 
 /**
- * The line that declares the dependency @p name, without its end.
+ * A key of a declaration, and its value as TOML writes it.
  */
-std::string declarationOf(const std::string_view name, const DependencySource& source, const bool forwardsPublicSettings)
+struct Setting {
+    std::string_view key;
+    std::string value;
+};
+
+/**
+ * What declares @p dependency, but for its name.
+ */
+std::vector<Setting> settingsOf(const NewDependency& dependency)
 {
-    const bool bare = ! name.empty() && name.find_first_not_of(BareKeyCharacters) == std::string_view::npos;
-    std::string line = bare ? std::string{ name } : basicString(name);
-    if (const auto* git = std::get_if<GitSource>(&source); git != nullptr) {
-        line += " = { git = " + basicString(git->repository);
+    std::vector<Setting> settings;
+    if (const auto* git = std::get_if<GitSource>(&dependency.source); git != nullptr) {
+        settings.push_back({ .key = "git", .value = basicString(git->repository) });
         if (const auto key = gitPointKeyOf(git->point); key.has_value()) {
-            line += std::format(", {} = {}", *key, basicString(git->pointName));
+            settings.push_back({ .key = *key, .value = basicString(git->pointName) });
         }
-    } else if (const auto* url = std::get_if<UrlSource>(&source); url != nullptr) {
-        line += " = { url = " + basicString(url->url);
+    } else if (const auto* url = std::get_if<UrlSource>(&dependency.source); url != nullptr) {
+        settings.push_back({ .key = "url", .value = basicString(url->url) });
         if (url->sha256.has_value()) {
-            line += ", sha256 = " + basicString(*url->sha256);
+            settings.push_back({ .key = "sha256", .value = basicString(*url->sha256) });
         }
     } else {
-        line += " = { path = " + basicString(std::get<PathSource>(source).path.generic_string());
+        settings.push_back({ .key = "path", .value = basicString(std::get<PathSource>(dependency.source).path.generic_string()) });
     }
-    if (forwardsPublicSettings) {
-        line += ", public = true";
+    if (dependency.forwardsPublicSettings) {
+        settings.push_back({ .key = "public", .value = "true" });
+    }
+    return settings;
+}
+
+/**
+ * @p name as a key of TOML.
+ */
+std::string keyOf(const std::string& name)
+{
+    const bool bare = ! name.empty() && name.find_first_not_of(BareKeyCharacters) == std::string::npos;
+    return bare ? name : basicString(name);
+}
+
+/**
+ * The line that declares @p dependency in [dependencies].
+ */
+std::string lineOf(const NewDependency& dependency, const std::string_view lineEnd)
+{
+    std::string line = keyOf(dependency.name);
+    std::string_view separator = " = { ";
+    for (const Setting& setting : settingsOf(dependency)) {
+        line += std::format("{}{} = {}", separator, setting.key, setting.value);
+        separator = ", ";
     }
     line += " }";
+    line += lineEnd;
     return line;
+}
+
+/**
+ * The table that declares @p dependency.
+ */
+std::string tableOf(const NewDependency& dependency, const std::string_view lineEnd)
+{
+    std::string table = std::format("[{}.{}]{}", DependenciesKey, keyOf(dependency.name), lineEnd);
+    for (const Setting& setting : settingsOf(dependency)) {
+        table += std::format("{} = {}{}", setting.key, setting.value, lineEnd);
+    }
+    return table;
 }
 
 /**
@@ -296,10 +339,19 @@ struct Insertion {
 };
 
 /**
- * Where @p declaration goes in @p statements, with the header and the empty
- * line it needs there.
+ * @p table, to be added after the last of @p statements.
  */
-Insertion insertionOf(const Statements& statements, const std::string& declaration, const std::string_view lineEnd)
+Insertion atEnd(const Statements& statements, const std::string& table, const std::string_view lineEnd)
+{
+    const bool needsEmptyLine = ! statements.empty() && ! isBlankAt(statements, statements.size() - 1);
+    return Insertion{ .position = statements.size(), .lines = std::format("{}{}", needsEmptyLine ? lineEnd : "", table) };
+}
+
+/**
+ * Where @p line, which declares a dependency, goes in @p statements, with the
+ * header and the empty line it needs there.
+ */
+Insertion insertionOf(const Statements& statements, const std::string& line, const std::string_view lineEnd)
 {
     const auto isHeader = [](const Statement& statement) {
         return statement.kind == StatementKind::Header && isInDependencies(statement.path);
@@ -315,33 +367,30 @@ Insertion insertionOf(const Statements& statements, const std::string& declarati
                 position = index + 1;
             }
         }
-        return Insertion{ .position = position, .lines = declaration };
+        return Insertion{ .position = position, .lines = line };
     }
 
-    const std::string table = std::format("[{}]{}{}", DependenciesKey, lineEnd, declaration);
+    const std::string table = std::format("[{}]{}{}", DependenciesKey, lineEnd, line);
     const auto below = std::ranges::find_if(statements, isHeader);
-    if (below != statements.end()) {
-        const auto first = static_cast<std::size_t>(std::distance(statements.begin(), below));
-        return Insertion{ .position = startOfCommentsAbove(statements, first), .lines = std::format("{}{}", table, lineEnd) };
+    if (below == statements.end()) {
+        return atEnd(statements, table, lineEnd);
     }
-    const bool needsEmptyLine = ! statements.empty() && ! isBlankAt(statements, statements.size() - 1);
-    return Insertion{ .position = statements.size(), .lines = std::format("{}{}", needsEmptyLine ? lineEnd : "", table) };
+    const auto first = static_cast<std::size_t>(std::distance(statements.begin(), below));
+    return Insertion{ .position = startOfCommentsAbove(statements, first), .lines = std::format("{}{}", table, lineEnd) };
 }
 
 }  // anonymous namespace
 
-std::optional<std::string> withDependency(const std::string_view text,
-                                          const std::string_view name,
-                                          const DependencySource& source,
-                                          const bool forwardsPublicSettings)
+std::optional<std::string> withDependency(const std::string_view text, const NewDependency& dependency)
 {
     const auto statements = statementsOf(text);
     if (! statements.has_value()) {
         return std::nullopt;
     }
     const std::string_view lineEnd = lineEndOf(text);
-    const std::string declaration = std::format("{}{}", declarationOf(name, source, forwardsPublicSettings), lineEnd);
-    const Insertion insertion = insertionOf(*statements, declaration, lineEnd);
+    const Insertion insertion = (dependency.form == DeclarationForm::Table)
+                                    ? atEnd(*statements, tableOf(dependency, lineEnd), lineEnd)
+                                    : insertionOf(*statements, lineOf(dependency, lineEnd), lineEnd);
 
     std::string result = joined(*statements, 0, insertion.position);
     if (! result.empty() && ! result.ends_with('\n')) {
@@ -350,7 +399,7 @@ std::optional<std::string> withDependency(const std::string_view text,
     result += insertion.lines;
     result += joined(*statements, insertion.position, statements->size());
 
-    if (! differOnlyIn(name, text, result)) {
+    if (! differOnlyIn(dependency.name, text, result)) {
         return std::nullopt;
     }
     return result;

@@ -322,7 +322,11 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CompilerChoice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyAddCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyEditText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencySourceOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ManifestChange.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyWarnings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/GitStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainNaming.cpp

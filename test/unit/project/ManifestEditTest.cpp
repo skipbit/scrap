@@ -23,7 +23,7 @@ const DependencySource Fmt = PathSource{ .path = "../fmt" };
  */
 std::string withFmt(const std::string_view text)
 {
-    return withDependency(text, "fmt", Fmt, false).value_or(std::string{ Refused });
+    return withDependency(text, { .name = "fmt", .source = Fmt }).value_or(std::string{ Refused });
 }
 
 /**
@@ -31,7 +31,7 @@ std::string withFmt(const std::string_view text)
  */
 std::string lineOf(const DependencySource& source, const bool forwardsPublicSettings = false)
 {
-    return withDependency("[dependencies]\n", "fmt", source, forwardsPublicSettings).value_or(std::string{ Refused });
+    return withDependency("[dependencies]\n", { .name = "fmt", .source = source, .forwardsPublicSettings = forwardsPublicSettings }).value_or(std::string{ Refused });
 }
 
 /**
@@ -121,11 +121,24 @@ TEST(ManifestEditTest, WritesEachSource)
 }
 
 /**
+ * A table of the dependency goes to the end, whatever the manifest holds, and
+ * another table can follow it.
+ */
+TEST(ManifestEditTest, AddsATableOfTheDependency)
+{
+    const NewDependency fmt{ .name = "fmt", .source = GitSource{ .repository = "https://e.org/f.git", .point = GitPointKind::Branch, .pointName = "main" }, .forwardsPublicSettings = true, .form = DeclarationForm::Table };
+
+    EXPECT_EQ(withDependency("[dependencies]\na.path = '../a'\n\n[format]\nstyle = 'file'", fmt),
+              "[dependencies]\na.path = '../a'\n\n[format]\nstyle = 'file'\n\n[dependencies.fmt]\ngit = \"https://e.org/f.git\"\nbranch = \"main\"\npublic = true\n");
+    EXPECT_EQ(withDependency("dependencies = { a = { path = '../a' } }\n", fmt), std::nullopt);
+}
+
+/**
  * A name and a value that TOML reads otherwise are quoted and escaped.
  */
 TEST(ManifestEditTest, EscapesWhatTomlReadsOtherwise)
 {
-    EXPECT_EQ(withDependency("[dependencies]\n", "a.b c", PathSource{ .path = "../x\"y\tz" }, false), "[dependencies]\n\"a.b c\" = { path = \"../x\\\"y\\u0009z\" }\n");
+    EXPECT_EQ(withDependency("[dependencies]\n", { .name = "a.b c", .source = PathSource{ .path = "../x\"y\tz" } }), "[dependencies]\n\"a.b c\" = { path = \"../x\\\"y\\u0009z\" }\n");
 }
 
 /**
