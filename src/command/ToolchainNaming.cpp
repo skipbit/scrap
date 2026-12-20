@@ -1,5 +1,6 @@
 #include "command/ToolchainNaming.h"
 
+#include "command/DependencyDiagnostic.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolchainDiagnostic.h"
@@ -65,6 +66,25 @@ NamedToolchain narrowedBy(const std::optional<Project::LockedToolchain>& fixed, 
     }
     specifier.exact = true;
     return NamedToolchain{ .text = fixed->name, .choice = std::move(specifier), .source = ChoiceSource::FixedProject };
+}
+
+/**
+ * The toolchain of @p project for a build, with that of scrap.lock when no
+ * SCRAP_TOOLCHAIN comes before it, or the error lines when the lockfile cannot
+ * be read.
+ */
+std::expected<ProjectToolchain, std::string> toolchainOf(const RuntimeEnvironment& env, const Project::LoadedProject& project)
+{
+    ProjectToolchain toolchain{ .named = project.manifest.toolchain, .fixed = std::nullopt };
+    if (! toolchain.named.has_value() || ! env.requestedToolchain.empty()) {
+        return toolchain;
+    }
+    auto lockfile = Project::loadLockfile(project.root);
+    if (! lockfile.has_value()) {
+        return std::unexpected(renderLockfileError(lockfile.error()));
+    }
+    toolchain.fixed = std::move(*lockfile).value_or(Project::Lockfile{}).toolchain;
+    return toolchain;
 }
 
 }  // anonymous namespace
@@ -136,7 +156,11 @@ std::expected<NamedAboveHere, std::string> namedAboveGlobalDefaultHere(const Run
     if (! project.has_value() && ! std::holds_alternative<Project::ProjectNotFound>(project.error())) {
         return std::unexpected(renderProjectError(project.error()));
     }
-    auto above = namedAboveGlobalDefault(env, ProjectToolchain{ .named = project.has_value() ? project->manifest.toolchain : std::nullopt, .fixed = std::nullopt });
+    const auto toolchain = project.has_value() ? toolchainOf(env, *project) : ProjectToolchain{};
+    if (! toolchain.has_value()) {
+        return std::unexpected(toolchain.error());
+    }
+    auto above = namedAboveGlobalDefault(env, *toolchain);
     if (! above.has_value()) {
         if (! project.has_value()) {
             return NamedAboveHere{};

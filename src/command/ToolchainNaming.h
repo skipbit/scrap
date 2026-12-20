@@ -87,10 +87,10 @@ struct NamedAboveHere {
  * @brief The toolchain SCRAP_TOOLCHAIN or the project in the working
  *        directory names, before the global default is read.
  *
- * Outside a project, a SCRAP_TOOLCHAIN that is no choice names nothing.
+ * scrap.lock is read when it can say which version the project uses. Outside a project, a SCRAP_TOOLCHAIN that is no choice names nothing.
  *
- * @return What names it, or the error lines for a project or a name that
- *         cannot be read.
+ * @return What names it, or the error lines for a project, a lockfile or a
+ *         name that cannot be read.
  */
 [[nodiscard]] std::expected<NamedAboveHere, std::string> namedAboveGlobalDefaultHere(const RuntimeEnvironment& env);
 

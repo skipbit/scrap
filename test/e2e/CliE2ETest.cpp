@@ -4429,6 +4429,61 @@ TEST_F(CliE2ETest, UpdateReportsAToolchainItCannotMoveTo)
 }
 
 /**
+ * The commands on toolchains tell the version scrap.lock fixes as the one used
+ * here, and that it is gone once it is uninstalled.
+ */
+TEST_F(CliE2ETest, TellsTheFixedToolchainAsTheOneUsedHere)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    installWorkingToolchain("gcc", "15.3.0");
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", DigestOfInstalled));
+    const std::filesystem::path hello = _root / "hello";
+    const std::string reason = "from scrap.toml, fixed by scrap.lock";
+    const auto lineOf = [](const std::string& text, const std::string_view name) {
+        const std::size_t at = text.find(name);
+        return (at == std::string::npos) ? std::string{} : text.substr(at, text.find('\n', at) - at);
+    };
+
+    auto listed = runScrap({ "toolchain", "list" }, {}, hello);
+    EXPECT_EQ(listed.exitCode, 0) << listed.stderrText;
+    EXPECT_NE(lineOf(listed.stdoutText, "gcc@15.2.0").find(reason), std::string::npos) << listed.stdoutText;
+    EXPECT_EQ(lineOf(listed.stdoutText, "gcc@15.3.0").find("from"), std::string::npos) << listed.stdoutText;
+
+    auto told = runScrap({ "toolchain", "info", "gcc@15.2.0" }, {}, hello);
+    EXPECT_NE(lineOf(told.stdoutText, "used here").find(reason), std::string::npos) << told.stdoutText;
+    auto newer = runScrap({ "toolchain", "info", "gcc@15.3.0" }, {}, hello);
+    EXPECT_EQ(lineOf(newer.stdoutText, "used here").find(reason), std::string::npos) << newer.stdoutText;
+
+    auto gone = runScrap({ "toolchain", "uninstall", "gcc@15.2.0" }, {}, hello);
+    EXPECT_EQ(gone.exitCode, 0);
+    EXPECT_NE(gone.stderrText.find("warning: scrap.lock names 'gcc@15.2.0', which is no longer installed; builds here stop until it is installed again\n"
+                                   "hint: run 'scrap toolchain install gcc@15.2.0'\n"),
+              std::string::npos)
+        << gone.stderrText;
+}
+
+/**
+ * A scrap.lock that cannot be read is warned about, and the toolchains are
+ * still listed; one SCRAP_TOOLCHAIN comes before is not read.
+ */
+TEST_F(CliE2ETest, ListsTheToolchainsWhenTheLockfileCannotBeRead)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/scrap.lock", "version = 'x'\n");
+    const std::filesystem::path hello = _root / "hello";
+
+    auto listed = runScrap({ "toolchain", "list" }, {}, hello);
+    EXPECT_EQ(listed.exitCode, 0);
+    EXPECT_NE(listed.stdoutText.find("gcc@15.2.0"), std::string::npos) << listed.stdoutText;
+    EXPECT_NE(listed.stderrText.find("scrap.lock:1:11: warning: version: must be an integer\n"), std::string::npos) << listed.stderrText;
+
+    auto passedOver = runScrap({ "toolchain", "list" }, { "SCRAP_TOOLCHAIN=gcc" }, hello);
+    EXPECT_EQ(passedOver.stderrText.find("scrap.lock"), std::string::npos) << passedOver.stderrText;
+}
+
+/**
  * A toolchain installed without a record of its digest cannot be fixed.
  */
 TEST_F(CliE2ETest, BuildFixesNoToolchainWithoutADigest)
