@@ -128,7 +128,7 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
         build.sources.push_back(std::move(*library));
     }
 
-    if (const auto written = writeLockfile(project, resolution->lockfile, options); ! written.has_value()) {
+    if (const auto written = writeLockfile(project, *fixed, resolution->lockfile, options); ! written.has_value()) {
         return std::unexpected(written.error());
     }
     return build;

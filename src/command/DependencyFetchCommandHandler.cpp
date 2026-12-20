@@ -51,7 +51,7 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (! resolution.has_value()) {
         return resolution.error();
     }
-    if (const auto written = writeLockfile(*project, resolution->lockfile, options); ! written.has_value()) {
+    if (const auto written = writeLockfile(*project, *fixed, resolution->lockfile, options); ! written.has_value()) {
         return written.error();
     }
     std::cerr << renderFetched(resolution->lockfile);

@@ -43,10 +43,24 @@ std::expected<DependencyResolution, int> resolveDependencies(const RuntimeEnviro
     return DependencyResolution{ .graph = std::move(*graph), .lockfile = std::move(lockfile) };
 }
 
-std::expected<void, int> writeLockfile(const Project::LoadedProject& project, const Project::Lockfile& lockfile, const DependencyOptions& options)
+std::expected<void, int> writeLockfile(const Project::LoadedProject& project,
+                                       const Project::Lockfile& before,
+                                       const Project::Lockfile& lockfile,
+                                       const DependencyOptions& options)
 {
-    if (options.locked) {
+    if (options.locked || (lockfile == before)) {
         return {};
+    }
+    const auto now = readLockfile(project);
+    if (! now.has_value()) {
+        return std::unexpected(now.error());
+    }
+    if (*now == lockfile) {
+        return {};
+    }
+    if (*now != before) {
+        std::cerr << renderLockfileChangedMeanwhile();
+        return std::unexpected(1);
     }
     if (const std::error_code stored = Project::storeLockfile(project.root, lockfile); stored) {
         std::cerr << renderLockfileWriteFailure(stored);

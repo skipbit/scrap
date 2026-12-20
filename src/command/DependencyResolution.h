@@ -46,11 +46,21 @@ struct DependencyResolution {
 
 /**
  * @brief Write @p lockfile as scrap.lock of @p project, unless @p options has
- *        it locked.
+ *        it locked or it fixes what the file did when it was read.
  *
+ * A file that another command has changed since it was read is left as it is,
+ * which is a failure unless it fixes the same as @p lockfile.
+ *
+ * @param project The project whose scrap.lock it is.
+ * @param before What readLockfile() returned before resolving.
+ * @param lockfile What the file is to hold.
+ * @param options How the dependencies were obtained.
  * @return Nothing, or the exit code (1) of the failure reported on standard
  *         error.
  */
-[[nodiscard]] std::expected<void, int> writeLockfile(const Project::LoadedProject& project, const Project::Lockfile& lockfile, const DependencyOptions& options);
+[[nodiscard]] std::expected<void, int> writeLockfile(const Project::LoadedProject& project,
+                                                     const Project::Lockfile& before,
+                                                     const Project::Lockfile& lockfile,
+                                                     const DependencyOptions& options);
 
 }  // namespace scrap::Command

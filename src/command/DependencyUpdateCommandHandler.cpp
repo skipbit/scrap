@@ -40,7 +40,7 @@ int DependencyUpdateCommandHandler::execute(const InvocationContext& ctx)
             return 1;
         }
     }
-    if (const auto written = writeLockfile(*project, resolution->lockfile, options); ! written.has_value()) {
+    if (const auto written = writeLockfile(*project, *before, resolution->lockfile, options); ! written.has_value()) {
         return written.error();
     }
     std::cerr << renderLockfileChanges(*before, resolution->lockfile);

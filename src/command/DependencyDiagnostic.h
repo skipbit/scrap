@@ -45,6 +45,14 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderLockfileWriteFailure(const std::error_code& code);
 
 /**
+ * @brief Describe that another command changed scrap.lock before this one
+ *        could write it, and what to do next.
+ *
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderLockfileChangedMeanwhile();
+
+/**
  * @brief Describe that scrap.lock has to be updated while it is locked, with
  *        the dependencies it does not hold as the project has them.
  *
