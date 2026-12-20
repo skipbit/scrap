@@ -568,6 +568,9 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
         dependency.subcommands.push_back(makeDependencyUpdateEntry());
         dependency.subcommands.push_back(makeDependencyFetchEntry());
         entries.push_back(std::move(dependency));
+        // Each is also a command of its own, as in "scrap update".
+        entries.push_back(makeDependencyUpdateEntry());
+        entries.push_back(makeDependencyFetchEntry());
     }
 
     // Toolchain commands

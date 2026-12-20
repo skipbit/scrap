@@ -7202,7 +7202,7 @@ TEST_F(CliE2ETest, FetchesDependenciesWithoutBuilding)
     const std::filesystem::path app = _root / "app";
     ASSERT_EQ(runScrap({ "build", "--offline" }, { realCompiler() }, app, BuildTimeout).exitCode, 1);
 
-    auto fetched = runScrap({ "dependency", "fetch", "--locked" }, {}, app / "src", BuildTimeout);
+    auto fetched = runScrap({ "fetch", "--locked" }, {}, app / "src", BuildTimeout);
 
     ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
     EXPECT_EQ(fetched.exitCode, 0);
@@ -7308,7 +7308,7 @@ TEST_F(CliE2ETest, UpdatesGitDependenciesToTheirCommitsNow)
     const auto line = [](const std::string& name, const std::string& from, const std::string& to) {
         return "Updated '" + name + "' from " + from.substr(0, 12) + " to " + to.substr(0, 12) + "\n";
     };
-    auto one = runScrap({ "dependency", "update", "mylib" }, {}, app, BuildTimeout);
+    auto one = runScrap({ "update", "mylib" }, {}, app, BuildTimeout);
 
     ASSERT_TRUE(one.exitedNormally) << one.stderrText;
     EXPECT_EQ(one.exitCode, 0);
