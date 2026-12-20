@@ -51,13 +51,15 @@ struct ProjectCompiles {
  * @brief The commands that compile every source of @p targets for
  *        @p profile, as scrap build runs them, without compiling.
  *
- * Collects the sources, adds the targets of the dependencies as
+ * Collects the sources, resolves the dependencies, adds their targets as
  * withDependencies() does, resolves the compilers, named on standard error
- * with where they came from, writes the commands to compile_commands.json
- * in the directory of @p profile, and then checks that the compilers can
- * build the standards the project states, so an editor reads the commands
- * whether or not they can run. Each failure is reported on standard error
- * with the next step.
+ * with where they came from, and brings scrap.lock up to what was resolved,
+ * including the toolchain of the compiler. It then writes the commands to
+ * compile_commands.json in the directory of @p profile, and checks that the
+ * compilers can build the standards the project states, so an editor reads
+ * the commands whether or not they can run. A locked scrap.lock that would
+ * change is reported and left as it is. Each failure is reported on standard
+ * error with the next step.
  *
  * @param env The environment the command runs in.
  * @param project The project to compile.

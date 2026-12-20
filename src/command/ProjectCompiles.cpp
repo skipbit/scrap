@@ -89,25 +89,19 @@ CSources cSourcesAmong(const BuildTargets& build)
 
 /**
  * The compiler the build of @p project uses, and its C compiler for a build
- * with @p cSources, named on standard error with where they came from. The
- * toolchain of @p lockfile becomes the one it is of. When none can be used, or
- * it is not the one the lockfile fixes, the reason is reported instead.
+ * with @p cSources, given the toolchain @p fixed that scrap.lock holds. When
+ * none can be used, the reason is reported.
  */
-std::expected<ChosenCompiler, int> findCompiler(const RuntimeEnvironment& env, const Project::LoadedProject& project, const CSources cSources, Project::Lockfile& lockfile)
+std::expected<ChosenCompiler, int> findCompiler(const RuntimeEnvironment& env,
+                                                const Project::LoadedProject& project,
+                                                const CSources cSources,
+                                                const std::optional<Project::LockedToolchain>& fixed)
 {
-    const ProjectToolchain toolchain{ .named = project.manifest.toolchain, .fixed = lockfile.toolchain };
-    auto chosen = chooseCompiler(env, toolchain, cSources);
+    auto chosen = chooseCompiler(env, ProjectToolchain{ .named = project.manifest.toolchain, .fixed = fixed }, cSources);
     if (! chosen.has_value()) {
         std::cerr << chosen.error();
         return std::unexpected(1);
     }
-    auto locked = toolchainToLock(env, toolchain.fixed, *chosen);
-    if (! locked.has_value()) {
-        std::cerr << locked.error();
-        return std::unexpected(1);
-    }
-    lockfile.toolchain = std::move(*locked);
-    std::cerr << chosen->announcement;
     return std::move(*chosen);
 }
 
@@ -284,18 +278,29 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! fixed.has_value()) {
         return std::unexpected(fixed.error());
     }
-    auto build = withDependencies(env, project, std::move(*projectSources), buildDirectory, *fixed, dependencyOptions);
+    const auto resolution = resolveDependencies(env, project, *fixed, dependencyOptions);
+    if (! resolution.has_value()) {
+        return std::unexpected(resolution.error());
+    }
+    auto build = withDependencies(project, std::move(*projectSources), buildDirectory, resolution->graph);
     if (! build.has_value()) {
         return std::unexpected(build.error());
     }
-    const auto compiler = findCompiler(env, project, cSourcesAmong(*build), build->lockfile);
+    const auto compiler = findCompiler(env, project, cSourcesAmong(*build), fixed->toolchain);
     if (! compiler.has_value()) {
         return std::unexpected(compiler.error());
     }
-    if (const auto checked = checkLocked(*fixed, build->lockfile, dependencyOptions); ! checked.has_value()) {
+    auto toolchain = toolchainToLock(env, fixed->toolchain, *compiler);
+    if (! toolchain.has_value()) {
+        std::cerr << toolchain.error();
+        return std::unexpected(1);
+    }
+    std::cerr << compiler->announcement;
+    const Project::Lockfile lockfile = Project::lockfileOf(resolution->graph, std::move(*toolchain));
+    if (const auto checked = checkLocked(*fixed, lockfile, dependencyOptions); ! checked.has_value()) {
         return std::unexpected(checked.error());
     }
-    if (const auto written = writeLockfile(project, *fixed, build->lockfile, dependencyOptions); ! written.has_value()) {
+    if (const auto written = writeLockfile(project, *fixed, lockfile, dependencyOptions); ! written.has_value()) {
         return std::unexpected(written.error());
     }
     auto settings = settingsFor(env, project, profile, buildDirectory, *compiler);
