@@ -39,6 +39,32 @@ TEST(DependencyEditTextTest, TellsWhatAnAdditionAdds)
 }
 
 /**
+ * A removal tells what scrap.lock no longer has, and that it keeps what
+ * another dependency uses.
+ */
+TEST(DependencyEditTextTest, TellsWhatARemovalRemoves)
+{
+    const Lockfile none;
+    const Lockfile a{ .dependencies = { lockedAt("a", '1') } };
+    const Lockfile both{ .dependencies = { lockedAt("a", '1'), lockedAt("b", '2') } };
+
+    EXPECT_EQ(renderRemoval("a", both, none), "Removed 'a'\nRemoved 'b'\n");
+    EXPECT_EQ(renderRemoval("a", both, a), "Removed 'a' from scrap.toml; another dependency still uses it\nRemoved 'b'\n");
+    EXPECT_EQ(renderRemoval("a", none, none), "Removed 'a'\n");
+}
+
+/**
+ * Each comment kept is told by its line, or by its first and last one.
+ */
+TEST(DependencyEditTextTest, TellsWhereCommentsAreKept)
+{
+    EXPECT_EQ(renderCommentsKept("a", {}), "");
+    EXPECT_EQ(renderCommentsKept("a", { { .first = 3, .last = 3 }, { .first = 7, .last = 9 } }),
+              "note: the comment above it is kept, at scrap.toml:3; remove it if it is about 'a' alone\n"
+              "note: the comment above it is kept, at scrap.toml:7-9; remove it if it is about 'a' alone\n");
+}
+
+/**
  * What cannot be declared is told by the name typed and the key, without a
  * place in a file that holds no such line.
  */

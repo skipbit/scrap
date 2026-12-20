@@ -266,7 +266,7 @@ TEST(BuiltinCommandResolverTest, OffersTheDependencyCommandsWithoutTheirGroup)
 
     const CommandEntry* const dependency = findByName(entries, "dependency");
     ASSERT_NE(dependency, nullptr);
-    for (const std::string name : { "add", "update", "fetch" }) {
+    for (const std::string name : { "add", "remove", "update", "fetch" }) {
         const CommandEntry* const formal = findByName(dependency->subcommands, name);
         const CommandEntry* const alias = findByName(entries, name);
 

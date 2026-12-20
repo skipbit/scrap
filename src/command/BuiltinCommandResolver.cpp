@@ -9,6 +9,7 @@
 #include "command/DependencyAddCommandHandler.h"
 #include "command/DependencyFetchCommandHandler.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyRemoveCommandHandler.h"
 #include "command/DependencySourceOptions.h"
 #include "command/DependencyUpdateCommandHandler.h"
 #include "command/ExitCode.h"
@@ -495,6 +496,25 @@ CommandEntry makeDependencyAddEntry()
 }
 
 /**
+ * Create the entry for "dependency remove", which takes the name of the
+ * dependency to remove.
+ */
+CommandEntry makeDependencyRemoveEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "remove";
+    entry.spec.description = "Remove a dependency from scrap.toml";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.positional.push_back(
+        PositionalDef{ .name = "name", .description = "Dependency to remove", .required = true });
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyRemoveCommandHandler>();
+    };
+    return entry;
+}
+
+/**
  * Create the entry for "dependency fetch", which fetches the dependencies of
  * the project and builds nothing.
  */
@@ -594,11 +614,13 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
     {
         auto dependency = makeCommandGroup("dependency", "Manage the dependencies of the project", "Dependency Commands");
         dependency.subcommands.push_back(makeDependencyAddEntry());
+        dependency.subcommands.push_back(makeDependencyRemoveEntry());
         dependency.subcommands.push_back(makeDependencyUpdateEntry());
         dependency.subcommands.push_back(makeDependencyFetchEntry());
         entries.push_back(std::move(dependency));
         // Each is also a command of its own, as in "scrap update".
         entries.push_back(makeDependencyAddEntry());
+        entries.push_back(makeDependencyRemoveEntry());
         entries.push_back(makeDependencyUpdateEntry());
         entries.push_back(makeDependencyFetchEntry());
     }

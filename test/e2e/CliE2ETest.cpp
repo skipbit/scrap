@@ -7574,6 +7574,96 @@ TEST_F(CliE2ETest, AddsADependencyWhoseBuildIsYetToBeDefined)
 }
 
 /**
+ * A removal takes out the line and the tables of a dependency, and from
+ * scrap.lock what no other dependency uses. A comment above it stays and is
+ * told, and the commits of the others stay.
+ */
+TEST_F(CliE2ETest, RemovesDependenciesFromTheManifest)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository core{ _root / "core.git" };
+    core.write("scrap.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"core\"\n");
+    core.write("src/core.cpp", "int core() { return 0; }\n");
+    core.commit();
+    const std::string usesCore = "[dependencies.core]\ngit = \"" + core.url() + "\" # below\n";
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42", usesCore);
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    const std::string mylibLine = "# for the answer\nmylib = { git = \"" + mylib.url() + "\" } # 42\n";
+    writeFile("app/scrap.toml", withLine(mylibLine) + "\n# the core of it\n" + usesCore);
+    writeFile("app/src/main.cpp", "int main() {}\n");
+    const std::filesystem::path app = _root / "app";
+    auto fetched = runScrap({ "fetch" }, {}, app, BuildTimeout);
+    ASSERT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    const std::string lockfile = readFile("app/scrap.lock");
+    commitMylib(mylib, "1", usesCore);
+
+    auto used = runScrap({ "dependency", "remove", "core" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(used.exitedNormally) << used.stderrText;
+    EXPECT_EQ(used.exitCode, 0);
+    EXPECT_TRUE(used.stdoutText.empty()) << used.stdoutText;
+    EXPECT_EQ(used.stderrText, "Removed 'core' from scrap.toml; another dependency still uses it\nnote: the comment above it is kept, at scrap.toml:16; remove it if it is about 'core' alone\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine(mylibLine) + "\n# the core of it\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    auto indirect = runScrap({ "remove", "core" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(indirect.exitCode, 1);
+    EXPECT_EQ(indirect.stderrText, "error: scrap.toml has no dependency 'core'\nhint: it is a dependency of another one; remove that one, which takes it along\n");
+
+    auto removed = runScrap({ "remove", "mylib" }, {}, app / "src", BuildTimeout);
+
+    ASSERT_TRUE(removed.exitedNormally) << removed.stderrText;
+    EXPECT_EQ(removed.exitCode, 0);
+    EXPECT_EQ(removed.stderrText, "Removed 'core'\nRemoved 'mylib'\nnote: the comment above it is kept, at scrap.toml:9; remove it if it is about 'mylib' alone\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine("# for the answer\n") + "\n# the core of it\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + std::string{ LockedLocal });
+
+    auto last = runScrap({ "remove", "local" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(last.exitCode, 0);
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+    EXPECT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+}
+
+/**
+ * A removal that fails, for a name the manifest does not declare or another
+ * dependency that cannot be read, leaves both files as they were.
+ */
+TEST_F(CliE2ETest, LeavesBothFilesWhenARemovalFails)
+{
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "fetch" }, {}, app).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+
+    auto unknown = runScrap({ "remove", "nosuch" }, {}, app);
+
+    EXPECT_EQ(unknown.exitCode, 1);
+    EXPECT_EQ(unknown.stderrText, "error: scrap.toml has no dependency 'nosuch'\nhint: name one that [dependencies] declares\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
+
+    const std::string broken = withLine("gone = { path = '../gone' }\n");
+    writeFile("app/scrap.toml", broken);
+    auto failed = runScrap({ "remove", "local" }, {}, app);
+
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.stderrText.starts_with("error: cannot read the dependency 'gone' of 'app'")) << failed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), broken);
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    auto mended = runScrap({ "remove", "gone" }, {}, app);
+
+    EXPECT_EQ(mended.exitCode, 0);
+    EXPECT_EQ(mended.stderrText, "Removed 'gone'\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
+}
+
+/**
  * An addition that fails leaves both files as they were: for a name already
  * there, a source that cannot be fetched, one that cannot be declared, and a
  * dependency of the one added that cannot be read.

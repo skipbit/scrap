@@ -2,10 +2,12 @@
 
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
+#include "project/ManifestEdit.h"
 #include "project/ManifestError.h"
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -55,5 +57,37 @@ namespace scrap::Command {
  * @return Text for standard error, each line ending in a newline.
  */
 [[nodiscard]] std::string renderAddedWithoutBuild(const Project::DependencyRequest& request);
+
+/**
+ * @brief Describe that scrap.toml declares no dependency @p name to remove,
+ *        and what to do next.
+ *
+ * @param name The name as it was typed.
+ * @param lockfile What scrap.lock holds, which tells whether another
+ *                 dependency uses it.
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderNotDeclared(std::string_view name, const Project::Lockfile& lockfile);
+
+/**
+ * @brief Tell that the dependency @p name was removed, with what else changed
+ *        in scrap.lock, or that scrap.lock keeps it for another dependency.
+ *
+ * @param name The dependency.
+ * @param before What scrap.lock held.
+ * @param after What it holds now.
+ * @return One line for each dependency, ending in a newline.
+ */
+[[nodiscard]] std::string renderRemoval(std::string_view name, const Project::Lockfile& before, const Project::Lockfile& after);
+
+/**
+ * @brief Tell where the comments above the dependency @p name, which was
+ *        removed, are still in scrap.toml.
+ *
+ * @param name The dependency.
+ * @param comments The lines of each in the file as it is now.
+ * @return One line for each comment, ending in a newline; nothing for none.
+ */
+[[nodiscard]] std::string renderCommentsKept(std::string_view name, const std::vector<Project::LineRange>& comments);
 
 }  // namespace scrap::Command

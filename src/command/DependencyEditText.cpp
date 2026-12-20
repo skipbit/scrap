@@ -4,12 +4,14 @@
 #include "command/PrintableText.h"
 #include "project/DependencyGraph.h"
 #include "project/Lockfile.h"
+#include "project/ManifestEdit.h"
 #include "project/ManifestError.h"
 #include "project/ProjectLocator.h"
 
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -67,6 +69,50 @@ std::string renderAddedWithoutBuild(const Project::DependencyRequest& request)
     text += ", and its headers as include-dirs in [dependencies.";
     text += name;
     text += ".lib.public]\n";
+    return text;
+}
+
+std::string renderNotDeclared(const std::string_view name, const Project::Lockfile& lockfile)
+{
+    std::string text = "error: ";
+    text += Project::ManifestFileName;
+    text += " has no dependency '" + printableTypedEcho(name) + "'\n";
+    if (std::ranges::contains(lockfile.dependencies, name, &Project::LockedDependency::name)) {
+        text += "hint: it is a dependency of another one; remove that one, which takes it along\n";
+    } else {
+        text += "hint: name one that [dependencies] declares\n";
+    }
+    return text;
+}
+
+std::string renderRemoval(const std::string_view name, const Project::Lockfile& before, const Project::Lockfile& after)
+{
+    std::string text;
+    if (std::ranges::contains(after.dependencies, name, &Project::LockedDependency::name)) {
+        text = "Removed '" + printableName(name) + "' from ";
+        text += Project::ManifestFileName;
+        text += "; another dependency still uses it\n";
+    } else if (! std::ranges::contains(before.dependencies, name, &Project::LockedDependency::name)) {
+        text = "Removed '" + printableName(name) + "'\n";
+    }
+    if (before != after) {
+        text += renderLockfileChanges(before, after);
+    }
+    return text;
+}
+
+std::string renderCommentsKept(const std::string_view name, const std::vector<Project::LineRange>& comments)
+{
+    std::string text;
+    for (const Project::LineRange& lines : comments) {
+        text += "note: the comment above it is kept, at ";
+        text += Project::ManifestFileName;
+        text += ":" + std::to_string(lines.first);
+        if (lines.last != lines.first) {
+            text += "-" + std::to_string(lines.last);
+        }
+        text += "; remove it if it is about '" + printableName(name) + "' alone\n";
+    }
     return text;
 }
 
