@@ -15,7 +15,7 @@ namespace scrap::Command {
  */
 struct DependencyResolution {
     Project::DependencyGraph graph;
-    Project::Lockfile lockfile;  ///< What scrap.lock holds for the graph.
+    Project::Lockfile lockfile;  ///< What scrap.lock holds for the graph, with the toolchain it held.
 };
 
 /**

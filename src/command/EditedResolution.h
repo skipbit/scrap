@@ -14,7 +14,7 @@ namespace scrap::Command {
  * @brief The dependencies of a project whose manifest is being edited.
  */
 struct EditedResolution {
-    Project::Lockfile lockfile;  ///< What scrap.lock is to hold for them.
+    Project::Lockfile lockfile;  ///< What scrap.lock is to hold for them, with the toolchain it held.
     /// Those that @p project declares and nothing says how to build yet.
     std::vector<Project::DependencyRequest> withoutBuild;
 };

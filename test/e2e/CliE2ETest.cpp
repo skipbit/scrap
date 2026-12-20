@@ -7526,6 +7526,29 @@ TEST_F(CliE2ETest, AddsADependencyOfAnotherAtItsCommit)
 }
 
 /**
+ * The commands on dependencies leave the toolchain of scrap.lock as it is, the
+ * removal of the last dependency too.
+ */
+TEST_F(CliE2ETest, KeepsTheLockedToolchainWhenDependenciesChange)
+{
+    const std::string toolchain = "version = 1\n\n[toolchain]\nname = 'gcc@15.2.0'\n\n[toolchain.digest]\nlinux-x86_64 = 'sha256:" + std::string(64, 'a') + "'\n";
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("app/scrap.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[toolchain]\nname = \"gcc@15\"\n");
+    writeFile("app/scrap.lock", toolchain);
+    const std::filesystem::path app = _root / "app";
+
+    for (const std::vector<std::string>& command : std::vector<std::vector<std::string>>{ { "add", "local", "--path", "../local" }, { "fetch", "--locked" }, { "update" } }) {
+        auto kept = runScrap(command, {}, app);
+        ASSERT_EQ(kept.exitCode, 0) << kept.stderrText;
+        EXPECT_EQ(readFile("app/scrap.lock"), toolchain + std::string{ LockedLocal }) << command.front();
+    }
+
+    auto removed = runScrap({ "remove", "local" }, {}, app);
+    ASSERT_EQ(removed.exitCode, 0) << removed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), toolchain);
+}
+
+/**
  * A path is taken from where it was typed and written from the project root.
  */
 TEST_F(CliE2ETest, AddsAPathFromWhereItIsTyped)

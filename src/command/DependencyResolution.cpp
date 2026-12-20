@@ -36,6 +36,7 @@ std::expected<DependencyResolution, int> resolveDependencies(const RuntimeEnviro
         return std::unexpected(1);
     }
     Project::Lockfile lockfile = Project::lockfileOf(*graph);
+    lockfile.toolchain = fixed.toolchain;
     if (options.locked && (lockfile != fixed)) {
         std::cerr << renderLockfileOutdated(fixed, lockfile);
         return std::unexpected(1);

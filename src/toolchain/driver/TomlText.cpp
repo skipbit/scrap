@@ -10,7 +10,7 @@ namespace scrap::Toolchain {
 std::string tomlText(const toml::table& table)
 {
     std::ostringstream written;
-    written << table;
+    written << toml::toml_formatter{ table, toml::toml_formatter::default_flags & ~toml::format_flags::indent_sub_tables };
     std::string text = written.str();
     if (! text.empty()) {
         text += '\n';

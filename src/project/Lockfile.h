@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,16 +63,29 @@ struct LockedDependency {
 };
 
 /**
+ * @brief The toolchain a project is built with, as the lockfile fixes it.
+ */
+struct LockedToolchain {
+    std::string name;  ///< <family>@<version>, or system, whose version is not fixed.
+    /// The digest of its archive for each OS and architecture, such as
+    /// linux-x86_64, as sha256:<64 hexadecimal digits>; none for system.
+    std::map<std::string, std::string> digests;
+
+    friend bool operator==(const LockedToolchain&, const LockedToolchain&) = default;
+};
+
+/**
  * @brief What scrap.lock holds.
  */
 struct Lockfile {
-    std::vector<LockedDependency> dependencies;  ///< In the order of their names.
+    std::optional<LockedToolchain> toolchain = std::nullopt;  ///< Nothing when the manifest names none.
+    std::vector<LockedDependency> dependencies;               ///< In the order of their names.
 
     friend bool operator==(const Lockfile&, const Lockfile&) = default;
 };
 
 /**
- * @brief What scrap.lock holds for @p graph: the URL and the hash of each
+ * @brief What scrap.lock holds for @p graph, with no toolchain: the URL and the hash of each
  *        archive, what names each commit and its id, and the path of any
  *        other dependency that no fetched one holds, in the order of their
  *        names.
@@ -117,8 +131,8 @@ struct Lockfile {
 [[nodiscard]] std::expected<Lockfile, ManifestError> parseLockfile(std::string_view text, const std::filesystem::path& file);
 
 /**
- * @brief @p lockfile as the text of scrap.lock: the version, then each
- *        dependency in the order of their names.
+ * @brief @p lockfile as the text of scrap.lock: the version, the toolchain,
+ *        then each dependency in the order of their names.
  */
 [[nodiscard]] std::string renderLockfile(const Lockfile& lockfile);
 
@@ -134,7 +148,8 @@ struct Lockfile {
  * @brief Write @p lockfile as the lockfile of the project at @p projectRoot.
  *
  * A lockfile that fixes nothing is not written, and one already there is
- * removed, so a project without dependencies has none. A file that already
+ * removed, so a project that names no toolchain and has no dependencies has
+ * none. A file that already
  * holds the same text is left as it is.
  *
  * @return Why the lockfile could not be written or removed; nothing when it
