@@ -175,12 +175,12 @@ TEST(ManifestEditTest, TakesOutTheLineOfADependency)
 
 /**
  * Every table of a dependency goes, with the comments in and between them;
- * those on the next table stay.
+ * those below the last one stay.
  */
 TEST(ManifestEditTest, TakesOutTheTablesOfADependency)
 {
     EXPECT_EQ(withoutFmt("[package]\nname = 'app'\n\n[dependencies.fmt]\n# where\npath = '../fmt'\n\n# how\n[dependencies.fmt.lib]\nsrc = ['a.c']\n# tail\n\n# style\n[format]\nstyle = 'file'\n"),
-              "[package]\nname = 'app'\n\n# style\n[format]\nstyle = 'file'\n");
+              "[package]\nname = 'app'\n\n# tail\n\n# style\n[format]\nstyle = 'file'\n");
     EXPECT_EQ(withoutFmt("[dependencies.fmt]\npath = '../fmt'\n# style\n[format]\n"), "# style\n[format]\n");
     EXPECT_EQ(withoutFmt("[dependencies.fmt]\npath = '../fmt'\n\n[format]\n\n[dependencies.fmt.lib.public]\ninclude-dirs = ['.']\n"), "[format]\n");
 }
@@ -208,6 +208,21 @@ TEST(ManifestEditTest, KeepsAndReportsTheCommentsAbove)
     EXPECT_EQ(keptBy(Text), (std::vector<LineRange>{ { .first = 4, .last = 5 } }));
     EXPECT_TRUE(keptBy("[dependencies]\n# apart\n\nfmt.path = '../fmt'\n").empty());
     EXPECT_EQ(keptBy("# a\n[dependencies.fmt]\npath = '../fmt'\n\n[format]\n\n# b\n[dependencies.fmt.lib]\nsrc = ['a.c']\n"), (std::vector<LineRange>{ { .first = 1, .last = 1 }, { .first = 5, .last = 5 } }));
+}
+
+/**
+ * The comments right below a table are reported too, with those above it as one
+ * range, unless they are those of the next statement.
+ */
+TEST(ManifestEditTest, KeepsAndReportsTheCommentsBelowATable)
+{
+    constexpr std::string_view Text = "[package]\n\n[dependencies.fmt]\npath = '../fmt'\n# [dependencies.old]\n# path = '../old'\n\n[format]\n";
+
+    EXPECT_EQ(withoutFmt(Text), "[package]\n\n# [dependencies.old]\n# path = '../old'\n\n[format]\n");
+    EXPECT_EQ(keptBy(Text), (std::vector<LineRange>{ { .first = 3, .last = 4 } }));
+    EXPECT_EQ(withoutFmt("# a\n[dependencies.fmt]\npath = '../fmt'\n# b"), "# a\n# b");
+    EXPECT_EQ(keptBy("# a\n[dependencies.fmt]\npath = '../fmt'\n# b"), (std::vector<LineRange>{ { .first = 1, .last = 2 } }));
+    EXPECT_TRUE(keptBy("[dependencies.fmt]\npath = '../fmt'\n# style\n[format]\n").empty());
 }
 
 /**

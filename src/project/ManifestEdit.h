@@ -44,8 +44,8 @@ struct LineRange {
  */
 struct ManifestWithoutDependency {
     std::string text;
-    /// The comments that stood right above the dependency, which the text
-    /// still has, by their lines in it.
+    /// The comments that stood right above the dependency, or right below its
+    /// table, which the text still has, by their lines in it.
     std::vector<LineRange> commentsKept;
 };
 
@@ -69,8 +69,8 @@ struct ManifestWithoutDependency {
  * @brief @p text without the dependency @p name: its line or its tables, with
  *        the comments on and between them.
  *
- * A comment above it may be about the ones below as well, so it stays, and is
- * reported. Everything else stays byte for byte, but for an empty line above
+ * A comment above it, or below its table, may be about something else, so it
+ * stays, and is reported. Everything else stays byte for byte, but for an empty line above
  * or below that would be left beside another one or at the end.
  *
  * @param text TOML text of a manifest that declares the dependency @p name.

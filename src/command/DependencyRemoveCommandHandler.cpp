@@ -1,8 +1,9 @@
 #include "command/DependencyRemoveCommandHandler.h"
 
+#include "command/DependencyDiagnostic.h"
 #include "command/DependencyEditText.h"
-#include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/EditedResolution.h"
 #include "command/InvocationContext.h"
 #include "command/ManifestChange.h"
 #include "command/ProjectDiagnostic.h"
@@ -53,9 +54,10 @@ int DependencyRemoveCommandHandler::execute(const InvocationContext& ctx)
     }
 
     const Project::LoadedProject without{ .root = project->root, .manifest = std::move(*manifest) };
-    const auto resolution = resolveDependencies(*ctx.env, without, *before, DependencyOptions{});
+    const auto resolution = resolveEdited(*ctx.env, without, *before);
     if (! resolution.has_value()) {
-        return resolution.error();
+        std::cerr << renderDependencyGraphError(resolution.error());
+        return 1;
     }
     const ManifestChange change{ .textBefore = *text, .text = edited->text, .lockfileBefore = *before, .lockfile = resolution->lockfile };
     if (const auto written = writeChange(*project, change); ! written.has_value()) {

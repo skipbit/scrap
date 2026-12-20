@@ -106,19 +106,46 @@ std::expected<Project::DependencySource, std::string> requestedSource(const Pars
     return Project::PathSource{ .path = source.value };
 }
 
+namespace {
+
+/**
+ * @p path in its normal form, without a separator at its end.
+ */
+std::filesystem::path normalized(const std::filesystem::path& path)
+{
+    const std::filesystem::path normal = path.lexically_normal();
+    return normal.has_filename() ? normal : normal.parent_path();
+}
+
+/**
+ * Where @p path leads to once its symbolic links are followed, or itself when
+ * that cannot be told.
+ */
+std::filesystem::path resolved(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    const std::filesystem::path place = std::filesystem::weakly_canonical(path, ec);
+    return ec ? path : normalized(place);
+}
+
+}  // anonymous namespace
+
 Project::DependencySource sourceFrom(Project::DependencySource source, const std::filesystem::path& workingDirectory, const std::filesystem::path& projectRoot)
 {
     auto* local = std::get_if<Project::PathSource>(&source);
-    if (local == nullptr || local->path.empty() || local->path.is_absolute()) {
+    if (local == nullptr || local->path.empty()) {
         return source;
     }
-    std::error_code ec;
-    const std::filesystem::path from = std::filesystem::weakly_canonical(workingDirectory, ec);
-    std::filesystem::path place = ((ec ? workingDirectory : from) / local->path).lexically_normal();
-    if (! place.has_filename()) {
-        place = place.parent_path();
+    const std::filesystem::path typed = resolved(workingDirectory) / local->path;
+    const std::filesystem::path place = normalized(typed);
+    const std::filesystem::path real = resolved(typed);
+    // A ".." after a symbolic link is one above what the link leads to.
+    const bool readAsTyped = resolved(place) == real;
+    if (local->path.is_relative()) {
+        local->path = (readAsTyped ? place : real).lexically_relative(projectRoot);
+    } else if (! readAsTyped) {
+        local->path = real;
     }
-    local->path = place.lexically_relative(projectRoot);
     return source;
 }
 

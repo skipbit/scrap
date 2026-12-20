@@ -367,6 +367,9 @@ std::expected<void, ManifestError> parseBuild(const std::filesystem::path& file,
  */
 std::expected<Dependency, ManifestError> parseEntry(const std::filesystem::path& file, const std::string_view name, const toml::node& node)
 {
+    if (name.empty()) {
+        return std::unexpected(errorAt(file, node, "dependencies", "must not hold an empty name"));
+    }
     const std::string prefix = dotted("dependencies", name);
     if (auto valid = validateName(file, StringField{ .value = std::string{ name }, .node = &node }, prefix); ! valid.has_value()) {
         return std::unexpected(valid.error());

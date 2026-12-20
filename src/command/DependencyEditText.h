@@ -59,6 +59,14 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderAddedWithoutBuild(const Project::DependencyRequest& request);
 
 /**
+ * @brief Tell how to add the dependency @p name, which another declaration
+ *        builds in a way that the command does not write.
+ *
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderBuildWrittenByHand(std::string_view name);
+
+/**
  * @brief Describe that scrap.toml declares no dependency @p name to remove,
  *        and what to do next.
  *
@@ -81,7 +89,7 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderRemoval(std::string_view name, const Project::Lockfile& before, const Project::Lockfile& after);
 
 /**
- * @brief Tell where the comments above the dependency @p name, which was
+ * @brief Tell where the comments next to the dependency @p name, which was
  *        removed, are still in scrap.toml.
  *
  * @param name The dependency.

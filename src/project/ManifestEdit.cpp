@@ -296,8 +296,7 @@ bool differOnlyIn(const std::string_view name, const std::string_view one, const
 /**
  * Where what declares a dependency from @p first on ends: before the next
  * statement that is of something else. The comments and the empty lines after
- * the last one of the dependency are left out, but for a comment of its table
- * that no other statement follows.
+ * the last one of the dependency are left out.
  */
 std::size_t endOfDeclaration(const Statements& statements, const std::size_t first, const std::string_view name)
 {
@@ -312,15 +311,37 @@ std::size_t endOfDeclaration(const Statements& statements, const std::size_t fir
         }
         end = index + 1;
     }
-    if (statements[first].kind != StatementKind::Header) {
-        return end;
+    return end;
+}
+
+/**
+ * How many comments stand right at @p position, the end of a table, and are not
+ * those of the statement below.
+ */
+std::size_t commentsClosingTable(const Statements& statements, const std::size_t position)
+{
+    std::size_t end = position;
+    while (end < statements.size() && statements[end].kind == StatementKind::Comment) {
+        ++end;
     }
-    std::size_t comments = end;
-    while (comments < statements.size() && statements[comments].kind == StatementKind::Comment) {
-        ++comments;
+    const bool closesTable = (end == statements.size()) || (statements[end].kind == StatementKind::Blank);
+    return closesTable ? end - position : 0;
+}
+
+/**
+ * Add @p count lines that follow the @p before first ones to @p ranges, as part
+ * of the last one when they go on from it.
+ */
+void addLines(std::vector<LineRange>& ranges, const std::size_t before, const std::size_t count)
+{
+    if (count == 0) {
+        return;
     }
-    const bool closesTable = (comments == statements.size()) || (statements[comments].kind == StatementKind::Blank);
-    return closesTable ? comments : end;
+    if (! ranges.empty() && ranges.back().last == before) {
+        ranges.back().last += count;
+        return;
+    }
+    ranges.push_back(LineRange{ .first = before + 1, .last = before + count });
 }
 
 /**
@@ -424,13 +445,14 @@ std::optional<ManifestWithoutDependency> withoutDependency(const std::string_vie
         }
         found = true;
         const std::size_t comments = index - startOfCommentsAbove(*statements, index);
-        if (comments > 0) {
-            const auto last = static_cast<std::size_t>(std::ranges::count(result.text, '\n'));
-            result.commentsKept.push_back(LineRange{ .first = last - comments + 1, .last = last });
-        }
+        const auto linesAbove = static_cast<std::size_t>(std::ranges::count(result.text, '\n'));
+        addLines(result.commentsKept, linesAbove - comments, comments);
         const std::size_t start = index;
         const bool blankAbove = (start == 0) || isBlankAt(*statements, start - 1);
         index = endOfDeclaration(*statements, index, name);
+        if ((*statements)[start].kind == StatementKind::Header) {
+            addLines(result.commentsKept, linesAbove, commentsClosingTable(*statements, index));
+        }
         if (blankAbove && isBlankAt(*statements, index)) {
             ++index;
         } else if (blankAbove && start > 0 && index == statements->size()) {

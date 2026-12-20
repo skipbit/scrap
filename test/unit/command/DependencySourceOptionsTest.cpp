@@ -2,6 +2,7 @@
 
 #include "command/ParsedOptions.h"
 #include "project/Manifest.h"
+#include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
 
@@ -12,6 +13,7 @@
 
 using namespace scrap::Command;
 using namespace scrap::Project;
+using scrap::TestSupport::TempDirectory;
 
 namespace {
 
@@ -94,4 +96,27 @@ TEST(DependencySourceOptionsTest, WritesAPathFromTheProjectRoot)
     EXPECT_EQ(writtenPath("vendor/./lib", "/work/app/src"), "src/vendor/lib");
     EXPECT_EQ(writtenPath("/opt/lib", "/work/app/src"), "/opt/lib");
     EXPECT_EQ(writtenPath("", "/work/app/src"), "");
+}
+
+/**
+ * A path through a symbolic link is written as typed, unless a ".." after the
+ * link would be read as undoing it.
+ */
+TEST(DependencySourceOptionsTest, FollowsALinkThatAParentComesAfter)
+{
+    const TempDirectory temp;
+    const std::filesystem::path root = std::filesystem::canonical(temp.path());
+    std::filesystem::create_directories(root / "app");
+    std::filesystem::create_directories(root / "opt/pkgs/a");
+    std::filesystem::create_directory_symlink(root / "opt/pkgs", root / "app/vendor");
+    const auto written = [&root](const std::string& path) {
+        const DependencySource source = sourceFrom(PathSource{ .path = path }, root / "app", root / "app");
+        return std::get<PathSource>(source).path.generic_string();
+    };
+
+    EXPECT_EQ(written("vendor/a"), "vendor/a");
+    EXPECT_EQ(written("vendor/a/../a/"), "vendor/a");
+    EXPECT_EQ(written("vendor/../lib"), "../opt/lib");
+    EXPECT_EQ(written((root / "app/vendor/a").string()), (root / "app/vendor/a").generic_string());
+    EXPECT_EQ(written((root / "app/vendor/../lib").string()), (root / "opt/lib").generic_string());
 }

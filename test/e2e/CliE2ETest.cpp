@@ -7567,10 +7567,46 @@ TEST_F(CliE2ETest, AddsADependencyWhoseBuildIsYetToBeDefined)
     EXPECT_EQ(manifest, "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies.plain]\ngit = \"" + plain.url() + "\"\n");
     EXPECT_NE(readFile("app/scrap.lock").find("commit = '" + commit + "'"), std::string::npos) << readFile("app/scrap.lock");
 
+    const std::string lockfile = readFile("app/scrap.lock");
+    writeFile("other/other.cpp", "int other() { return 0; }\n");
+    auto next = runScrap({ "add", "other", "--path", "../other" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(next.exitCode, 0);
+    EXPECT_TRUE(next.stderrText.starts_with("Added 'other'\nwarning: nothing says how to build the dependency 'other'")) << next.stderrText;
+    EXPECT_EQ(next.stderrText.find("'plain'"), std::string::npos) << next.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), manifest + "\n[dependencies.other]\npath = \"../other\"\n");
+
+    auto removed = runScrap({ "remove", "other" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(removed.exitCode, 0);
+    EXPECT_EQ(removed.stderrText, "Removed 'other'\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), manifest);
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
     writeFile("app/scrap.toml", manifest + "\n[dependencies.plain.lib]\nsrc = [\"plain.cpp\"]\n");
     auto ran = runScrap({ "run", "--locked", "--offline" }, { realCompiler() }, app, BuildTimeout);
 
     EXPECT_EQ(ran.exitCode, 0) << ran.stderrText;
+}
+
+/**
+ * A dependency that another one gives a definition is not added without it,
+ * and the way to add it is told.
+ */
+TEST_F(CliE2ETest, TellsHowToAddADependencyBuiltByAnother)
+{
+    writeFile("plain/plain.cpp", "int plain() { return 0; }\n");
+    writeFile("local/scrap.toml", std::string{ LocalManifest } + "\n[dependencies.plain]\npath = \"../plain\"\n\n[dependencies.plain.lib]\nsrc = [\"plain.cpp\"]\n");
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    const std::filesystem::path app = _root / "app";
+
+    auto failed = runScrap({ "add", "plain", "--path", "../plain" }, {}, app);
+
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.stderrText.starts_with("error: two declarations build the dependency 'plain' differently: ")) << failed.stderrText;
+    EXPECT_TRUE(failed.stderrText.ends_with("\nnote: this command writes no such keys; declare 'plain' in scrap.toml by hand to give them\n")) << failed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
 }
 
 /**
@@ -7604,7 +7640,7 @@ TEST_F(CliE2ETest, RemovesDependenciesFromTheManifest)
     ASSERT_TRUE(used.exitedNormally) << used.stderrText;
     EXPECT_EQ(used.exitCode, 0);
     EXPECT_TRUE(used.stdoutText.empty()) << used.stdoutText;
-    EXPECT_EQ(used.stderrText, "Removed 'core' from scrap.toml; another dependency still uses it\nnote: the comment above it is kept, at scrap.toml:16; remove it if it is about 'core' alone\n");
+    EXPECT_EQ(used.stderrText, "Removed 'core' from scrap.toml; another dependency still uses it\nnote: the comment next to it is kept, at scrap.toml:16; remove it if it is about 'core' alone\n");
     EXPECT_EQ(readFile("app/scrap.toml"), withLine(mylibLine) + "\n# the core of it\n");
     EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
 
@@ -7617,7 +7653,7 @@ TEST_F(CliE2ETest, RemovesDependenciesFromTheManifest)
 
     ASSERT_TRUE(removed.exitedNormally) << removed.stderrText;
     EXPECT_EQ(removed.exitCode, 0);
-    EXPECT_EQ(removed.stderrText, "Removed 'core'\nRemoved 'mylib'\nnote: the comment above it is kept, at scrap.toml:9; remove it if it is about 'mylib' alone\n");
+    EXPECT_EQ(removed.stderrText, "Removed 'core'\nRemoved 'mylib'\nnote: the comment next to it is kept, at scrap.toml:9; remove it if it is about 'mylib' alone\n");
     EXPECT_EQ(readFile("app/scrap.toml"), withLine("# for the answer\n") + "\n# the core of it\n");
     EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + std::string{ LockedLocal });
 
@@ -7682,6 +7718,7 @@ TEST_F(CliE2ETest, LeavesBothFilesWhenAnAdditionFails)
         { { "local", "--path", "../other" }, "error: the project already has a dependency 'local'\nhint: to take it from another place, change it in scrap.toml\n" },
         { { "gone", "--git", "file://" + (_root / "gone.git").string() }, "error: cannot fetch the dependency 'gone' of 'app' from 'file://" },
         { { "gone", "--git", "../gone.git" }, "error: cannot add the dependency 'gone': dependencies.gone.git must be the URL of a repository" },
+        { { "", "--path", "../other" }, "error: cannot add the dependency '': dependencies must not hold an empty name\n" },
         { { "broken", "--path", "../broken" }, "error: cannot read the dependency 'gone' of 'broken' at '../gone'" },
     };
 
@@ -7697,13 +7734,12 @@ TEST_F(CliE2ETest, LeavesBothFilesWhenAnAdditionFails)
         EXPECT_EQ(readFile("app/scrap.lock"), lockfile) << report;
     }
 
-    writeFile("plain/plain.cpp", "int plain() { return 0; }\n");
-    const std::string undefined = withLine("plain = { path = '../plain' }\n");
-    writeFile("app/scrap.toml", undefined);
-    auto another = runScrap({ "add", "zlib", "--path", "../local" }, {}, app);
+    const std::string broken = withLine("gone = { path = '../gone' }\n");
+    writeFile("app/scrap.toml", broken);
+    auto another = runScrap({ "add", "other", "--path", "../other" }, {}, app);
     EXPECT_EQ(another.exitCode, 1);
-    EXPECT_TRUE(another.stderrText.starts_with("error: nothing says how to build the dependency 'plain' of 'app'")) << another.stderrText;
-    EXPECT_EQ(readFile("app/scrap.toml"), undefined);
+    EXPECT_TRUE(another.stderrText.starts_with("error: cannot read the dependency 'gone' of 'app'")) << another.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), broken);
 
     auto unnamed = runScrap({ "add", "x" }, {}, app);
     EXPECT_EQ(unnamed.exitCode, 2) << unnamed.stderrText;

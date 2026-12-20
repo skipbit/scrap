@@ -60,8 +60,8 @@ TEST(DependencyEditTextTest, TellsWhereCommentsAreKept)
 {
     EXPECT_EQ(renderCommentsKept("a", {}), "");
     EXPECT_EQ(renderCommentsKept("a", { { .first = 3, .last = 3 }, { .first = 7, .last = 9 } }),
-              "note: the comment above it is kept, at scrap.toml:3; remove it if it is about 'a' alone\n"
-              "note: the comment above it is kept, at scrap.toml:7-9; remove it if it is about 'a' alone\n");
+              "note: the comment next to it is kept, at scrap.toml:3; remove it if it is about 'a' alone\n"
+              "note: the comment next to it is kept, at scrap.toml:7-9; remove it if it is about 'a' alone\n");
 }
 
 /**

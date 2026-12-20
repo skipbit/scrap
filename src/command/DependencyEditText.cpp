@@ -72,6 +72,14 @@ std::string renderAddedWithoutBuild(const Project::DependencyRequest& request)
     return text;
 }
 
+std::string renderBuildWrittenByHand(const std::string_view name)
+{
+    std::string text = "note: this command writes no such keys; declare '" + printableName(name) + "' in ";
+    text += Project::ManifestFileName;
+    text += " by hand to give them\n";
+    return text;
+}
+
 std::string renderNotDeclared(const std::string_view name, const Project::Lockfile& lockfile)
 {
     std::string text = "error: ";
@@ -105,7 +113,7 @@ std::string renderCommentsKept(const std::string_view name, const std::vector<Pr
 {
     std::string text;
     for (const Project::LineRange& lines : comments) {
-        text += "note: the comment above it is kept, at ";
+        text += "note: the comment next to it is kept, at ";
         text += Project::ManifestFileName;
         text += ":" + std::to_string(lines.first);
         if (lines.last != lines.first) {

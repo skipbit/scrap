@@ -6,6 +6,7 @@
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
 #include "command/DependencySourceOptions.h"
+#include "command/EditedResolution.h"
 #include "command/ExitCode.h"
 #include "command/InvocationContext.h"
 #include "command/ManifestChange.h"
@@ -81,30 +82,13 @@ std::expected<std::string, int> sha256Of(const RuntimeEnvironment& env,
 }
 
 /**
- * @p manifest with an empty definition for the dependency @p name. It stands
- * in for the one to be written by hand, which settles nothing that scrap.lock
- * holds, while the dependencies are resolved.
+ * Whether @p error is that the dependency @p name, as the project
+ * @p projectName declares it, is built in another way elsewhere.
  */
-Project::Manifest withDefinitionToCome(Project::Manifest manifest, const std::string& name)
+bool isBuiltOtherwise(const Project::DependencyGraphError& error, const std::string& name, const std::string& projectName)
 {
-    const auto dependency = std::ranges::find(manifest.dependencies, name, &Project::Dependency::name);
-    if (dependency != manifest.dependencies.end()) {
-        dependency->definition = Project::LibraryDefinition{};
-    }
-    return manifest;
-}
-
-/**
- * The request for the dependency @p name of the project @p projectName, when
- * @p error is that nothing says how to build it.
- */
-std::optional<Project::DependencyRequest> requestWithoutBuild(const Project::DependencyGraphError& error, const std::string& name, const std::string& projectName)
-{
-    const auto* undefined = std::get_if<Project::DependencyWithoutBuild>(&error);
-    if (undefined == nullptr || undefined->request.name != name || undefined->request.requiredBy != projectName) {
-        return std::nullopt;
-    }
-    return undefined->request;
+    const auto* conflict = std::get_if<Project::DependencyBuiltTwoWays>(&error);
+    return conflict != nullptr && conflict->second.name == name && (conflict->first.requiredBy == projectName || conflict->second.requiredBy == projectName);
 }
 
 /**
@@ -147,22 +131,25 @@ std::expected<Addition, int> resolveWith(const RuntimeEnvironment& env,
         }
     }
 
-    const Project::SourceObtainers obtainers = sourceObtainersFor(env, before, DependencyOptions{});
-    auto graph = Project::resolveDependencyGraph(project.root, edited->manifest, obtainers);
-    auto withoutBuild = graph.has_value() ? std::nullopt : requestWithoutBuild(graph.error(), dependency.name, projectName);
-    if (withoutBuild.has_value()) {
-        dependency.form = Project::DeclarationForm::Table;
-        edited = declared(project, text, dependency);
-        if (! edited.has_value()) {
-            return std::unexpected(edited.error());
+    const Project::LoadedProject with{ .root = project.root, .manifest = edited->manifest };
+    auto resolved = resolveEdited(env, with, before);
+    if (! resolved.has_value()) {
+        std::cerr << renderDependencyGraphError(resolved.error());
+        if (isBuiltOtherwise(resolved.error(), dependency.name, projectName)) {
+            std::cerr << renderBuildWrittenByHand(dependency.name);
         }
-        graph = Project::resolveDependencyGraph(project.root, withDefinitionToCome(edited->manifest, dependency.name), obtainers);
-    }
-    if (! graph.has_value()) {
-        std::cerr << renderDependencyGraphError(graph.error());
         return std::unexpected(1);
     }
-    return Addition{ .text = std::move(edited->text), .lockfile = Project::lockfileOf(*graph), .withoutBuild = std::move(withoutBuild) };
+    const auto found = std::ranges::find(resolved->withoutBuild, dependency.name, &Project::DependencyRequest::name);
+    if (found == resolved->withoutBuild.end()) {
+        return Addition{ .text = std::move(edited->text), .lockfile = std::move(resolved->lockfile), .withoutBuild = std::nullopt };
+    }
+    dependency.form = Project::DeclarationForm::Table;
+    edited = declared(project, text, dependency);
+    if (! edited.has_value()) {
+        return std::unexpected(edited.error());
+    }
+    return Addition{ .text = std::move(edited->text), .lockfile = std::move(resolved->lockfile), .withoutBuild = std::move(*found) };
 }
 
 }  // anonymous namespace
