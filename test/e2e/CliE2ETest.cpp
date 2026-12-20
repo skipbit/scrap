@@ -4347,7 +4347,7 @@ TEST_F(CliE2ETest, BuildStopsWhenAnotherBuildOfTheToolchainIsFixed)
     auto unlisted = runScrap({ "build" }, index, hello, BuildTimeout);
     EXPECT_EQ(unlisted.exitCode, 1);
     EXPECT_EQ(unlisted.stderrText,
-              difference + "hint: run 'scrap update --toolchain' to fix the installed one instead, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n");
+              difference + "hint: run 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n");
 
     server.offer("gcc", { { .version = "15.2.0", .ingot = made } });
     ASSERT_EQ(runScrap({ "toolchain", "update" }, index, _root).exitCode, 0);
@@ -4387,6 +4387,11 @@ TEST_F(CliE2ETest, UpdatesTheFixedToolchainAlone)
 
     const std::string fromElsewhere = lockOf("gcc@15.3.0", DigestOfInstalled) + "other-host = '" + std::string{ DigestOfInstalled } + "'\n" + mylib;
     writeFile("hello/scrap.lock", fromElsewhere);
+    ASSERT_EQ(runScrap({ "update", "--toolchain" }, {}, hello).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), fromElsewhere);
+
+    const std::string otherHost = "version = 1\n\n[toolchain]\nname = 'gcc@15.3.0'\n\n[toolchain.digest]\nother-host = '" + std::string{ DigestOfInstalled } + "'\n" + mylib;
+    writeFile("hello/scrap.lock", otherHost);
     ASSERT_EQ(runScrap({ "update", "--toolchain" }, {}, hello).exitCode, 0);
     EXPECT_EQ(readFile("hello/scrap.lock"), fromElsewhere);
 

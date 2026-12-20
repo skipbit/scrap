@@ -39,6 +39,15 @@ using DigestsByHost = std::map<std::string, std::string>;
                                                                             const std::string& installedDigest);
 
 /**
+ * @brief @p newest, as firstLock() makes it, with the digests @p fixed holds
+ *        for the hosts it has none for, when both are of one version.
+ *
+ * Those of @p fixed are left out when it holds another digest for
+ * @p hostName, since they are of another build then.
+ */
+[[nodiscard]] Project::LockedToolchain movedLock(Project::LockedToolchain newest, const Project::LockedToolchain& fixed, const std::string& hostName);
+
+/**
  * @brief The toolchain scrap.lock is to hold after a build with @p chosen.
  *
  * It is the one the project names, so there is none when the project names
@@ -64,8 +73,8 @@ using DigestsByHost = std::map<std::string, std::string>;
  *
  * SCRAP_TOOLCHAIN is passed over, and nothing is fetched or installed. The
  * digests for other OSes and architectures come from the saved copy of the
- * index. Those of @p fixed that the copy lacks are kept as long as the
- * installed build is the one fixed.
+ * index. Those of @p fixed that the copy lacks are kept for the same version,
+ * unless @p fixed holds another build of it for this host.
  *
  * @param env The environment of the command.
  * @param named The [toolchain] name.

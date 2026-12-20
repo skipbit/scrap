@@ -85,19 +85,6 @@ DigestsByHost digestsInSavedIndex(const RuntimeEnvironment& env, const Toolchain
 }
 
 /**
- * Whether @p one and @p other fix the same build of a toolchain for this host.
- */
-bool isSameBuild(const Project::LockedToolchain& one, const Project::LockedToolchain& other)
-{
-    const auto host = Toolchain::hostEnvironment();
-    if (! host.has_value() || (one.name != other.name)) {
-        return false;
-    }
-    const auto ofOne = digestForHost(one, host->directoryName());
-    return ofOne.has_value() && (ofOne == digestForHost(other, host->directoryName()));
-}
-
-/**
  * @p toolchain, which @p fixed fixes when there is one, as scrap.lock is to
  * hold it.
  */
@@ -156,6 +143,16 @@ std::expected<Project::LockedToolchain, std::string> keptLock(const Project::Loc
     return kept;
 }
 
+Project::LockedToolchain movedLock(Project::LockedToolchain newest, const Project::LockedToolchain& fixed, const std::string& hostName)
+{
+    const auto held = digestForHost(fixed, hostName);
+    const bool isAnotherBuild = held.has_value() && (held != digestForHost(newest, hostName));
+    if ((newest.name == fixed.name) && ! isAnotherBuild) {
+        newest.digests.insert(fixed.digests.begin(), fixed.digests.end());
+    }
+    return newest;
+}
+
 std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToLock(const RuntimeEnvironment& env,
                                                                                     const std::optional<Project::LockedToolchain>& fixed,
                                                                                     const ChosenCompiler& chosen)
@@ -200,11 +197,12 @@ std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const
     if (! newest.has_value()) {
         return std::unexpected(renderInstalledToolchainFault(named, ToolchainNamedIn::Project, newest.error()));
     }
-    auto locked = lockedInstalled(env, nullptr, ToolchainInUse{ .name = { .family = newest->family, .version = newest->version }, .integrity = newest->ingotIntegrity });
-    if (locked.has_value() && fixed.has_value() && isSameBuild(*locked, *fixed)) {
-        locked->digests.insert(fixed->digests.begin(), fixed->digests.end());
+    const auto locked = lockedInstalled(env, nullptr, ToolchainInUse{ .name = { .family = newest->family, .version = newest->version }, .integrity = newest->ingotIntegrity });
+    const auto host = Toolchain::hostEnvironment();
+    if (! locked.has_value() || ! fixed.has_value() || ! host.has_value()) {
+        return locked;
     }
-    return locked;
+    return movedLock(*locked, *fixed, host->directoryName());
 }
 
 }  // namespace scrap::Command

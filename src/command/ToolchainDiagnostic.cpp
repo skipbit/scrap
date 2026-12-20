@@ -194,7 +194,7 @@ std::string renderNotTheLockedBuild(const std::string_view name, const std::stri
         rendered += "' to install the one scrap.lock fixes\n";
         return rendered;
     }
-    rendered += "hint: run 'scrap update --toolchain' to fix the installed one instead, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n";
+    rendered += "hint: run 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names, or 'scrap toolchain update' first if scrap.lock is newer than the saved index\n";
     return rendered;
 }
 

@@ -121,6 +121,33 @@ TEST(ToolchainLockTest, KeptLockReturnsTheFixedDigestForAnotherBuild)
 }
 
 /**
+ * Moving within one version keeps the digests of other hosts the index lacks,
+ * also when this host had none, and takes those it has.
+ */
+TEST(ToolchainLockTest, MovedLockKeepsTheOtherHostsOfTheSameVersion)
+{
+    const LockedToolchain newest{ .name = "gcc@15.2.0", .digests = { { "linux-aarch64", "sha256:index" }, { Host, "sha256:a" } } };
+    const DigestsByHost all{ { "darwin-aarch64", "sha256:mac" }, { "linux-aarch64", "sha256:index" }, { Host, "sha256:a" } };
+    const LockedToolchain withoutThisHost{ .name = "gcc@15.2.0", .digests = { { "darwin-aarch64", "sha256:mac" }, { "linux-aarch64", "sha256:old" } } };
+    LockedToolchain sameBuild = withoutThisHost;
+    sameBuild.digests.emplace(Host, "sha256:a");
+
+    EXPECT_EQ(movedLock(newest, withoutThisHost, Host).digests, all);
+    EXPECT_EQ(movedLock(newest, sameBuild, Host).digests, all);
+}
+
+/**
+ * The digests of another build, or of another version, are left out.
+ */
+TEST(ToolchainLockTest, MovedLockLeavesOutTheDigestsOfAnotherBuild)
+{
+    const LockedToolchain newest{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
+
+    EXPECT_EQ(movedLock(newest, LockedToolchain{ .name = "gcc@15.2.0", .digests = { { "darwin-aarch64", "sha256:mac" }, { Host, "sha256:b" } } }, Host), newest);
+    EXPECT_EQ(movedLock(newest, LockedToolchain{ .name = "gcc@15.1.0", .digests = { { "darwin-aarch64", "sha256:mac" } } }, Host), newest);
+}
+
+/**
  * A toolchain that SCRAP_TOOLCHAIN names is built with, and scrap.lock keeps
  * what it fixed.
  */
