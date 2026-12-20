@@ -6,8 +6,11 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
+#include "command/DependencyAddCommandHandler.h"
 #include "command/DependencyFetchCommandHandler.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyRemoveCommandHandler.h"
+#include "command/DependencySourceOptions.h"
 #include "command/DependencyUpdateCommandHandler.h"
 #include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
@@ -225,10 +228,10 @@ OptionDef jobsOption(std::string description)
 }
 
 /**
- * The option @p name that takes the name of a target, described as
- * @p description.
+ * The option @p name that takes a string, which help calls @p valueName,
+ * described as @p description.
  */
-OptionDef targetNameOption(const std::string_view name, std::string description)
+OptionDef stringOption(const std::string_view name, std::string valueName, std::string description)
 {
     return OptionDef{
         .longName = std::string{ name },
@@ -236,7 +239,7 @@ OptionDef targetNameOption(const std::string_view name, std::string description)
         .type = OptionValueType::String,
         .required = false,
         .description = std::move(description),
-        .valueName = "name",
+        .valueName = std::move(valueName),
         .defaultValue = std::nullopt,
         .choices = {}
     };
@@ -271,7 +274,7 @@ CommandEntry makeBuildEntry()
         return std::make_unique<BuildCommandHandler>();
     });
     entry.spec.options.named.push_back(releaseFlag("Build with the release profile"));
-    entry.spec.options.named.push_back(targetNameOption(TargetOption, "Build only this target"));
+    entry.spec.options.named.push_back(stringOption(TargetOption, "name", "Build only this target"));
     entry.spec.options.named.push_back(jobsOption("Run this many build steps at once"));
     addDependencyOptions(entry);
     return entry;
@@ -337,7 +340,7 @@ CommandEntry makeRunEntry()
         return std::make_unique<RunCommandHandler>();
     });
     entry.spec.options.named.push_back(releaseFlag("Build and run with the release profile"));
-    entry.spec.options.named.push_back(targetNameOption(BinOption, "Run this executable"));
+    entry.spec.options.named.push_back(stringOption(BinOption, "name", "Run this executable"));
     entry.spec.options.named.push_back(jobsOption("Run this many build steps at once"));
     addDependencyOptions(entry);
     entry.spec.options.trailing = TrailingDef{ .name = "args", .description = "Arguments passed to the program" };
@@ -467,6 +470,51 @@ CommandEntry makeToolchainUninstallEntry()
 }
 
 /**
+ * Create the entry for "dependency add", which takes the name of the
+ * dependency to add and where it comes from.
+ */
+CommandEntry makeDependencyAddEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "add";
+    entry.spec.description = "Add a dependency to scrap.toml";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.positional.push_back(
+        PositionalDef{ .name = "name", .description = "Name of the dependency, which is that of its project when scrap builds it", .required = true });
+    entry.spec.options.named.push_back(stringOption(GitOption, "url", "Take it from a git repository"));
+    entry.spec.options.named.push_back(stringOption(TagOption, "tag", "Use the commit of a tag, with --git"));
+    entry.spec.options.named.push_back(stringOption(BranchOption, "branch", "Use the commit of a branch, with --git"));
+    entry.spec.options.named.push_back(stringOption(RevOption, "commit", "Use a commit, by its full id, with --git"));
+    entry.spec.options.named.push_back(stringOption(UrlOption, "url", "Take it from a .tar.xz or .tar.gz archive"));
+    entry.spec.options.named.push_back(stringOption(PathOption, "path", "Use a directory of this machine"));
+    entry.spec.options.named.push_back(flagOption(PublicOption, "Have what uses this project also get the public settings of the dependency"));
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyAddCommandHandler>();
+    };
+    return entry;
+}
+
+/**
+ * Create the entry for "dependency remove", which takes the name of the
+ * dependency to remove.
+ */
+CommandEntry makeDependencyRemoveEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "remove";
+    entry.spec.description = "Remove a dependency from scrap.toml";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.positional.push_back(
+        PositionalDef{ .name = "name", .description = "Dependency to remove", .required = true });
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyRemoveCommandHandler>();
+    };
+    return entry;
+}
+
+/**
  * Create the entry for "dependency fetch", which fetches the dependencies of
  * the project and builds nothing.
  */
@@ -565,10 +613,14 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
     // Dependency commands
     {
         auto dependency = makeCommandGroup("dependency", "Manage the dependencies of the project", "Dependency Commands");
+        dependency.subcommands.push_back(makeDependencyAddEntry());
+        dependency.subcommands.push_back(makeDependencyRemoveEntry());
         dependency.subcommands.push_back(makeDependencyUpdateEntry());
         dependency.subcommands.push_back(makeDependencyFetchEntry());
         entries.push_back(std::move(dependency));
         // Each is also a command of its own, as in "scrap update".
+        entries.push_back(makeDependencyAddEntry());
+        entries.push_back(makeDependencyRemoveEntry());
         entries.push_back(makeDependencyUpdateEntry());
         entries.push_back(makeDependencyFetchEntry());
     }

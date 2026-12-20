@@ -184,6 +184,7 @@ TEST(DependencyParserTest, ReportsASourceAnEntryCannotName)
     ASSERT_FALSE(notATable.has_value());
     EXPECT_EQ(describe(notATable.error()), "scrap.toml:1:16: error: dependencies: must be a table");
     EXPECT_EQ(faultOf("[dependencies]\n\"a/b\" = { path = \"p\" }\n"), "scrap.toml:5:9: error: dependencies.a/b: must not contain a path separator");
+    EXPECT_EQ(faultOf("[dependencies]\n\"\" = { path = \"p\" }\n"), "scrap.toml:5:6: error: dependencies: must not hold an empty name");
 }
 
 /**

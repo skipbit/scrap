@@ -46,6 +46,21 @@ TEST(StagedFileTest, ReplacesAFileAlreadyAtTheDestination)
     EXPECT_EQ(readWholeFile(destination), "new");
 }
 
+TEST(StagedFileTest, GivesTheDestinationThePermissionsSet)
+{
+    const TempDirectory temp;
+    const auto destination = temp.path() / "file";
+    const auto permissions = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+
+    auto staged = StagedFile::begin(destination);
+    ASSERT_TRUE(staged.has_value());
+    ASSERT_FALSE(staged->setPermissions(permissions).operator bool());
+    ASSERT_FALSE(staged->append("content").operator bool());
+    ASSERT_FALSE(staged->commit().operator bool());
+
+    EXPECT_EQ(std::filesystem::status(destination).permissions(), permissions);
+}
+
 TEST(StagedFileTest, LeavesNothingBehindUnlessCommitted)
 {
     const TempDirectory temp;

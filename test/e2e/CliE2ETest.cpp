@@ -7432,6 +7432,325 @@ TEST_F(CliE2ETest, LeavesTheLockfileWhenAnUpdateFails)
 
 namespace {
 
+/// A manifest with comments and spacing of its own, and one dependency.
+constexpr std::string_view CommentedManifest = "# the app\n[package]\nname    = \"app\" # short\nversion = \"0.1.0\"\n\n"
+                                               "[dependencies]\n# one that is here already\nlocal = { path = '../local' }\n\n# how to format\n[format]\nstyle = \"file\"\n";
+
+/**
+ * CommentedManifest with @p line after its last dependency.
+ */
+std::string withLine(const std::string& line)
+{
+    std::string text{ CommentedManifest };
+    const std::string last = "local = { path = '../local' }\n";
+    text.insert(text.find(last) + last.size(), line);
+    return text;
+}
+
+/// The manifest of the project local.
+constexpr std::string_view LocalManifest = "[package]\nname = \"local\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"local\"\n";
+
+/// How scrap.lock holds the project local.
+constexpr std::string_view LockedLocal = "\n[[dependency]]\nname = 'local'\npath = '../local'\n";
+
+}  // namespace
+
+/**
+ * An addition writes one line to scrap.toml and fixes the dependency in
+ * scrap.lock: the commit of a git repository, and the SHA-256 of an archive in
+ * both files, with no warning that it is missing. What is added builds.
+ */
+TEST_F(CliE2ETest, AddsDependenciesToTheManifest)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    const std::string archive = scrap::TestSupport::storedGz(tarBelow("arch-1", { { "scrap.toml", "[package]\nname = \"arch\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"arch\"\n" }, { "src/arch.cpp", "int arch() { return 0; }\n" } }));
+    scrap::TestSupport::HttpTestServer server({ { "/arch.tar.gz", scrap::TestSupport::answerWith(archive) } });
+    const std::string url = server.url("/arch.tar.gz");
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+
+    auto git = runScrap({ "add", "mylib", "--git", mylib.url(), "--branch", "main" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(git.exitedNormally) << git.stderrText;
+    EXPECT_EQ(git.exitCode, 0);
+    EXPECT_TRUE(git.stdoutText.empty()) << git.stdoutText;
+    EXPECT_EQ(git.stderrText, "Added 'local'\nAdded 'mylib' at " + commit.substr(0, 12) + "\n");
+    const std::string mylibLine = "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n";
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine(mylibLine));
+    const std::string lockedMylib = lockedGit("mylib", mylib, commit, "branch = 'main'");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + std::string{ LockedLocal } + lockedMylib);
+
+    commitMylib(mylib, "1");
+    auto fetched = runScrap({ "dependency", "add", "arch", "--url", url }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0);
+    EXPECT_EQ(fetched.stderrText, "Added 'arch'\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine(mylibLine + "arch = { url = \"" + url + "\", sha256 = \"" + sha256Of(archive) + "\" }\n"));
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n\n[[dependency]]\nhash = 'sha256:" + sha256Of(archive) + "'\nname = 'arch'\nurl = '" + url + "'\n" + std::string{ LockedLocal } + lockedMylib);
+    auto ran = runScrap({ "run", "--locked", "--offline" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(ran.exitCode, 0) << ran.stderrText;
+}
+
+/**
+ * A dependency that another one brought into scrap.lock keeps the commit it
+ * has there when the project declares it too.
+ */
+TEST_F(CliE2ETest, AddsADependencyOfAnotherAtItsCommit)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository core{ _root / "core.git" };
+    core.write("scrap.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"core\"\n");
+    core.write("src/core.cpp", "int core() { return 0; }\n");
+    core.commit();
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    commitMylib(mylib, "42", "[dependencies]\ncore = { git = \"" + core.url() + "\", branch = \"main\" }\n");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\" }\n");
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "fetch" }, {}, app, BuildTimeout).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+    core.write("src/core.cpp", "int core() { return 1; }\n");
+    core.commit();
+
+    auto added = runScrap({ "add", "core", "--git", core.url(), "--branch", "main" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(added.exitedNormally) << added.stderrText;
+    EXPECT_EQ(added.exitCode, 0);
+    EXPECT_EQ(added.stderrText, "Added 'core'\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+}
+
+/**
+ * A path is taken from where it was typed and written from the project root.
+ */
+TEST_F(CliE2ETest, AddsAPathFromWhereItIsTyped)
+{
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    writeFile("app/src/main.cpp", "int main() {}\n");
+
+    auto added = runScrap({ "add", "local", "--path", "../../local", "--public" }, {}, _root / "app" / "src");
+
+    ASSERT_TRUE(added.exitedNormally) << added.stderrText;
+    EXPECT_EQ(added.exitCode, 0) << added.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nlocal = { path = \"../local\", public = true }\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + std::string{ LockedLocal });
+}
+
+/**
+ * A dependency that nothing says how to build is added as a table, with a
+ * warning that tells what to write below it, and builds once that is there.
+ */
+TEST_F(CliE2ETest, AddsADependencyWhoseBuildIsYetToBeDefined)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository plain{ _root / "plain.git" };
+    plain.write("plain.cpp", "int plain() { return 0; }\n");
+    const std::string commit = plain.commit();
+    writeFile("app/scrap.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    writeFile("app/src/main.cpp", "int plain();\nint main() { return plain(); }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto added = runScrap({ "add", "plain", "--git", plain.url() }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(added.exitedNormally) << added.stderrText;
+    EXPECT_EQ(added.exitCode, 0);
+    EXPECT_NE(added.stderrText.find("Added 'plain' at " + commit.substr(0, 12) + "\nwarning: nothing says how to build the dependency 'plain': it has no scrap.toml or CMakeLists.txt\nnote: its files are at '"), std::string::npos) << added.stderrText;
+    EXPECT_NE(added.stderrText.find("hint: list its sources as src in [dependencies.plain.lib] of scrap.toml"), std::string::npos) << added.stderrText;
+    const std::string manifest = readFile("app/scrap.toml");
+    EXPECT_EQ(manifest, "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies.plain]\ngit = \"" + plain.url() + "\"\n");
+    EXPECT_NE(readFile("app/scrap.lock").find("commit = '" + commit + "'"), std::string::npos) << readFile("app/scrap.lock");
+
+    const std::string lockfile = readFile("app/scrap.lock");
+    writeFile("other/other.cpp", "int other() { return 0; }\n");
+    auto next = runScrap({ "add", "other", "--path", "../other" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(next.exitCode, 0);
+    EXPECT_TRUE(next.stderrText.starts_with("Added 'other'\nwarning: nothing says how to build the dependency 'other'")) << next.stderrText;
+    EXPECT_EQ(next.stderrText.find("'plain'"), std::string::npos) << next.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), manifest + "\n[dependencies.other]\npath = \"../other\"\n");
+
+    auto removed = runScrap({ "remove", "other" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(removed.exitCode, 0);
+    EXPECT_EQ(removed.stderrText, "Removed 'other'\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), manifest);
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    writeFile("app/scrap.toml", manifest + "\n[dependencies.plain.lib]\nsrc = [\"plain.cpp\"]\n");
+    auto ran = runScrap({ "run", "--locked", "--offline" }, { realCompiler() }, app, BuildTimeout);
+
+    EXPECT_EQ(ran.exitCode, 0) << ran.stderrText;
+}
+
+/**
+ * A dependency that another one gives a definition is not added without it,
+ * and the way to add it is told.
+ */
+TEST_F(CliE2ETest, TellsHowToAddADependencyBuiltByAnother)
+{
+    writeFile("plain/plain.cpp", "int plain() { return 0; }\n");
+    writeFile("local/scrap.toml", std::string{ LocalManifest } + "\n[dependencies.plain]\npath = \"../plain\"\n\n[dependencies.plain.lib]\nsrc = [\"plain.cpp\"]\n");
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    const std::filesystem::path app = _root / "app";
+
+    auto failed = runScrap({ "add", "plain", "--path", "../plain" }, {}, app);
+
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.stderrText.starts_with("error: two declarations build the dependency 'plain' differently: ")) << failed.stderrText;
+    EXPECT_TRUE(failed.stderrText.ends_with("\nnote: this command writes no such keys; declare 'plain' in scrap.toml by hand to give them\n")) << failed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
+}
+
+/**
+ * A removal takes out the line and the tables of a dependency, and from
+ * scrap.lock what no other dependency uses. A comment above it stays and is
+ * told, and the commits of the others stay.
+ */
+TEST_F(CliE2ETest, RemovesDependenciesFromTheManifest)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository core{ _root / "core.git" };
+    core.write("scrap.toml", "[package]\nname = \"core\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"core\"\n");
+    core.write("src/core.cpp", "int core() { return 0; }\n");
+    core.commit();
+    const std::string usesCore = "[dependencies.core]\ngit = \"" + core.url() + "\" # below\n";
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42", usesCore);
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    const std::string mylibLine = "# for the answer\nmylib = { git = \"" + mylib.url() + "\" } # 42\n";
+    writeFile("app/scrap.toml", withLine(mylibLine) + "\n# the core of it\n" + usesCore);
+    writeFile("app/src/main.cpp", "int main() {}\n");
+    const std::filesystem::path app = _root / "app";
+    auto fetched = runScrap({ "fetch" }, {}, app, BuildTimeout);
+    ASSERT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    const std::string lockfile = readFile("app/scrap.lock");
+    commitMylib(mylib, "1", usesCore);
+
+    auto used = runScrap({ "dependency", "remove", "core" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(used.exitedNormally) << used.stderrText;
+    EXPECT_EQ(used.exitCode, 0);
+    EXPECT_TRUE(used.stdoutText.empty()) << used.stdoutText;
+    EXPECT_EQ(used.stderrText, "Removed 'core' from scrap.toml; another dependency still uses it\nnote: the comment next to it is kept, at scrap.toml:16; remove it if it is about 'core' alone\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine(mylibLine) + "\n# the core of it\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    auto indirect = runScrap({ "remove", "core" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(indirect.exitCode, 1);
+    EXPECT_EQ(indirect.stderrText, "error: scrap.toml has no dependency 'core'\nhint: it is a dependency of another one; remove that one, which takes it along\n");
+
+    auto removed = runScrap({ "remove", "mylib" }, {}, app / "src", BuildTimeout);
+
+    ASSERT_TRUE(removed.exitedNormally) << removed.stderrText;
+    EXPECT_EQ(removed.exitCode, 0);
+    EXPECT_EQ(removed.stderrText, "Removed 'core'\nRemoved 'mylib'\nnote: the comment next to it is kept, at scrap.toml:9; remove it if it is about 'mylib' alone\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), withLine("# for the answer\n") + "\n# the core of it\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + std::string{ LockedLocal });
+
+    auto last = runScrap({ "remove", "local" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(last.exitCode, 0);
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+    EXPECT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+}
+
+/**
+ * A removal that fails, for a name the manifest does not declare or another
+ * dependency that cannot be read, leaves both files as they were.
+ */
+TEST_F(CliE2ETest, LeavesBothFilesWhenARemovalFails)
+{
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("local/src/local.cpp", "int local() { return 0; }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "fetch" }, {}, app).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+
+    auto unknown = runScrap({ "remove", "nosuch" }, {}, app);
+
+    EXPECT_EQ(unknown.exitCode, 1);
+    EXPECT_EQ(unknown.stderrText, "error: scrap.toml has no dependency 'nosuch'\nhint: name one that [dependencies] declares\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
+
+    const std::string broken = withLine("gone = { path = '../gone' }\n");
+    writeFile("app/scrap.toml", broken);
+    auto failed = runScrap({ "remove", "local" }, {}, app);
+
+    EXPECT_EQ(failed.exitCode, 1);
+    EXPECT_TRUE(failed.stderrText.starts_with("error: cannot read the dependency 'gone' of 'app'")) << failed.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), broken);
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    auto mended = runScrap({ "remove", "gone" }, {}, app);
+
+    EXPECT_EQ(mended.exitCode, 0);
+    EXPECT_EQ(mended.stderrText, "Removed 'gone'\n");
+    EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest);
+}
+
+/**
+ * An addition that fails leaves both files as they were: for a name already
+ * there, a source that cannot be fetched, one that cannot be declared, and a
+ * dependency of the one added that cannot be read.
+ */
+TEST_F(CliE2ETest, LeavesBothFilesWhenAnAdditionFails)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    writeFile("local/scrap.toml", LocalManifest);
+    writeFile("broken/scrap.toml", "[package]\nname = \"broken\"\nversion = \"0.1.0\"\n\n[[lib]]\nname = \"broken\"\n\n[dependencies]\ngone = { path = \"../gone\" }\n");
+    writeFile("app/scrap.toml", CommentedManifest);
+    writeFile("app/src/main.cpp", "int main() {}\n");
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "fetch" }, {}, app).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+    const std::vector<std::pair<std::vector<std::string>, std::string>> failures{
+        { { "local", "--path", "../other" }, "error: the project already has a dependency 'local'\nhint: to take it from another place, change it in scrap.toml\n" },
+        { { "gone", "--git", "file://" + (_root / "gone.git").string() }, "error: cannot fetch the dependency 'gone' of 'app' from 'file://" },
+        { { "gone", "--git", "../gone.git" }, "error: cannot add the dependency 'gone': dependencies.gone.git must be the URL of a repository" },
+        { { "", "--path", "../other" }, "error: cannot add the dependency '': dependencies must not hold an empty name\n" },
+        { { "broken", "--path", "../broken" }, "error: cannot read the dependency 'gone' of 'broken' at '../gone'" },
+    };
+
+    for (const auto& [arguments, report] : failures) {
+        std::vector<std::string> command{ "add" };
+        command.insert(command.end(), arguments.begin(), arguments.end());
+        auto failed = runScrap(command, {}, app, BuildTimeout);
+
+        ASSERT_TRUE(failed.exitedNormally) << failed.stderrText;
+        EXPECT_EQ(failed.exitCode, 1) << report;
+        EXPECT_TRUE(failed.stderrText.starts_with(report)) << failed.stderrText;
+        EXPECT_EQ(readFile("app/scrap.toml"), CommentedManifest) << report;
+        EXPECT_EQ(readFile("app/scrap.lock"), lockfile) << report;
+    }
+
+    const std::string broken = withLine("gone = { path = '../gone' }\n");
+    writeFile("app/scrap.toml", broken);
+    auto another = runScrap({ "add", "other", "--path", "../other" }, {}, app);
+    EXPECT_EQ(another.exitCode, 1);
+    EXPECT_TRUE(another.stderrText.starts_with("error: cannot read the dependency 'gone' of 'app'")) << another.stderrText;
+    EXPECT_EQ(readFile("app/scrap.toml"), broken);
+
+    auto unnamed = runScrap({ "add", "x" }, {}, app);
+    EXPECT_EQ(unnamed.exitCode, 2) << unnamed.stderrText;
+    writeFile("app/scrap.toml", "dependencies = { local = { path = '../local' } }\n[package]\nname = 'app'\nversion = '0.1.0'\n");
+    auto inlined = runScrap({ "add", "other", "--path", "../other" }, {}, app);
+    EXPECT_EQ(inlined.exitCode, 1);
+    EXPECT_TRUE(inlined.stderrText.starts_with("error: cannot edit the dependencies in scrap.toml")) << inlined.stderrText;
+}
+
+namespace {
+
 /// A CMake project that installs the static library mine from its target
 /// mylib, whose debug library has another name.
 constexpr std::string_view MylibCmakeLists = "cmake_minimum_required(VERSION 3.15)\n"

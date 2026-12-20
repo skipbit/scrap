@@ -116,13 +116,10 @@ std::expected<std::optional<std::string>, Project::SourceNotObtained> expectedSh
 }
 
 /**
- * The archive @p stored, as the dependency of @p request.
+ * The archive @p stored, as that of a dependency.
  */
-Project::UnpackedArchive unpacked(const Project::DependencyRequest& request, const Project::UrlSource& source, const Store::StoredUrl& stored)
+Project::UnpackedArchive unpacked(const Store::StoredUrl& stored)
 {
-    if (! source.sha256.has_value()) {
-        std::cerr << missingHashWarning(request, source, stored.sha256);
-    }
     return { .root = Store::dependencyRoot(stored.directory), .sha256 = stored.sha256 };
 }
 
@@ -150,7 +147,7 @@ std::expected<Project::UnpackedArchive, Project::SourceNotObtained> obtainArchiv
         if (! held.has_value()) {
             return std::unexpected(needsNetwork(NotHeld));
         }
-        return unpacked(request, source, *held);
+        return unpacked(*held);
     }
     const bool fromLockfile = ! source.sha256.has_value() && lockedSha256.has_value();
     const auto stored = Store::obtainUrl(Store::UrlStoreRequest{ .scrapHome = *env.scrapHome,
@@ -165,7 +162,7 @@ std::expected<Project::UnpackedArchive, Project::SourceNotObtained> obtainArchiv
     if (! stored.has_value()) {
         return std::unexpected(describeStoreFailure(stored.error()));
     }
-    return unpacked(request, source, *stored);
+    return unpacked(*stored);
 }
 
 /**
@@ -305,10 +302,24 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
 
 }  // anonymous namespace
 
+std::expected<std::string, Project::SourceNotObtained> obtainArchiveSha256(const RuntimeEnvironment& env,
+                                                                           const Project::Lockfile& lockfile,
+                                                                           const Project::DependencyRequest& request,
+                                                                           const Project::UrlSource& source)
+{
+    return obtainArchive(env, lockfile, request, source, DependencyOptions{}).transform([](Project::UnpackedArchive archive) {
+        return std::move(archive.sha256);
+    });
+}
+
 Project::SourceObtainers sourceObtainersFor(const RuntimeEnvironment& env, const Project::Lockfile& lockfile, const DependencyOptions& options)
 {
     return { .archive = [env, lockfile, options](const Project::DependencyRequest& request, const Project::UrlSource& source) {
-        return obtainArchive(env, lockfile, request, source, options);
+        auto archive = obtainArchive(env, lockfile, request, source, options);
+        if (archive.has_value() && ! source.sha256.has_value()) {
+            std::cerr << missingHashWarning(request, source, archive->sha256);
+        }
+        return archive;
     }, .commit = [env, lockfile, options](const Project::DependencyRequest& request, const Project::GitSource& source) {
         return obtainCommit(env, lockfile, request, source, options);
     } };

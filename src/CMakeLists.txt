@@ -130,6 +130,7 @@ add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/FormattedFiles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/LanguageStandard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/Lockfile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestEdit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestError.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestFields.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/ManifestParser.cpp
@@ -321,7 +322,12 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CompilerChoice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyAddCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyEditText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyRemoveCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencySourceOptions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ManifestChange.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyWarnings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/GitStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainNaming.cpp
@@ -347,6 +353,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyFetch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyFetchCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyResolution.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/EditedResolution.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
