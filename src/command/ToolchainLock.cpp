@@ -29,8 +29,6 @@ namespace scrap::Command {
 
 namespace {
 
-using DigestsByHost = std::map<std::string, std::string>;
-
 /**
  * What scrap.lock holds for the compiler found on the system.
  */
@@ -95,9 +93,8 @@ bool isSameBuild(const Project::LockedToolchain& one, const Project::LockedToolc
     if (! host.has_value() || (one.name != other.name)) {
         return false;
     }
-    const auto ofOne = one.digests.find(host->directoryName());
-    const auto ofOther = other.digests.find(host->directoryName());
-    return (ofOne != one.digests.end()) && (ofOther != other.digests.end()) && (ofOne->second == ofOther->second);
+    const auto ofOne = digestForHost(one, host->directoryName());
+    return ofOne.has_value() && (ofOne == digestForHost(other, host->directoryName()));
 }
 
 /**
@@ -119,22 +116,45 @@ std::expected<Project::LockedToolchain, std::string> lockedInstalled(const Runti
     }
     const std::string hostName = host->directoryName();
     if (fixed == nullptr) {
-        Project::LockedToolchain locked{ .name = name, .digests = digestsInSavedIndex(env, *host, toolchain.name) };
-        locked.digests.insert_or_assign(hostName, *installed);
-        return locked;
+        return firstLock(name, digestsInSavedIndex(env, *host, toolchain.name), hostName, *installed);
     }
-    Project::LockedToolchain locked = *fixed;
-    const auto [held, added] = locked.digests.emplace(hostName, *installed);
-    if (! added && (held->second != *installed)) {
+    const auto kept = keptLock(*fixed, hostName, *installed);
+    if (! kept.has_value()) {
         const DigestsByHost listed = digestsInSavedIndex(env, *host, toolchain.name);
         const auto inIndex = listed.find(hostName);
-        const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == held->second);
-        return std::unexpected(renderNotTheLockedBuild(name, *installed, held->second, canBeInstalled));
+        const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == kept.error());
+        return std::unexpected(renderNotTheLockedBuild(name, *installed, kept.error(), canBeInstalled));
     }
-    return locked;
+    return *kept;
 }
 
 }  // anonymous namespace
+
+std::optional<std::string> digestForHost(const Project::LockedToolchain& toolchain, const std::string& hostName)
+{
+    const auto found = toolchain.digests.find(hostName);
+    if (found == toolchain.digests.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
+Project::LockedToolchain firstLock(std::string name, DigestsByHost indexDigests, const std::string& hostName, const std::string& installedDigest)
+{
+    indexDigests.insert_or_assign(hostName, installedDigest);
+    return Project::LockedToolchain{ .name = std::move(name), .digests = std::move(indexDigests) };
+}
+
+std::expected<Project::LockedToolchain, std::string> keptLock(const Project::LockedToolchain& fixed, const std::string& hostName, const std::string& installedDigest)
+{
+    const auto held = digestForHost(fixed, hostName);
+    if (held.has_value() && (*held != installedDigest)) {
+        return std::unexpected(*held);
+    }
+    Project::LockedToolchain kept = fixed;
+    kept.digests.emplace(hostName, installedDigest);
+    return kept;
+}
 
 std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToLock(const RuntimeEnvironment& env,
                                                                                     const std::optional<Project::LockedToolchain>& fixed,

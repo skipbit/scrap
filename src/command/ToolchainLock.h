@@ -5,10 +5,38 @@
 #include "project/Lockfile.h"
 
 #include <expected>
+#include <map>
 #include <optional>
 #include <string>
 
 namespace scrap::Command {
+
+/// The digests of a toolchain archive by OS and architecture, such as linux-x86_64.
+using DigestsByHost = std::map<std::string, std::string>;
+
+/**
+ * @brief The digest @p toolchain fixes for the host @p hostName, or nothing
+ *        when it fixes none for it.
+ */
+[[nodiscard]] std::optional<std::string> digestForHost(const Project::LockedToolchain& toolchain, const std::string& hostName);
+
+/**
+ * @brief The toolchain @p name as scrap.lock first fixes it: the digests of
+ *        @p indexDigests, with @p installedDigest for @p hostName in place of
+ *        the one the index has for it.
+ */
+[[nodiscard]] Project::LockedToolchain firstLock(std::string name, DigestsByHost indexDigests, const std::string& hostName, const std::string& installedDigest);
+
+/**
+ * @brief @p fixed as scrap.lock goes on to fix it with the installed build,
+ *        which only gains the digest for @p hostName when it has none.
+ *
+ * @return The toolchain, or the digest @p fixed holds for @p hostName when it
+ *         is not @p installedDigest.
+ */
+[[nodiscard]] std::expected<Project::LockedToolchain, std::string> keptLock(const Project::LockedToolchain& fixed,
+                                                                            const std::string& hostName,
+                                                                            const std::string& installedDigest);
 
 /**
  * @brief The toolchain scrap.lock is to hold after a build with @p chosen.

@@ -108,3 +108,37 @@ TEST(ToolchainSpecifierTest, VersionMatchesItsSeries)
     EXPECT_FALSE(specifier.matches("gcc", version("150.1.0")));
     EXPECT_FALSE(specifier.matches("llvm", version("15.2.0")));
 }
+
+/**
+ * An exact version matches itself alone, and not the versions of the series
+ * it starts.
+ */
+TEST(ToolchainSpecifierTest, ExactVersionMatchesItselfAlone)
+{
+    const ToolchainSpecifier specifier{ .family = "gcc", .version = version("15.2"), .exact = true };
+
+    EXPECT_TRUE(specifier.matches("gcc", version("15.2")));
+    EXPECT_FALSE(specifier.matches("gcc", version("15.2.0")));
+    EXPECT_FALSE(specifier.matches("gcc", version("15.2.1")));
+}
+
+/**
+ * A version that is not exact also matches the versions of its series.
+ */
+TEST(ToolchainSpecifierTest, VersionThatIsNotExactMatchesItsSeries)
+{
+    const ToolchainSpecifier specifier{ .family = "gcc", .version = version("15.2"), .exact = false };
+
+    EXPECT_TRUE(specifier.matches("gcc", version("15.2")));
+    EXPECT_TRUE(specifier.matches("gcc", version("15.2.0")));
+}
+
+/**
+ * An exact version of another family matches nothing.
+ */
+TEST(ToolchainSpecifierTest, ExactVersionOfAnotherFamilyDoesNotMatch)
+{
+    const ToolchainSpecifier specifier{ .family = "gcc", .version = version("15.2"), .exact = true };
+
+    EXPECT_FALSE(specifier.matches("llvm", version("15.2")));
+}
