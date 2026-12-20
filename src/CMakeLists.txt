@@ -345,6 +345,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DefaultVersionRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyDiagnostic.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyFetch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyResolution.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalMetadataProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp

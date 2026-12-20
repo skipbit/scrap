@@ -1,0 +1,58 @@
+#include "command/DependencyResolution.h"
+
+#include "command/DependencyDiagnostic.h"
+#include "command/DependencyFetch.h"
+#include "command/DependencyOptions.h"
+#include "command/RuntimeEnvironment.h"
+#include "project/DependencyGraph.h"
+#include "project/Lockfile.h"
+#include "project/ProjectLoader.h"
+
+#include <expected>  // IWYU pragma: keep
+#include <iostream>
+#include <system_error>
+#include <utility>
+
+namespace scrap::Command {
+
+std::expected<Project::Lockfile, int> readLockfile(const Project::LoadedProject& project)
+{
+    auto loaded = Project::loadLockfile(project.root);
+    if (! loaded.has_value()) {
+        std::cerr << renderLockfileError(loaded.error());
+        return std::unexpected(1);
+    }
+    return std::move(*loaded).value_or(Project::Lockfile{});
+}
+
+std::expected<DependencyResolution, int> resolveDependencies(const RuntimeEnvironment& env,
+                                                             const Project::LoadedProject& project,
+                                                             const Project::Lockfile& fixed,
+                                                             const DependencyOptions& options)
+{
+    auto graph = Project::resolveDependencyGraph(project.root, project.manifest, sourceObtainersFor(env, fixed, options));
+    if (! graph.has_value()) {
+        std::cerr << renderDependencyGraphError(graph.error());
+        return std::unexpected(1);
+    }
+    Project::Lockfile lockfile = Project::lockfileOf(*graph);
+    if (options.locked && (lockfile != fixed)) {
+        std::cerr << renderLockfileOutdated(fixed, lockfile);
+        return std::unexpected(1);
+    }
+    return DependencyResolution{ .graph = std::move(*graph), .lockfile = std::move(lockfile) };
+}
+
+std::expected<void, int> writeLockfile(const Project::LoadedProject& project, const Project::Lockfile& lockfile, const DependencyOptions& options)
+{
+    if (options.locked) {
+        return {};
+    }
+    if (const std::error_code stored = Project::storeLockfile(project.root, lockfile); stored) {
+        std::cerr << renderLockfileWriteFailure(stored);
+        return std::unexpected(1);
+    }
+    return {};
+}
+
+}  // namespace scrap::Command
