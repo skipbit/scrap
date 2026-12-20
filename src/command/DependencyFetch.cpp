@@ -302,19 +302,13 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
 
 }  // anonymous namespace
 
-std::expected<Project::FetchedContent, Project::SourceNotObtained> obtainContent(const RuntimeEnvironment& env,
-                                                                                 const Project::Lockfile& lockfile,
-                                                                                 const Project::DependencyRequest& request,
-                                                                                 const Project::RemoteSource& source)
+std::expected<std::string, Project::SourceNotObtained> obtainArchiveSha256(const RuntimeEnvironment& env,
+                                                                           const Project::Lockfile& lockfile,
+                                                                           const Project::DependencyRequest& request,
+                                                                           const Project::UrlSource& source)
 {
-    if (const auto* url = std::get_if<Project::UrlSource>(&source); url != nullptr) {
-        return obtainArchive(env, lockfile, request, *url, DependencyOptions{}).transform([url](Project::UnpackedArchive archive) {
-            return Project::FetchedContent{ Project::FetchedArchive{ .url = url->url, .sha256 = std::move(archive.sha256) } };
-        });
-    }
-    const auto& git = std::get<Project::GitSource>(source);
-    return obtainCommit(env, lockfile, request, git, DependencyOptions{}).transform([&git](Project::StoredCommit stored) {
-        return Project::FetchedContent{ Project::FetchedCommit{ .source = git, .commit = std::move(stored.commit) } };
+    return obtainArchive(env, lockfile, request, source, DependencyOptions{}).transform([](Project::UnpackedArchive archive) {
+        return std::move(archive.sha256);
     });
 }
 

@@ -6,26 +6,27 @@
 #include "project/Lockfile.h"
 
 #include <expected>  // IWYU pragma: keep
+#include <string>
 
 namespace scrap::Command {
 
 /**
- * @brief Obtain what @p source holds, to declare it as a dependency.
+ * @brief Obtain the archive at @p source, to declare it as a dependency.
  *
- * The commit and the hash are those the lockfile fixes for the same name and
- * source, if any, and what the source holds now otherwise. Both are kept in
- * the store below the scrap home.
+ * The archive is the one the lockfile fixes for the same name and URL, if any,
+ * and what the URL serves now otherwise. It is kept in the store below the
+ * scrap home.
  *
  * @param env The environment of the command.
  * @param lockfile What scrap.lock holds; nothing fixed when there is none.
  * @param request The dependency to be declared.
- * @param source Where it is fetched from.
- * @return The archive with its hash, or the commit with its id.
+ * @param source Where its archive is fetched from.
+ * @return The SHA-256 of the archive.
  */
-[[nodiscard]] std::expected<Project::FetchedContent, Project::SourceNotObtained> obtainContent(const RuntimeEnvironment& env,
-                                                                                               const Project::Lockfile& lockfile,
-                                                                                               const Project::DependencyRequest& request,
-                                                                                               const Project::RemoteSource& source);
+[[nodiscard]] std::expected<std::string, Project::SourceNotObtained> obtainArchiveSha256(const RuntimeEnvironment& env,
+                                                                                         const Project::Lockfile& lockfile,
+                                                                                         const Project::DependencyRequest& request,
+                                                                                         const Project::UrlSource& source);
 
 /**
  * @brief What obtains each fetched dependency from the store below the scrap

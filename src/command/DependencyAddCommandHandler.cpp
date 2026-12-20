@@ -61,36 +61,37 @@ std::expected<EditedManifest, int> declared(const Project::LoadedProject& projec
 }
 
 /**
- * Fetch @p dependency, when it is fetched, and state what it is: the SHA-256
- * of an archive in @p dependency, and a commit in @p lockfile. The failure is
- * reported on standard error, and its exit code (1) returned.
+ * The SHA-256 of the archive at @p url, which is the source of the dependency
+ * @p name of the project @p projectName, or the exit code (1) of the failure
+ * reported on standard error.
  */
-std::expected<void, int> fix(const RuntimeEnvironment& env, const std::string& projectName, Project::NewDependency& dependency, Project::Lockfile& lockfile)
+std::expected<std::string, int> sha256Of(const RuntimeEnvironment& env,
+                                         const std::string& projectName,
+                                         const std::string& name,
+                                         const Project::UrlSource& url,
+                                         const Project::Lockfile& lockfile)
 {
-    Project::DependencyRequest request{ .name = dependency.name, .requiredBy = projectName, .path = {}, .remote = std::nullopt };
-    if (const auto* git = std::get_if<Project::GitSource>(&dependency.source); git != nullptr) {
-        request.remote = *git;
-    } else if (const auto* url = std::get_if<Project::UrlSource>(&dependency.source); url != nullptr) {
-        request.remote = *url;
-    }
-    if (! request.remote.has_value()) {
-        return {};
-    }
-    auto content = obtainContent(env, lockfile, request, *request.remote);
-    if (! content.has_value()) {
-        std::cerr << renderDependencyGraphError(Project::DependencyNotFetched{ .request = std::move(request), .failure = std::move(content.error()) });
+    Project::DependencyRequest request{ .name = name, .requiredBy = projectName, .path = {}, .remote = url };
+    auto sha256 = obtainArchiveSha256(env, lockfile, request, url);
+    if (! sha256.has_value()) {
+        std::cerr << renderDependencyGraphError(Project::DependencyNotFetched{ .request = std::move(request), .failure = std::move(sha256.error()) });
         return std::unexpected(1);
     }
-    if (const auto* archive = std::get_if<Project::FetchedArchive>(&*content); archive != nullptr) {
-        dependency.source = Project::UrlSource{ .url = archive->url, .sha256 = archive->sha256 };
-        return {};
+    return std::move(*sha256);
+}
+
+/**
+ * @p manifest with an empty definition for the dependency @p name. It stands
+ * in for the one to be written by hand, which settles nothing that scrap.lock
+ * holds, while the dependencies are resolved.
+ */
+Project::Manifest withDefinitionToCome(Project::Manifest manifest, const std::string& name)
+{
+    const auto dependency = std::ranges::find(manifest.dependencies, name, &Project::Dependency::name);
+    if (dependency != manifest.dependencies.end()) {
+        dependency->definition = Project::LibraryDefinition{};
     }
-    const auto& commit = std::get<Project::FetchedCommit>(*content);
-    std::erase_if(lockfile.dependencies, [&dependency](const Project::LockedDependency& locked) {
-        return locked.name == dependency.name;
-    });
-    lockfile.dependencies.push_back({ .name = dependency.name, .source = Project::LockedGit{ .source = commit.source, .commit = commit.commit } });
-    return {};
+    return manifest;
 }
 
 /**
@@ -130,19 +131,23 @@ std::expected<Addition, int> resolveWith(const RuntimeEnvironment& env,
 {
     const std::string& projectName = project.manifest.package.name;
     // What cannot be declared is reported before anything is fetched for it.
-    if (const auto edited = declared(project, text, dependency); ! edited.has_value()) {
-        return std::unexpected(edited.error());
-    }
-    Project::Lockfile fixed = before;
-    if (const auto known = fix(env, projectName, dependency, fixed); ! known.has_value()) {
-        return std::unexpected(known.error());
-    }
     auto edited = declared(project, text, dependency);
     if (! edited.has_value()) {
         return std::unexpected(edited.error());
     }
+    if (const auto* url = std::get_if<Project::UrlSource>(&dependency.source); url != nullptr) {
+        auto sha256 = sha256Of(env, projectName, dependency.name, *url, before);
+        if (! sha256.has_value()) {
+            return std::unexpected(sha256.error());
+        }
+        dependency.source = Project::UrlSource{ .url = url->url, .sha256 = std::move(*sha256) };
+        edited = declared(project, text, dependency);
+        if (! edited.has_value()) {
+            return std::unexpected(edited.error());
+        }
+    }
 
-    const Project::SourceObtainers obtainers = sourceObtainersFor(env, fixed, DependencyOptions{});
+    const Project::SourceObtainers obtainers = sourceObtainersFor(env, before, DependencyOptions{});
     auto graph = Project::resolveDependencyGraph(project.root, edited->manifest, obtainers);
     auto withoutBuild = graph.has_value() ? std::nullopt : requestWithoutBuild(graph.error(), dependency.name, projectName);
     if (withoutBuild.has_value()) {
@@ -151,9 +156,7 @@ std::expected<Addition, int> resolveWith(const RuntimeEnvironment& env,
         if (! edited.has_value()) {
             return std::unexpected(edited.error());
         }
-        // The definition to be written by hand settles nothing that scrap.lock holds.
-        std::ranges::find(edited->manifest.dependencies, dependency.name, &Project::Dependency::name)->definition = Project::LibraryDefinition{};
-        graph = Project::resolveDependencyGraph(project.root, edited->manifest, obtainers);
+        graph = Project::resolveDependencyGraph(project.root, withDefinitionToCome(edited->manifest, dependency.name), obtainers);
     }
     if (! graph.has_value()) {
         std::cerr << renderDependencyGraphError(graph.error());
