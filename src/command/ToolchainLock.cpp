@@ -13,7 +13,9 @@
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
 #include "toolchain/InstalledToolchain.h"
+#include "toolchain/ToolchainChoice.h"
 #include "toolchain/ToolchainIndex.h"
+#include "toolchain/ToolchainSpecifier.h"
 
 #include <algorithm>
 #include <expected>  // IWYU pragma: keep
@@ -21,12 +23,21 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 
 namespace scrap::Command {
 
 namespace {
 
 using DigestsByHost = std::map<std::string, std::string>;
+
+/**
+ * What scrap.lock holds for the compiler found on the system.
+ */
+Project::LockedToolchain lockedSystem()
+{
+    return Project::LockedToolchain{ .name = "system", .digests = {} };
+}
 
 /**
  * @p integrity, a digest or a SHA-256, as a digest; nothing when it is
@@ -73,6 +84,20 @@ DigestsByHost digestsInSavedIndex(const RuntimeEnvironment& env, const Toolchain
         }
     }
     return digests;
+}
+
+/**
+ * Whether @p one and @p other fix the same build of a toolchain for this host.
+ */
+bool isSameBuild(const Project::LockedToolchain& one, const Project::LockedToolchain& other)
+{
+    const auto host = Toolchain::hostEnvironment();
+    if (! host.has_value() || (one.name != other.name)) {
+        return false;
+    }
+    const auto ofOne = one.digests.find(host->directoryName());
+    const auto ofOther = other.digests.find(host->directoryName());
+    return (ofOne != one.digests.end()) && (ofOther != other.digests.end()) && (ofOne->second == ofOther->second);
 }
 
 /**
@@ -129,10 +154,37 @@ std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToL
         break;
     }
     if (! chosen.toolchain.has_value()) {
-        return Project::LockedToolchain{ .name = "system", .digests = {} };
+        return lockedSystem();
     }
     const bool isFixed = (*chosen.source == ChoiceSource::FixedProject) && fixed.has_value();
     return lockedInstalled(env, isFixed ? &*fixed : nullptr, *chosen.toolchain);
+}
+
+std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const RuntimeEnvironment& env,
+                                                                           const std::string& named,
+                                                                           const std::optional<Project::LockedToolchain>& fixed)
+{
+    const auto choice = Toolchain::parseToolchainChoice(named);
+    if (! choice.has_value()) {
+        return std::unexpected(renderNotASpecifier(named, choice.error()));
+    }
+    const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice);
+    if (specifier == nullptr) {
+        return lockedSystem();
+    }
+    const auto scrapHome = requireScrapHome(env);
+    if (! scrapHome.has_value()) {
+        return std::unexpected(scrapHome.error());
+    }
+    const auto newest = Toolchain::findInstalledToolchainForHost(*scrapHome, *specifier);
+    if (! newest.has_value()) {
+        return std::unexpected(renderInstalledToolchainFault(named, ToolchainNamedIn::Project, newest.error()));
+    }
+    auto locked = lockedInstalled(env, nullptr, ToolchainInUse{ .name = { .family = newest->family, .version = newest->version }, .integrity = newest->ingotIntegrity });
+    if (locked.has_value() && fixed.has_value() && isSameBuild(*locked, *fixed)) {
+        locked->digests.insert(fixed->digests.begin(), fixed->digests.end());
+    }
+    return locked;
 }
 
 }  // namespace scrap::Command

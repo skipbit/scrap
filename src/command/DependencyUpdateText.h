@@ -26,8 +26,19 @@ namespace scrap::Command {
 [[nodiscard]] std::optional<std::string> renderUpdateRefusal(std::string_view name, const Project::Lockfile& before, const Project::DependencyGraph& graph);
 
 /**
- * @brief Tell what an update changes in scrap.lock, a line for each
- *        dependency, or that it changes nothing.
+ * @brief Describe that dependencies and the toolchain cannot be updated at
+ *        once.
+ */
+[[nodiscard]] std::string renderToolchainUpdatedAlone();
+
+/**
+ * @brief Describe that the project names no toolchain to update.
+ */
+[[nodiscard]] std::string renderNoToolchainToUpdate();
+
+/**
+ * @brief Tell what an update changes in scrap.lock, a line for the toolchain
+ *        and for each dependency, or that it changes nothing.
  *
  * @param before What scrap.lock held.
  * @param after What it holds now.

@@ -30,4 +30,23 @@ namespace scrap::Command {
                                                                                                   const std::optional<Project::LockedToolchain>& fixed,
                                                                                                   const ChosenCompiler& chosen);
 
+/**
+ * @brief The toolchain scrap.lock is to hold once the project moves on to the
+ *        newest installed version @p named, its [toolchain] name, names.
+ *
+ * SCRAP_TOOLCHAIN is passed over, and nothing is fetched or installed. The
+ * digests for other OSes and architectures come from the saved copy of the
+ * index. Those of @p fixed that the copy lacks are kept as long as the
+ * installed build is the one fixed.
+ *
+ * @param env The environment of the command.
+ * @param named The [toolchain] name.
+ * @param fixed The toolchain scrap.lock holds, if any.
+ * @return The toolchain, or the error and hint lines for one that is not
+ *         installed or records no digest.
+ */
+[[nodiscard]] std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const RuntimeEnvironment& env,
+                                                                                         const std::string& named,
+                                                                                         const std::optional<Project::LockedToolchain>& fixed);
+
 }  // namespace scrap::Command

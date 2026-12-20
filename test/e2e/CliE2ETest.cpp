@@ -4363,6 +4363,72 @@ TEST_F(CliE2ETest, BuildStopsWhenAnotherBuildOfTheToolchainIsFixed)
 }
 
 /**
+ * An update of the toolchain moves scrap.lock to the newest installed version
+ * the project names, whatever SCRAP_TOOLCHAIN says, and nothing else there.
+ */
+TEST_F(CliE2ETest, UpdatesTheFixedToolchainAlone)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    installWorkingToolchain("gcc", "15.3.0");
+    installWorkingToolchain("gcc", "16.1.0");
+    const std::string mylib = "\n[[dependency]]\nname = 'mylib'\npath = '../mylib'\n";
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", DigestOfInstalled) + mylib);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto moved = runScrap({ "update", "--toolchain" }, { "SCRAP_TOOLCHAIN=gcc@16" }, hello);
+    EXPECT_EQ(moved.exitCode, 0);
+    EXPECT_EQ(moved.stderrText, "Updated the toolchain from 'gcc@15.2.0' to 'gcc@15.3.0'\n");
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.3.0", DigestOfInstalled) + mylib);
+
+    auto again = runScrap({ "dependency", "update", "--toolchain" }, {}, hello);
+    EXPECT_EQ(again.exitCode, 0);
+    EXPECT_EQ(again.stderrText, "Nothing to update: scrap.lock is up to date\n");
+
+    const std::string fromElsewhere = lockOf("gcc@15.3.0", DigestOfInstalled) + "other-host = '" + std::string{ DigestOfInstalled } + "'\n" + mylib;
+    writeFile("hello/scrap.lock", fromElsewhere);
+    ASSERT_EQ(runScrap({ "update", "--toolchain" }, {}, hello).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), fromElsewhere);
+
+    recordDigest("gcc", "15.3.0", std::string(64, '2'));
+    auto rebuilt = runScrap({ "update", "--toolchain" }, {}, hello);
+    EXPECT_EQ(rebuilt.stderrText, "Updated the digests of the toolchain 'gcc@15.3.0'\n");
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.3.0", "sha256:" + std::string(64, '2')) + mylib);
+
+    writeFile("hello/scrap.toml", manifestNaming("system"));
+    ASSERT_EQ(runScrap({ "update", "--toolchain" }, {}, hello).exitCode, 0);
+    EXPECT_EQ(readFile("hello/scrap.lock"), "version = 1\n\n[toolchain]\nname = 'system'\n" + mylib);
+}
+
+/**
+ * An update of the toolchain that has none to move to leaves scrap.lock as it
+ * is.
+ */
+TEST_F(CliE2ETest, UpdateReportsAToolchainItCannotMoveTo)
+{
+    writeFile("hello/scrap.toml", ValidManifest);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto unnamed = runScrap({ "update", "--toolchain" }, {}, hello);
+    EXPECT_EQ(unnamed.exitCode, 1);
+    EXPECT_EQ(unnamed.stderrText, "error: the project names no toolchain\nhint: name one under [toolchain] in scrap.toml, such as name = \"gcc@15\"\n");
+
+    const std::string lock = lockOf("gcc@15.2.0", DigestOfInstalled);
+    writeFile("hello/scrap.toml", manifestNaming("gcc@16"));
+    writeFile("hello/scrap.lock", lock);
+    auto missing = runScrap({ "update", "--toolchain" }, {}, hello);
+    EXPECT_EQ(missing.exitCode, 1);
+    EXPECT_EQ(missing.stderrText, "error: toolchain 'gcc@16' is not installed\nhint: run 'scrap toolchain install gcc@16'\n");
+
+    auto both = runScrap({ "update", "--toolchain", "mylib" }, {}, hello);
+    EXPECT_EQ(both.exitCode, 2);
+    EXPECT_EQ(both.stderrText,
+              "error: --toolchain updates the toolchain alone, and takes no dependency\n"
+              "hint: run the command once with --toolchain, and once with the dependencies\n");
+    EXPECT_EQ(readFile("hello/scrap.lock"), lock);
+}
+
+/**
  * A toolchain installed without a record of its digest cannot be fixed.
  */
 TEST_F(CliE2ETest, BuildFixesNoToolchainWithoutADigest)
