@@ -7338,6 +7338,36 @@ TEST_F(CliE2ETest, UpdatesGitDependenciesToTheirCommitsNow)
 }
 
 /**
+ * Without a scrap.lock there is no commit for an update to keep the others
+ * at, so one of a single dependency fixes them all and tells each. A fetch
+ * then counts them.
+ */
+TEST_F(CliE2ETest, FixesEveryDependencyWhenUpdatingOneWithoutALockfile)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string mylibCommit = commitMylib(mylib, "42");
+    const scrap::TestSupport::GitTestRepository headers{ _root / "headers.git" };
+    headers.write("include/headers/value.h", "#define HEADERS_VALUE 1\n");
+    const std::string headersCommit = headers.commit();
+    writeFile("app/scrap.toml",
+              std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n[dependencies.headers]\ngit = \"" + headers.url() + "\"\nbranch = \"main\"\n[dependencies.headers.lib.public]\ninclude-dirs = [\"include\"]\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto updated = runScrap({ "update", "mylib" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(updated.exitedNormally) << updated.stderrText;
+    EXPECT_EQ(updated.exitCode, 0);
+    EXPECT_EQ(updated.stderrText, "Added 'headers' at " + headersCommit.substr(0, 12) + "\nAdded 'mylib' at " + mylibCommit.substr(0, 12) + "\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + lockedGit("headers", headers, headersCommit, "branch = 'main'") + lockedGit("mylib", mylib, mylibCommit, "branch = 'main'"));
+
+    auto fetched = runScrap({ "fetch", "--locked" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(fetched.exitCode, 0);
+    EXPECT_EQ(fetched.stderrText, "2 dependencies are fetched and kept on this machine\n");
+}
+
+/**
  * An update that cannot be done in full, for a name it does not know or a
  * repository it cannot reach, leaves scrap.lock as it is.
  */
