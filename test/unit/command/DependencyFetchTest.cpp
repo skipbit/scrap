@@ -460,7 +460,7 @@ TEST_F(GitDependencyFetchTest, SaysHowToReplaceACommitTheLockfileFixes)
         return obtain(source, fixing(source, lost)).error_or(SourceNotObtained{});
     };
     const auto hintFor = [](const std::string& ref) {
-        return "hint: to use the commit " + ref + " is at now, remove the dependency from scrap.lock and run the command again\n";
+        return "hint: to use the commit " + ref + " is at now, run 'scrap update lib'\n";
     };
 
     const SourceNotObtained branch = failureOf(at(GitPointKind::Branch, "main"));
