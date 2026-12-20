@@ -7183,6 +7183,86 @@ TEST_F(CliE2ETest, StopsWhenADependencyHasToBeFetchedOffline)
     }
 }
 
+/**
+ * A fetch puts the dependencies in the store, fixes them in scrap.lock and
+ * builds nothing. Builds of that project and of another with the same
+ * dependency then need no network.
+ */
+TEST_F(CliE2ETest, FetchesDependenciesWithoutBuilding)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    const std::string lockfile = "version = 1\n" + lockedGit("mylib", mylib, commit, "branch = 'main'");
+    for (const std::string project : { "app", "other" }) {
+        writeFile(project + "/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n");
+        writeFile(project + "/scrap.lock", lockfile);
+        writeFile(project + "/src/main.cpp", MylibUser);
+    }
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "build", "--offline" }, { realCompiler() }, app, BuildTimeout).exitCode, 1);
+
+    auto fetched = runScrap({ "dependency", "fetch", "--locked" }, {}, app / "src", BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0);
+    EXPECT_TRUE(fetched.stdoutText.empty()) << fetched.stdoutText;
+    EXPECT_EQ(fetched.stderrText, "1 dependency is fetched and kept on this machine\n");
+    EXPECT_TRUE(std::filesystem::is_directory(_root / "sources" / "git" / commit));
+    EXPECT_FALSE(std::filesystem::exists(app / "build"));
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+    std::filesystem::rename(_root / "mylib.git", _root / "moved.git");
+    for (const std::string project : { "app", "other" }) {
+        auto ran = runScrap({ "run", "--offline" }, { realCompiler() }, _root / project, BuildTimeout);
+
+        ASSERT_TRUE(ran.exitedNormally) << ran.stderrText;
+        EXPECT_EQ(ran.exitCode, 0) << project << ran.stderrText;
+    }
+}
+
+/**
+ * A fetch adds to scrap.lock what it does not fix, as a build does, and with
+ * --locked fails instead.
+ */
+TEST_F(CliE2ETest, FetchesDependenciesTheLockfileDoesNotFix)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string commit = commitMylib(mylib, "42");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n");
+    const std::filesystem::path app = _root / "app";
+
+    auto locked = runScrap({ "dependency", "fetch", "--locked" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(locked.exitedNormally) << locked.stderrText;
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_NE(locked.stderrText.find("scrap.lock does not fix it, and --locked forbids updating that file\n"), std::string::npos) << locked.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(app / "scrap.lock"));
+
+    auto fetched = runScrap({ "dependency", "fetch" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(fetched.exitedNormally) << fetched.stderrText;
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), "version = 1\n" + lockedGit("mylib", mylib, commit, "branch = 'main'"));
+}
+
+/**
+ * A project without dependencies from git or a URL has nothing to fetch,
+ * and a directory outside any project is an error.
+ */
+TEST_F(CliE2ETest, FetchesNothingWithoutFetchedDependencies)
+{
+    writeFile("app/scrap.toml", AppManifest);
+
+    auto nothing = runScrap({ "dependency", "fetch" }, {}, _root / "app");
+    auto outside = runScrap({ "dependency", "fetch" }, {}, _root);
+
+    EXPECT_EQ(nothing.exitCode, 0);
+    EXPECT_EQ(nothing.stderrText, "Nothing to fetch: the project has no dependency from git or a URL\n");
+    EXPECT_EQ(outside.exitCode, 1);
+    EXPECT_NE(outside.stderrText.find("error: "), std::string::npos) << outside.stderrText;
+}
+
 namespace {
 
 /// A CMake project that installs the static library mine from its target

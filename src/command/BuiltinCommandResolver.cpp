@@ -6,6 +6,7 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
+#include "command/DependencyFetchCommandHandler.h"
 #include "command/DependencyOptions.h"
 #include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
@@ -241,12 +242,20 @@ OptionDef targetNameOption(const std::string_view name, std::string description)
 }
 
 /**
+ * The option that keeps scrap.lock as it is.
+ */
+OptionDef lockedOption()
+{
+    return flagOption(LockedOption, "Fail if scrap.lock has to be updated");
+}
+
+/**
  * Add to @p entry the options that say what obtaining the dependencies may
  * not do.
  */
 void addDependencyOptions(CommandEntry& entry)
 {
-    entry.spec.options.named.push_back(flagOption(LockedOption, "Fail if scrap.lock has to be updated"));
+    entry.spec.options.named.push_back(lockedOption());
     entry.spec.options.named.push_back(flagOption(OfflineOption, "Fail if a dependency has to be fetched"));
 }
 
@@ -456,6 +465,24 @@ CommandEntry makeToolchainUninstallEntry()
     return entry;
 }
 
+/**
+ * Create the entry for "dependency fetch", which fetches the dependencies of
+ * the project and builds nothing.
+ */
+CommandEntry makeDependencyFetchEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "fetch";
+    entry.spec.description = "Fetch the dependencies without building";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.named.push_back(lockedOption());
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyFetchCommandHandler>();
+    };
+    return entry;
+}
+
 }  // anonymous namespace
 
 /**
@@ -514,6 +541,13 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
     entries.push_back(makeCleanEntry());
     entries.push_back(makeFormatEntry());
     entries.push_back(makeCheckEntry());
+
+    // Dependency commands
+    {
+        auto dependency = makeCommandGroup("dependency", "Manage the dependencies of the project", "Dependency Commands");
+        dependency.subcommands.push_back(makeDependencyFetchEntry());
+        entries.push_back(std::move(dependency));
+    }
 
     // Toolchain commands
     {
