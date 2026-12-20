@@ -63,6 +63,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/EnvironmentTextTest.cpp
     unit/command/FormatTextTest.cpp
     unit/command/BuildProgressTest.cpp
+    unit/command/DependencyUpdateTextTest.cpp
     unit/command/DependencyWarningsTest.cpp
     unit/command/BuiltinCommandResolverTest.cpp
     unit/command/CheckTextTest.cpp

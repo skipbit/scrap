@@ -7263,6 +7263,111 @@ TEST_F(CliE2ETest, FetchesNothingWithoutFetchedDependencies)
     EXPECT_NE(outside.stderrText.find("error: "), std::string::npos) << outside.stderrText;
 }
 
+/**
+ * A build keeps to the commits scrap.lock fixes. An update moves the named
+ * dependency to the commit its branch is at now, also when only a dependency
+ * asks for it, and one without names moves them all, a tag included.
+ */
+TEST_F(CliE2ETest, UpdatesGitDependenciesToTheirCommitsNow)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository core{ _root / "core.git" };
+    const auto commitCore = [&core](const std::string& value) {
+        core.write("include/core/value.h", "#define CORE_VALUE " + value + "\n");
+        return core.commit();
+    };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    const std::string usesCore = "[dependencies.core]\ngit = \"" + core.url() + "\"\nbranch = \"main\"\n[dependencies.core.lib.public]\ninclude-dirs = [\"include\"]\n";
+    const scrap::TestSupport::GitTestRepository tagged{ _root / "tagged.git" };
+    const auto commitTagged = [&tagged](const std::string& value) {
+        tagged.write("include/tagged/value.h", "#define TAGGED_VALUE " + value + "\n");
+        std::string commit = tagged.commit();
+        tagged.git("tag -f v1");
+        return commit;
+    };
+    const auto lockfileOf = [&](const std::string& coreCommit, const std::string& mylibCommit, const std::string& taggedCommit) {
+        return "version = 1\n" + lockedGit("core", core, coreCommit, "branch = 'main'") + lockedGit("mylib", mylib, mylibCommit, "branch = 'main'") + lockedGit("tagged", tagged, taggedCommit, "tag = 'v1'");
+    };
+    const std::string core1 = commitCore("1");
+    const std::string mylib1 = commitMylib(mylib, "0", usesCore);
+    const std::string tagged1 = commitTagged("1");
+    writeFile("app/scrap.toml",
+              std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n[dependencies.tagged]\ngit = \"" + tagged.url() + "\"\ntag = \"v1\"\n[dependencies.tagged.lib.public]\ninclude-dirs = [\"include\"]\n");
+    writeFile("app/src/main.cpp", MylibUser);
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "build" }, { realCompiler() }, app, BuildTimeout).exitCode, 0);
+    const std::string core2 = commitCore("2");
+    const std::string mylib2 = commitMylib(mylib, "42", usesCore);
+    const std::string tagged2 = commitTagged("2");
+
+    auto built = runScrap({ "build" }, { realCompiler() }, app, BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfileOf(core1, mylib1, tagged1));
+
+    const auto line = [](const std::string& name, const std::string& from, const std::string& to) {
+        return "Updated '" + name + "' from " + from.substr(0, 12) + " to " + to.substr(0, 12) + "\n";
+    };
+    auto one = runScrap({ "dependency", "update", "mylib" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(one.exitedNormally) << one.stderrText;
+    EXPECT_EQ(one.exitCode, 0);
+    EXPECT_TRUE(one.stdoutText.empty()) << one.stdoutText;
+    EXPECT_EQ(one.stderrText, line("mylib", mylib1, mylib2));
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfileOf(core1, mylib2, tagged1));
+    auto ran = runScrap({ "run", "--locked", "--offline" }, { realCompiler() }, app, BuildTimeout);
+    EXPECT_EQ(ran.exitCode, 0) << ran.stderrText;
+
+    auto indirect = runScrap({ "dependency", "update", "core" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(indirect.exitCode, 0);
+    EXPECT_EQ(indirect.stderrText, line("core", core1, core2));
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfileOf(core2, mylib2, tagged1));
+
+    const std::string core3 = commitCore("3");
+    auto all = runScrap({ "dependency", "update" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(all.exitCode, 0);
+    EXPECT_EQ(all.stderrText, line("core", core2, core3) + line("tagged", tagged1, tagged2));
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfileOf(core3, mylib2, tagged2));
+
+    auto again = runScrap({ "dependency", "update" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(again.exitCode, 0);
+    EXPECT_EQ(again.stderrText, "Nothing to update: scrap.lock is up to date\n");
+}
+
+/**
+ * An update that cannot be done in full, for a name it does not know or a
+ * repository it cannot reach, leaves scrap.lock as it is.
+ */
+TEST_F(CliE2ETest, LeavesTheLockfileWhenAnUpdateFails)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    commitMylib(mylib, "1");
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n");
+    const std::filesystem::path app = _root / "app";
+    ASSERT_EQ(runScrap({ "dependency", "fetch" }, {}, app, BuildTimeout).exitCode, 0);
+    const std::string lockfile = readFile("app/scrap.lock");
+    commitMylib(mylib, "2");
+
+    auto unknown = runScrap({ "dependency", "update", "mylib", "nosuch" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(unknown.exitedNormally) << unknown.stderrText;
+    EXPECT_EQ(unknown.exitCode, 1);
+    EXPECT_EQ(unknown.stderrText, "error: the project has no dependency 'nosuch'\nhint: name one that scrap.lock holds, or none to update every git dependency\n");
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+
+    std::filesystem::rename(_root / "mylib.git", _root / "moved.git");
+    auto unreachable = runScrap({ "dependency", "update" }, {}, app, BuildTimeout);
+
+    ASSERT_TRUE(unreachable.exitedNormally) << unreachable.stderrText;
+    EXPECT_EQ(unreachable.exitCode, 1);
+    EXPECT_NE(unreachable.stderrText.find("error: cannot fetch the dependency 'mylib'"), std::string::npos) << unreachable.stderrText;
+    EXPECT_EQ(readFile("app/scrap.lock"), lockfile);
+}
+
 namespace {
 
 /// A CMake project that installs the static library mine from its target

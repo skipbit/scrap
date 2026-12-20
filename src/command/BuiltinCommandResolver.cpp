@@ -8,6 +8,7 @@
 #include "command/CommandSource.h"
 #include "command/DependencyFetchCommandHandler.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyUpdateCommandHandler.h"
 #include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
 #include "command/HelpRenderer.h"
@@ -483,6 +484,25 @@ CommandEntry makeDependencyFetchEntry()
     return entry;
 }
 
+/**
+ * Create the entry for "dependency update", which takes the names of the git
+ * dependencies to move to the commits they name now, or none for all.
+ */
+CommandEntry makeDependencyUpdateEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "update";
+    entry.spec.description = "Move git dependencies to the commits their tags and branches are at now";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.positional.push_back(
+        PositionalDef{ .name = "name", .description = "Dependency to update; every git dependency when omitted", .required = false, .repeats = true });
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyUpdateCommandHandler>();
+    };
+    return entry;
+}
+
 }  // anonymous namespace
 
 /**
@@ -545,6 +565,7 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
     // Dependency commands
     {
         auto dependency = makeCommandGroup("dependency", "Manage the dependencies of the project", "Dependency Commands");
+        dependency.subcommands.push_back(makeDependencyUpdateEntry());
         dependency.subcommands.push_back(makeDependencyFetchEntry());
         entries.push_back(std::move(dependency));
     }

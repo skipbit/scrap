@@ -213,6 +213,14 @@ std::optional<std::string> lockedCommitOf(const Lockfile& lockfile, const std::s
     return git->commit;
 }
 
+Lockfile withoutCommitsOf(Lockfile lockfile, const std::vector<std::string>& names)
+{
+    std::erase_if(lockfile.dependencies, [&names](const LockedDependency& dependency) {
+        return std::holds_alternative<LockedGit>(dependency.source) && (names.empty() || std::ranges::contains(names, dependency.name));
+    });
+    return lockfile;
+}
+
 Lockfile lockfileOf(const DependencyGraph& graph)
 {
     Lockfile lockfile;
