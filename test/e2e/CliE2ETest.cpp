@@ -7338,6 +7338,38 @@ TEST_F(CliE2ETest, UpdatesGitDependenciesToTheirCommitsNow)
 }
 
 /**
+ * When the repositories of two dependencies have lost the commits scrap.lock
+ * fixes, following the hints leads to an update of both.
+ */
+TEST_F(CliE2ETest, LeadsToAnUpdateOfEveryDependencyWhoseCommitIsLost)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const std::string lost(40, '1');
+    std::string manifest{ AppManifest };
+    std::string lockfile = "version = 1\n";
+    for (const std::string name : { "a", "b" }) {
+        const scrap::TestSupport::GitTestRepository repository{ _root / (name + ".git") };
+        repository.write("include/" + name + ".h", "#define VALUE 1\n");
+        repository.commit();
+        manifest += "[dependencies." + name + "]\ngit = \"" + repository.url() + "\"\nbranch = \"main\"\n[dependencies." + name + ".lib.public]\ninclude-dirs = [\"include\"]\n";
+        lockfile += lockedGit(name, repository, lost, "branch = 'main'");
+    }
+    writeFile("app/scrap.toml", manifest);
+    writeFile("app/scrap.lock", lockfile);
+    const std::filesystem::path app = _root / "app";
+
+    auto fetched = runScrap({ "fetch" }, {}, app, BuildTimeout);
+    auto one = runScrap({ "update", "a" }, {}, app, BuildTimeout);
+    auto both = runScrap({ "update", "a", "b" }, {}, app, BuildTimeout);
+
+    EXPECT_EQ(fetched.exitCode, 1);
+    EXPECT_NE(fetched.stderrText.find("run 'scrap update a'\n"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(one.exitCode, 1);
+    EXPECT_NE(one.stderrText.find("run 'scrap update a b'\n"), std::string::npos) << one.stderrText;
+    EXPECT_EQ(both.exitCode, 0) << both.stderrText;
+}
+
+/**
  * Without a scrap.lock there is no commit for an update to keep the others
  * at, so one of a single dependency fixes them all and tells each. A fetch
  * then counts them.
