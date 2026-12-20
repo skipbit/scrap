@@ -6,7 +6,9 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
+#include "command/DependencyFetchCommandHandler.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyUpdateCommandHandler.h"
 #include "command/ExitCode.h"
 #include "command/FormatCommandHandler.h"
 #include "command/HelpRenderer.h"
@@ -241,12 +243,20 @@ OptionDef targetNameOption(const std::string_view name, std::string description)
 }
 
 /**
+ * The option that keeps scrap.lock as it is.
+ */
+OptionDef lockedOption()
+{
+    return flagOption(LockedOption, "Fail if scrap.lock has to be updated");
+}
+
+/**
  * Add to @p entry the options that say what obtaining the dependencies may
  * not do.
  */
 void addDependencyOptions(CommandEntry& entry)
 {
-    entry.spec.options.named.push_back(flagOption(LockedOption, "Fail if scrap.lock has to be updated"));
+    entry.spec.options.named.push_back(lockedOption());
     entry.spec.options.named.push_back(flagOption(OfflineOption, "Fail if a dependency has to be fetched"));
 }
 
@@ -456,6 +466,43 @@ CommandEntry makeToolchainUninstallEntry()
     return entry;
 }
 
+/**
+ * Create the entry for "dependency fetch", which fetches the dependencies of
+ * the project and builds nothing.
+ */
+CommandEntry makeDependencyFetchEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "fetch";
+    entry.spec.description = "Fetch the dependencies without building";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.named.push_back(lockedOption());
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyFetchCommandHandler>();
+    };
+    return entry;
+}
+
+/**
+ * Create the entry for "dependency update", which takes the names of the git
+ * dependencies to move to the commits they name now, or none for all.
+ */
+CommandEntry makeDependencyUpdateEntry()
+{
+    CommandEntry entry;
+    entry.spec.name = "update";
+    entry.spec.description = "Move git dependencies to the commits their tags and branches are at now";
+    entry.spec.category = "Dependency Commands";
+    entry.spec.options.positional.push_back(
+        PositionalDef{ .name = "name", .description = "Dependency to update; every git dependency when omitted", .required = false, .repeats = true });
+    entry.source = CommandSource::Builtin;
+    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
+        return std::make_unique<DependencyUpdateCommandHandler>();
+    };
+    return entry;
+}
+
 }  // anonymous namespace
 
 /**
@@ -514,6 +561,17 @@ std::vector<CommandEntry> BuiltinCommandResolver::resolve([[maybe_unused]] const
     entries.push_back(makeCleanEntry());
     entries.push_back(makeFormatEntry());
     entries.push_back(makeCheckEntry());
+
+    // Dependency commands
+    {
+        auto dependency = makeCommandGroup("dependency", "Manage the dependencies of the project", "Dependency Commands");
+        dependency.subcommands.push_back(makeDependencyUpdateEntry());
+        dependency.subcommands.push_back(makeDependencyFetchEntry());
+        entries.push_back(std::move(dependency));
+        // Each is also a command of its own, as in "scrap update".
+        entries.push_back(makeDependencyUpdateEntry());
+        entries.push_back(makeDependencyFetchEntry());
+    }
 
     // Toolchain commands
     {

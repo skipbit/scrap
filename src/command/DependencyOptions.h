@@ -1,6 +1,8 @@
 #pragma once
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -13,11 +15,14 @@ inline constexpr std::string_view LockedOption = "locked";
 inline constexpr std::string_view OfflineOption = "offline";
 
 /**
- * @brief What obtaining the dependencies of a project may not do.
+ * @brief How the dependencies of a project are obtained.
  */
 struct DependencyOptions {
     bool locked = false;   ///< Leave scrap.lock as it is; what would change it is an error.
     bool offline = false;  ///< Use only what the store holds; what has to be fetched is an error.
+    /// The dependencies being updated by name, for the hint that another has
+    /// to be updated along with them.
+    std::vector<std::string> updating;
 };
 
 /**

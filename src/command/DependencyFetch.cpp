@@ -22,6 +22,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -204,16 +205,22 @@ std::string describeRef(const Project::GitSource& source)
 
 /**
  * That the repository of @p source no longer has @p commit, which scrap.lock
- * fixes, and how to take the one it has now.
+ * fixes for the dependency @p name, and how to take the one it has now along
+ * with updating those in @p updating.
  */
-Project::SourceNotObtained describeLostCommit(const Project::GitSource& source, const std::string& commit)
+Project::SourceNotObtained describeLostCommit(const std::string_view name,
+                                              const Project::GitSource& source,
+                                              const std::string& commit,
+                                              const std::vector<std::string>& updating)
 {
     std::string reason = "the repository has no commit " + commit + ", which ";
     reason += Project::LockfileName;
     reason += " fixes";
-    std::string hint = "hint: to use the commit " + describeRef(source) + " is at now, remove the dependency from ";
-    hint += Project::LockfileName;
-    hint += " and run the command again\n";
+    std::string hint = "hint: to use the commit " + describeRef(source) + " is at now, run 'scrap update ";
+    for (const std::string& other : updating) {
+        hint += printableTypedEcho(other) + " ";
+    }
+    hint += printableName(name) + "'\n";
     return { .step = Project::ObtainStep::Fetch, .reason = std::move(reason), .note = {}, .hint = std::move(hint) };
 }
 
@@ -288,7 +295,7 @@ std::expected<Project::StoredCommit, Project::SourceNotObtained> obtainCommit(co
     auto stored = Store::obtainGitCommit(from, *commit);
     const bool fromLockfile = (source.point != Project::GitPointKind::Commit) && named->has_value();
     if (fromLockfile && ! stored.has_value() && lacksTheCommit(stored.error(), source.repository)) {
-        return std::unexpected(describeLostCommit(source, *commit));
+        return std::unexpected(describeLostCommit(request.name, source, *commit, options.updating));
     }
     if (! stored.has_value()) {
         return failed(stored.error());

@@ -6,7 +6,7 @@ namespace scrap::Command {
 
 DependencyOptions requestedDependencyOptions(const ParsedOptions& options)
 {
-    return { .locked = isGiven(options, LockedOption), .offline = isGiven(options, OfflineOption) };
+    return { .locked = isGiven(options, LockedOption), .offline = isGiven(options, OfflineOption), .updating = {} };
 }
 
 }  // namespace scrap::Command

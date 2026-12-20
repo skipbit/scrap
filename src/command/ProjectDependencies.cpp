@@ -1,15 +1,13 @@
 #include "command/ProjectDependencies.h"
 
 #include "cmake/CmakeBuild.h"
-#include "command/DependencyDiagnostic.h"
-#include "command/DependencyFetch.h"
 #include "command/DependencyOptions.h"
+#include "command/DependencyResolution.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "compile/CompilePlanner.h"
 #include "project/DependencyGraph.h"
 #include "project/DependencyUse.h"
-#include "project/Lockfile.h"
 #include "project/Manifest.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -18,7 +16,6 @@
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -106,44 +103,33 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
                                                   const std::filesystem::path& buildDirectory,
                                                   const DependencyOptions& options)
 {
-    const auto loaded = Project::loadLockfile(project.root);
-    if (! loaded.has_value()) {
-        std::cerr << renderLockfileError(loaded.error());
-        return std::unexpected(1);
+    const auto fixed = readLockfile(project);
+    if (! fixed.has_value()) {
+        return std::unexpected(fixed.error());
     }
-    const Project::Lockfile before = loaded->value_or(Project::Lockfile{});
-    const auto graph = Project::resolveDependencyGraph(project.root, project.manifest, sourceObtainersFor(env, before, options));
-    if (! graph.has_value()) {
-        std::cerr << renderDependencyGraphError(graph.error());
-        return std::unexpected(1);
+    const auto resolution = resolveDependencies(env, project, *fixed, options);
+    if (! resolution.has_value()) {
+        return std::unexpected(resolution.error());
     }
-    const Project::Lockfile after = Project::lockfileOf(*graph);
-    if (options.locked && (after != before)) {
-        std::cerr << renderLockfileOutdated(before, after);
-        return std::unexpected(1);
-    }
+    const Project::DependencyGraph& graph = resolution->graph;
 
-    BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, *graph), .cmakeDependencies = {} };
-    for (const Project::ResolvedDependency& dependency : graph->dependencies) {
+    BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, graph), .cmakeDependencies = {} };
+    for (const Project::ResolvedDependency& dependency : graph.dependencies) {
         if (dependency.cmake.has_value()) {
             const std::filesystem::path directory = Compile::dependencyDirectory(buildDirectory, dependency.name);
-            build.sources.push_back(cmakeLibraryTarget(dependency, *graph, directory));
-            build.cmakeDependencies.push_back(cmakeDependency(project.root, dependency, *dependency.cmake, directory, *graph));
+            build.sources.push_back(cmakeLibraryTarget(dependency, graph, directory));
+            build.cmakeDependencies.push_back(cmakeDependency(project.root, dependency, *dependency.cmake, directory, graph));
             continue;
         }
-        auto library = libraryTargetOf(project, dependency, *graph);
+        auto library = libraryTargetOf(project, dependency, graph);
         if (! library.has_value()) {
             return std::unexpected(library.error());
         }
         build.sources.push_back(std::move(*library));
     }
 
-    if (options.locked) {
-        return build;
-    }
-    if (const std::error_code stored = Project::storeLockfile(project.root, after); stored) {
-        std::cerr << renderLockfileWriteFailure(stored);
-        return std::unexpected(1);
+    if (const auto written = writeLockfile(project, *fixed, resolution->lockfile, options); ! written.has_value()) {
+        return std::unexpected(written.error());
     }
     return build;
 }

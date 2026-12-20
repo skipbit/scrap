@@ -369,6 +369,14 @@ std::string renderLockfileWriteFailure(const std::error_code& code)
     return text;
 }
 
+std::string renderLockfileChangedMeanwhile()
+{
+    std::string text = "error: cannot write ";
+    text += Project::LockfileName;
+    text += ": it has changed since this command read it\nhint: run the command again\n";
+    return text;
+}
+
 std::string lockedHint()
 {
     std::string text = "hint: run the command once without --locked to update ";

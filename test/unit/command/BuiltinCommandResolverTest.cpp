@@ -253,3 +253,28 @@ TEST(BuiltinCommandResolverTest, NewTakesARequiredProjectName)
     EXPECT_EQ(create->spec.options.positional[0].name, "project-name");
     EXPECT_TRUE(create->spec.options.positional[0].required);
 }
+
+/**
+ * Each command on dependencies is also one of its own, with the same options.
+ */
+TEST(BuiltinCommandResolverTest, OffersTheDependencyCommandsWithoutTheirGroup)
+{
+    MockHelpRenderer helpRenderer;
+    MockVersionRenderer versionRenderer;
+    BuiltinCommandResolver resolver(helpRenderer, versionRenderer, diskFileSystem());
+    const auto entries = resolver.resolve(RuntimeEnvironment{});
+
+    const CommandEntry* const dependency = findByName(entries, "dependency");
+    ASSERT_NE(dependency, nullptr);
+    for (const std::string name : { "update", "fetch" }) {
+        const CommandEntry* const formal = findByName(dependency->subcommands, name);
+        const CommandEntry* const alias = findByName(entries, name);
+
+        ASSERT_NE(formal, nullptr) << name;
+        ASSERT_NE(alias, nullptr) << name;
+        EXPECT_EQ(alias->spec.description, formal->spec.description);
+        EXPECT_EQ(alias->spec.options.named.size(), formal->spec.options.named.size());
+        EXPECT_EQ(alias->spec.options.positional.size(), formal->spec.options.positional.size());
+        EXPECT_NE(alias->createHandler(ParsedOptions{}), nullptr);
+    }
+}

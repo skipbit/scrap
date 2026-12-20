@@ -276,7 +276,7 @@ TEST(DependencyFetchTest, TakesOnlyWhatTheLockfileFixesWhenItIsLocked)
 {
     const TempDirectory home;
     const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
-    const DependencyOptions locked{ .locked = true, .offline = false };
+    const DependencyOptions locked{ .locked = true, .offline = false, .updating = {} };
     const std::string url = server.url("/lib.tar.gz");
     const std::string notFixed = "scrap.lock does not fix it, and --locked forbids updating that file";
 
@@ -295,7 +295,7 @@ TEST(DependencyFetchTest, TakesOnlyWhatTheStoreHoldsWhenOffline)
 {
     const TempDirectory home;
     const HttpTestServer server({ { "/lib.tar.gz", answering(200, Archive) } });
-    const DependencyOptions offline{ .locked = false, .offline = true };
+    const DependencyOptions offline{ .locked = false, .offline = true, .updating = {} };
 
     EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, sha256Of(Archive), {}, offline)), "it is not kept on this machine, and --offline forbids using the network");
     EXPECT_EQ(reasonOf(obtainLib(environmentAt(home), server, std::nullopt, {}, offline)), "the SHA-256 of its archive is not known, and --offline forbids using the network");
@@ -416,7 +416,7 @@ TEST_F(GitDependencyFetchTest, KeepsTheCommitTheLockfileFixes)
  */
 TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheLockfileFixesWhenItIsLocked)
 {
-    const DependencyOptions locked{ .locked = true, .offline = false };
+    const DependencyOptions locked{ .locked = true, .offline = false, .updating = {} };
     const GitSource tag = at(GitPointKind::Tag, "v1");
     const std::string notFixed = "scrap.lock does not fix it, and --locked forbids updating that file";
 
@@ -434,7 +434,7 @@ TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheLockfileFixesWhenItIsLocked)
  */
 TEST_F(GitDependencyFetchTest, TakesOnlyWhatTheStoreHoldsWhenOffline)
 {
-    const DependencyOptions offline{ .locked = false, .offline = true };
+    const DependencyOptions offline{ .locked = false, .offline = true, .updating = {} };
     const GitSource branch = at(GitPointKind::Branch, "main");
     const Lockfile lockfile = fixing(branch, first());
 
@@ -460,7 +460,7 @@ TEST_F(GitDependencyFetchTest, SaysHowToReplaceACommitTheLockfileFixes)
         return obtain(source, fixing(source, lost)).error_or(SourceNotObtained{});
     };
     const auto hintFor = [](const std::string& ref) {
-        return "hint: to use the commit " + ref + " is at now, remove the dependency from scrap.lock and run the command again\n";
+        return "hint: to use the commit " + ref + " is at now, run 'scrap update lib'\n";
     };
 
     const SourceNotObtained branch = failureOf(at(GitPointKind::Branch, "main"));
@@ -468,6 +468,10 @@ TEST_F(GitDependencyFetchTest, SaysHowToReplaceACommitTheLockfileFixes)
     EXPECT_EQ(branch.hint, hintFor("branch 'main'"));
     EXPECT_EQ(failureOf(at(GitPointKind::Tag, "v1")).hint, hintFor("tag 'v1'"));
     EXPECT_EQ(failureOf(at(GitPointKind::DefaultBranch, "")).hint, hintFor("the default branch"));
+
+    const GitSource main = at(GitPointKind::Branch, "main");
+    const SourceNotObtained another = obtain(main, fixing(main, lost), { .updating = { "a", "b" } }).error_or(SourceNotObtained{});
+    EXPECT_EQ(another.hint, "hint: to use the commit branch 'main' is at now, run 'scrap update a b lib'\n");
 
     const SourceNotObtained named = failureOf(at(GitPointKind::Commit, lost));
     EXPECT_EQ(named.reason, "the repository has no commit " + lost);
