@@ -221,7 +221,7 @@ TEST(LockfileTest, FixesAFetchedDependencyByItsArchive)
     held.root = "/home/u/.scrap/sources/url/x/vendor/c";
     held.partOf = "a";
 
-    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { held, local, fetched } });
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { held, local, fetched } }, std::nullopt);
 
     EXPECT_EQ(lockfile.dependencies,
               (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },
@@ -306,7 +306,7 @@ TEST(LockfileTest, FixesAGitDependencyByItsCommit)
     fetched.root = "/home/u/.scrap/sources/git/x";
     fetched.fetched = FetchedCommit{ .source = source, .commit = std::string(40, 'a') };
 
-    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { fetched } });
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { fetched } }, std::nullopt);
 
     EXPECT_EQ(lockfile.dependencies, (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedGit{ .source = source, .commit = std::string(40, 'a') } } }));
 }

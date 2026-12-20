@@ -330,9 +330,9 @@ Lockfile withoutCommitsOf(Lockfile lockfile, const std::vector<std::string>& nam
     return lockfile;
 }
 
-Lockfile lockfileOf(const DependencyGraph& graph)
+Lockfile lockfileOf(const DependencyGraph& graph, std::optional<LockedToolchain> toolchain)
 {
-    Lockfile lockfile;
+    Lockfile lockfile{ .toolchain = std::move(toolchain), .dependencies = {} };
     for (const ResolvedDependency& dependency : graph.dependencies) {
         if (dependency.partOf.has_value()) {
             continue;

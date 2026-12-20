@@ -35,8 +35,7 @@ std::expected<DependencyResolution, int> resolveDependencies(const RuntimeEnviro
         std::cerr << renderDependencyGraphError(graph.error());
         return std::unexpected(1);
     }
-    Project::Lockfile lockfile = Project::lockfileOf(*graph);
-    lockfile.toolchain = fixed.toolchain;
+    Project::Lockfile lockfile = Project::lockfileOf(*graph, fixed.toolchain);
     if (const auto checked = checkLocked(fixed, lockfile, options); ! checked.has_value()) {
         return std::unexpected(checked.error());
     }

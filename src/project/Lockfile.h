@@ -85,12 +85,12 @@ struct Lockfile {
 };
 
 /**
- * @brief What scrap.lock holds for @p graph, with no toolchain: the URL and the hash of each
- *        archive, what names each commit and its id, and the path of any
- *        other dependency that no fetched one holds, in the order of their
- *        names.
+ * @brief What scrap.lock holds for @p graph and @p toolchain: the URL and the
+ *        hash of each archive, what names each commit and its id, and the path
+ *        of any other dependency that no fetched one holds, in the order of
+ *        their names.
  */
-[[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph);
+[[nodiscard]] Lockfile lockfileOf(const DependencyGraph& graph, std::optional<LockedToolchain> toolchain);
 
 /**
  * @brief The SHA-256, in hexadecimal digits, that @p lockfile fixes for the

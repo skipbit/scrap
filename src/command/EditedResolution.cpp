@@ -55,9 +55,7 @@ std::expected<EditedResolution, Project::DependencyGraphError> resolveEdited(con
         dependency->definition = Project::LibraryDefinition{};
         graph = Project::resolveDependencyGraph(project.root, manifest, obtainers);
     }
-    Project::Lockfile lockfile = Project::lockfileOf(*graph);
-    lockfile.toolchain = fixed.toolchain;
-    return EditedResolution{ .lockfile = std::move(lockfile), .withoutBuild = std::move(withoutBuild) };
+    return EditedResolution{ .lockfile = Project::lockfileOf(*graph, fixed.toolchain), .withoutBuild = std::move(withoutBuild) };
 }
 
 }  // namespace scrap::Command
