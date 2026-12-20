@@ -240,6 +240,7 @@ scrap_add_unit_test(project SOURCES
     unit/project/FileSelectionTest.cpp
     unit/project/FormattedFilesTest.cpp
     unit/project/LockfileTest.cpp
+    unit/project/ManifestEditTest.cpp
     unit/project/ManifestParserTest.cpp
     unit/project/ManifestSearch.cpp
     unit/project/ProjectCreatorTest.cpp
