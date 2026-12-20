@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -69,6 +71,14 @@ StagedFile::~StagedFile()
 std::error_code StagedFile::append(std::string_view content) const
 {
     return writeAll(_descriptor, content);
+}
+
+std::error_code StagedFile::setPermissions(const std::filesystem::perms permissions) const
+{
+    if (::fchmod(_descriptor, static_cast<::mode_t>(permissions & std::filesystem::perms::mask)) != 0) {
+        return lastFailure();
+    }
+    return {};
 }
 
 std::error_code StagedFile::commit()

@@ -3,6 +3,7 @@
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
 #include "command/WriteFailureHint.h"
+#include "file/StagedFile.h"
 #include "file/WholeFile.h"
 #include "project/ProjectLoader.h"
 #include "project/ProjectLocator.h"
@@ -42,11 +43,17 @@ std::error_code rewriteFile(const std::filesystem::path& file, const std::string
     if (ec) {
         return ec;
     }
-    if (const std::error_code replaced = File::replaceFile(target, text); replaced) {
-        return replaced;
+    auto staged = File::StagedFile::begin(target);
+    if (! staged.has_value()) {
+        return staged.error();
     }
-    std::filesystem::permissions(target, permissions, ec);
-    return ec;
+    if (const std::error_code failure = staged->setPermissions(permissions)) {
+        return failure;
+    }
+    if (const std::error_code failure = staged->append(text)) {
+        return failure;
+    }
+    return staged->commit();
 }
 
 }  // anonymous namespace

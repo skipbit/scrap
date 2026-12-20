@@ -41,6 +41,13 @@ public:
     [[nodiscard]] std::error_code append(std::string_view content) const;
 
     /**
+     * @brief Set the permissions the file has once committed.
+     *
+     * @return Nothing on success, or what the operating system reported.
+     */
+    [[nodiscard]] std::error_code setPermissions(std::filesystem::perms permissions) const;
+
+    /**
      * @brief Rename the file over its destination.
      *
      * @return Nothing on success, bad_file_descriptor when already committed or
