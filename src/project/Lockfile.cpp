@@ -6,6 +6,9 @@
 #include "project/DependencyParser.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
+#include "toolchain/ToolchainChoice.h"
+#include "toolchain/ToolchainName.h"
+#include "toolchain/ToolchainSpecifier.h"
 #include "toolchain/driver/TomlText.h"
 
 #include <toml++/toml.hpp>
@@ -15,6 +18,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,7 +32,10 @@ namespace scrap::Project {
 namespace {
 
 /// Top-level keys of the lockfile.
-constexpr std::array<std::string_view, 2> KnownLockfileKeys{ "version", "dependency" };
+constexpr std::array<std::string_view, 3> KnownLockfileKeys{ "version", "toolchain", "dependency" };
+
+/// Keys of the toolchain of the lockfile.
+constexpr std::array<std::string_view, 2> KnownToolchainKeys{ "name", "digest" };
 
 /// Keys that name where a dependency of the lockfile comes from, of which it takes one.
 constexpr std::array<std::string_view, 3> LockedSourceKeys{ "git", "url", "path" };
@@ -145,6 +152,96 @@ std::expected<std::vector<LockedDependency>, ManifestError> parseLockedDependenc
 }
 
 /**
+ * Read the digests of the toolchain of the lockfile, of which it has at least
+ * one.
+ */
+std::expected<std::map<std::string, std::string>, ManifestError> parseToolchainDigests(const std::filesystem::path& file, const toml::table& toolchain)
+{
+    const toml::node* node = toolchain.get("digest");
+    if (node == nullptr) {
+        return std::unexpected(errorAt(file, toolchain, "toolchain.digest", "required key is missing"));
+    }
+    const toml::table* table = node->as_table();
+    if (table == nullptr || table->empty()) {
+        return std::unexpected(errorAt(file, *node, "toolchain.digest", "must be a table with a digest for each OS and architecture, such as linux-x86_64"));
+    }
+    std::map<std::string, std::string> digests;
+    for (const auto& [key, value] : *table) {
+        const std::string host{ key.str() };
+        auto digest = requireString(file, *table, "toolchain.digest", host);
+        if (! digest.has_value()) {
+            return std::unexpected(digest.error());
+        }
+        if (! Toolchain::isToolchainName(host)) {
+            return std::unexpected(errorAt(file, value, "toolchain.digest", "must name an OS and an architecture, such as linux-x86_64"));
+        }
+        if (! Digest::isSha256Digest(digest->value)) {
+            return std::unexpected(errorAt(file, value, "toolchain.digest." + host, "must be sha256: followed by 64 lowercase hexadecimal digits"));
+        }
+        digests.emplace(host, std::move(digest->value));
+    }
+    return digests;
+}
+
+/**
+ * Read the toolchain of the lockfile, if it fixes one: system by its name
+ * alone, and any other by its version and digests.
+ */
+std::expected<std::optional<LockedToolchain>, ManifestError> parseLockedToolchain(const std::filesystem::path& file, const toml::table& root)
+{
+    const toml::node* node = root.get("toolchain");
+    if (node == nullptr) {
+        return std::nullopt;
+    }
+    const toml::table* table = node->as_table();
+    if (table == nullptr) {
+        return std::unexpected(errorAt(file, *node, "toolchain", "must be a table"));
+    }
+    if (auto known = rejectUnknownKeys(file, *table, "toolchain", KnownToolchainKeys); ! known.has_value()) {
+        return std::unexpected(known.error());
+    }
+    auto name = requireString(file, *table, "toolchain", "name");
+    if (! name.has_value()) {
+        return std::unexpected(name.error());
+    }
+    const auto choice = Toolchain::parseToolchainChoice(name->value);
+    if (! choice.has_value()) {
+        return std::unexpected(errorAt(file, *name->node, "toolchain.name", "is neither system nor a toolchain specifier: " + choice.error()));
+    }
+    const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice);
+    if (specifier == nullptr) {
+        if (const toml::node* digest = table->get("digest"); digest != nullptr) {
+            return std::unexpected(errorAt(file, *digest, "toolchain.digest", "is not used, as system has no version to fix"));
+        }
+        return LockedToolchain{ .name = std::move(name->value), .digests = {} };
+    }
+    if (! specifier->version.has_value()) {
+        return std::unexpected(errorAt(file, *name->node, "toolchain.name", "must have a version"));
+    }
+    auto digests = parseToolchainDigests(file, *table);
+    if (! digests.has_value()) {
+        return std::unexpected(digests.error());
+    }
+    return LockedToolchain{ .name = std::move(name->value), .digests = std::move(*digests) };
+}
+
+/**
+ * The table the toolchain is written as.
+ */
+toml::table tableOf(const LockedToolchain& toolchain)
+{
+    toml::table table{ { "name", toolchain.name } };
+    if (! toolchain.digests.empty()) {
+        toml::table digests;
+        for (const auto& [host, digest] : toolchain.digests) {
+            digests.insert(host, digest);
+        }
+        table.insert("digest", std::move(digests));
+    }
+    return table;
+}
+
+/**
  * The table one dependency is written as.
  */
 toml::table tableOf(const LockedDependency& dependency)
@@ -180,11 +277,15 @@ std::expected<Lockfile, ManifestError> parseLockfile(const std::string_view text
     if (auto known = rejectUnknownKeys(file, parsed.table(), {}, KnownLockfileKeys); ! known.has_value()) {
         return std::unexpected(known.error());
     }
+    auto toolchain = parseLockedToolchain(file, parsed.table());
+    if (! toolchain.has_value()) {
+        return std::unexpected(toolchain.error());
+    }
     auto dependencies = parseLockedDependencies(file, parsed.table());
     if (! dependencies.has_value()) {
         return std::unexpected(dependencies.error());
     }
-    return Lockfile{ .dependencies = std::move(*dependencies) };
+    return Lockfile{ .toolchain = std::move(*toolchain), .dependencies = std::move(*dependencies) };
 }
 
 std::optional<std::string> lockedSha256Of(const Lockfile& lockfile, const std::string_view name, const std::string_view url)
@@ -229,9 +330,9 @@ Lockfile withoutCommitsOf(Lockfile lockfile, const std::vector<std::string>& nam
     return lockfile;
 }
 
-Lockfile lockfileOf(const DependencyGraph& graph)
+Lockfile lockfileOf(const DependencyGraph& graph, std::optional<LockedToolchain> toolchain)
 {
-    Lockfile lockfile;
+    Lockfile lockfile{ .toolchain = std::move(toolchain), .dependencies = {} };
     for (const ResolvedDependency& dependency : graph.dependencies) {
         if (dependency.partOf.has_value()) {
             continue;
@@ -253,15 +354,19 @@ Lockfile lockfileOf(const DependencyGraph& graph)
 
 std::string renderLockfile(const Lockfile& lockfile)
 {
-    toml::table root{ { "version", LockfileVersion } };
+    // Each part is written on its own, as a table would order them by name.
+    std::string text = Toolchain::tomlText(toml::table{ { "version", LockfileVersion } });
+    if (lockfile.toolchain.has_value()) {
+        text += '\n' + Toolchain::tomlText(toml::table{ { "toolchain", tableOf(*lockfile.toolchain) } });
+    }
     if (! lockfile.dependencies.empty()) {
         toml::array dependencies;
         for (const LockedDependency& dependency : lockfile.dependencies) {
             dependencies.push_back(tableOf(dependency));
         }
-        root.insert("dependency", std::move(dependencies));
+        text += '\n' + Toolchain::tomlText(toml::table{ { "dependency", std::move(dependencies) } });
     }
-    return Toolchain::tomlText(root);
+    return text;
 }
 
 std::expected<std::optional<Lockfile>, ManifestError> loadLockfile(const std::filesystem::path& projectRoot)
@@ -282,7 +387,7 @@ std::error_code storeLockfile(const std::filesystem::path& projectRoot, const Lo
 {
     const std::filesystem::path file = projectRoot / LockfileName;
     std::error_code ec;
-    if (lockfile.dependencies.empty()) {
+    if (lockfile == Lockfile{}) {
         std::filesystem::remove(file, ec);
         return ec;
     }

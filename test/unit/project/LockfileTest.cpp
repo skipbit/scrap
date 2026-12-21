@@ -117,6 +117,50 @@ TEST(LockfileTest, ReadsBackWhatItWrites)
 }
 
 /**
+ * The toolchain is written between the version and the dependencies, with a
+ * digest for each OS and architecture, and read back.
+ */
+TEST(LockfileTest, FixesAToolchainByItsVersionAndDigests)
+{
+    const Lockfile lockfile{ .toolchain = LockedToolchain{ .name = "llvm@18.1.8", .digests = { { "linux-x86_64", HashOfA }, { "darwin-aarch64", "sha256:" + std::string(64, 'c') } } },
+                             .dependencies = { LockedDependency{ .name = "mylib", .source = LockedPath{ .path = "../mylib" } } } };
+    const std::string text = renderLockfile(lockfile);
+
+    EXPECT_EQ(text,
+              "version = 1\n\n[toolchain]\nname = 'llvm@18.1.8'\n\n[toolchain.digest]\ndarwin-aarch64 = 'sha256:" + std::string(64, 'c') + "'\nlinux-x86_64 = '" + HashOfA + "'\n\n[[dependency]]\nname = 'mylib'\npath = '../mylib'\n");
+    EXPECT_EQ(parseLockfile(text, LockfilePath).value(), lockfile);
+}
+
+/**
+ * The compiler of the system is written by its name alone.
+ */
+TEST(LockfileTest, FixesNoVersionOfTheSystem)
+{
+    const Lockfile lockfile{ .toolchain = LockedToolchain{ .name = "system", .digests = {} }, .dependencies = {} };
+    const std::string text = renderLockfile(lockfile);
+
+    EXPECT_EQ(text, "version = 1\n\n[toolchain]\nname = 'system'\n");
+    EXPECT_EQ(parseLockfile(text, LockfilePath).value(), lockfile);
+}
+
+/**
+ * A toolchain that fixes no version, or no digest to check it by, is reported.
+ */
+TEST(LockfileTest, ReportsAToolchainItCannotRead)
+{
+    const std::string named = "version = 1\n[toolchain]\nname = 'gcc@15.2.0'\n";
+
+    EXPECT_EQ(faultOf("version = 1\ntoolchain = 'gcc@15.2.0'\n"), "scrap.lock:2:13: error: toolchain: must be a table");
+    EXPECT_EQ(faultOf("version = 1\n[toolchain]\nname = 'gcc'\n"), "scrap.lock:3:8: error: toolchain.name: must have a version");
+    EXPECT_EQ(faultOf(named), "scrap.lock:2:1: error: toolchain.digest: required key is missing");
+    EXPECT_EQ(faultOf(named + "digest = {}\n"), "scrap.lock:4:10: error: toolchain.digest: must be a table with a digest for each OS and architecture, such as linux-x86_64");
+    EXPECT_EQ(faultOf(named + "digest = { '../x' = '" + HashOfA + "' }\n"), "scrap.lock:4:21: error: toolchain.digest: must name an OS and an architecture, such as linux-x86_64");
+    EXPECT_EQ(faultOf(named + "digest = { linux-x86_64 = 'abc' }\n"), "scrap.lock:4:27: error: toolchain.digest.linux-x86_64: must be sha256: followed by 64 lowercase hexadecimal digits");
+    EXPECT_EQ(faultOf(named + "hash = 'abc'\n"), "scrap.lock:4:8: error: toolchain.hash: unknown key; expected one of name digest");
+    EXPECT_EQ(faultOf("version = 1\n[toolchain]\nname = 'system'\ndigest = {}\n"), "scrap.lock:4:10: error: toolchain.digest: is not used, as system has no version to fix");
+}
+
+/**
  * A version this scrap does not read is reported with the advice to update,
  * whatever else the file holds.
  */
@@ -132,7 +176,7 @@ TEST(LockfileTest, ReportsAVersionItDoesNotRead)
  */
 TEST(LockfileTest, ReportsADependencyItCannotRead)
 {
-    EXPECT_EQ(faultOf("version = 1\nregistry = 'x'\n"), "scrap.lock:2:12: error: registry: unknown key; expected one of version dependency");
+    EXPECT_EQ(faultOf("version = 1\nregistry = 'x'\n"), "scrap.lock:2:12: error: registry: unknown key; expected one of version toolchain dependency");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\ngit = 'g'\npath = 'p'\n"), "scrap.lock:2:1: error: dependency: must name one of git, url or path");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\n"), "scrap.lock:2:1: error: dependency: must name one of git, url or path");
     EXPECT_EQ(faultOf("version = 1\n[[dependency]]\nname = 'a'\ngit = 'g'\n"), "scrap.lock:2:1: error: dependency.commit: required key is missing");
@@ -177,7 +221,7 @@ TEST(LockfileTest, FixesAFetchedDependencyByItsArchive)
     held.root = "/home/u/.scrap/sources/url/x/vendor/c";
     held.partOf = "a";
 
-    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { held, local, fetched } });
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { held, local, fetched } }, std::nullopt);
 
     EXPECT_EQ(lockfile.dependencies,
               (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedUrl{ .url = "https://example.org/a.tar.gz", .hash = HashOfA } },
@@ -262,7 +306,7 @@ TEST(LockfileTest, FixesAGitDependencyByItsCommit)
     fetched.root = "/home/u/.scrap/sources/git/x";
     fetched.fetched = FetchedCommit{ .source = source, .commit = std::string(40, 'a') };
 
-    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { fetched } });
+    const Lockfile lockfile = lockfileOf(DependencyGraph{ .dependencies = { fetched } }, std::nullopt);
 
     EXPECT_EQ(lockfile.dependencies, (std::vector<LockedDependency>{ LockedDependency{ .name = "a", .source = LockedGit{ .source = source, .commit = std::string(40, 'a') } } }));
 }

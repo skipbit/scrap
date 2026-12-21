@@ -51,6 +51,24 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderNoCCompilerRecorded(std::string_view specifier, std::string_view reason);
 
 /**
+ * @brief Report that the installed toolchain @p name records no digest for
+ *        scrap.lock to fix.
+ */
+[[nodiscard]] std::string renderNoDigestRecorded(std::string_view name);
+
+/**
+ * @brief Report that the installed toolchain @p name is another build than
+ *        the one scrap.lock fixes.
+ *
+ * @param name The toolchain, as <family>@<version>.
+ * @param installed The digest of the installed one.
+ * @param locked The digest scrap.lock holds.
+ * @param canBeInstalled Whether the saved copy of the index lists the one
+ *                       scrap.lock fixes.
+ */
+[[nodiscard]] std::string renderNotTheLockedBuild(std::string_view name, std::string_view installed, std::string_view locked, bool canBeInstalled);
+
+/**
  * @brief Where a toolchain was named, so a report says where to name
  *        another.
  */

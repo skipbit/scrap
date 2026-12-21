@@ -331,6 +331,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyWarnings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/GitStoreText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainNaming.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainLock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainListing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainListingFacts.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/NameAfterUninstall.cpp
@@ -409,7 +410,7 @@ target_include_directories(scrap_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # only headers used within the command library may name them.
 target_link_libraries(scrap_command
     PUBLIC scrap_project scrap_compile scrap_build
-    PRIVATE scrap_toolchain scrap_process scrap_install scrap_fetch scrap_store scrap_format scrap_check scrap_tool scrap_environment scrap_cmake CLI11::CLI11
+    PRIVATE scrap_digest scrap_toolchain scrap_process scrap_install scrap_fetch scrap_store scrap_format scrap_check scrap_tool scrap_environment scrap_cmake CLI11::CLI11
 )
 add_dependencies(scrap_command scrap_version_source)
 scrap_apply_compile_settings(scrap_command WARNINGS_AS_ERRORS)

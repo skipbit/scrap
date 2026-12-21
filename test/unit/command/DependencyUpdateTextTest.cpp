@@ -82,6 +82,18 @@ TEST(DependencyUpdateTextTest, RefusesWhatHasNoCommitToMoveTo)
     }
 }
 
+TEST(DependencyUpdateTextTest, TellsTheChangeOfTheToolchain)
+{
+    const auto fixing = [](const std::string& name, const char digit) {
+        return Lockfile{ .toolchain = LockedToolchain{ .name = name, .digests = { { "linux-x86_64", "sha256:" + std::string(64, digit) } } }, .dependencies = {} };
+    };
+
+    EXPECT_EQ(renderLockfileChanges(Lockfile{}, fixing("gcc@15.2.0", 'a')), "Added the toolchain 'gcc@15.2.0'\n");
+    EXPECT_EQ(renderLockfileChanges(fixing("gcc@15.2.0", 'a'), fixing("gcc@15.3.0", 'a')), "Updated the toolchain from 'gcc@15.2.0' to 'gcc@15.3.0'\n");
+    EXPECT_EQ(renderLockfileChanges(fixing("gcc@15.2.0", 'a'), fixing("gcc@15.2.0", 'b')), "Updated the digests of the toolchain 'gcc@15.2.0'\n");
+    EXPECT_EQ(renderLockfileChanges(fixing("gcc@15.2.0", 'a'), Lockfile{}), "Removed the toolchain\n");
+}
+
 TEST(DependencyUpdateTextTest, TellsEachChangeOfTheLockfile)
 {
     const LockedDependency path{ .name = "path", .source = LockedPath{ .path = "../path" } };

@@ -80,6 +80,32 @@ std::string renderAdded(const Project::LockedDependency& now)
     return text + "\n";
 }
 
+/**
+ * The line for the toolchain @p now, which was @p before in scrap.lock, or
+ * nothing when they are the same.
+ */
+std::string renderToolchainChange(const std::optional<Project::LockedToolchain>& before, const std::optional<Project::LockedToolchain>& now)
+{
+    if (before == now) {
+        return {};
+    }
+    if (! now.has_value()) {
+        return "Removed the toolchain\n";
+    }
+    const std::string name = "'" + printableText(now->name) + "'";
+    if (! before.has_value()) {
+        return "Added the toolchain " + name + "\n";
+    }
+    if (before->name == now->name) {
+        return "Updated the digests of the toolchain " + name + "\n";
+    }
+    std::string text = "Updated the toolchain from '" + printableText(before->name);
+    text += "' to ";
+    text += name;
+    text += "\n";
+    return text;
+}
+
 }  // anonymous namespace
 
 std::optional<std::string> renderUpdateRefusal(const std::string_view name, const Project::Lockfile& before, const Project::DependencyGraph& graph)
@@ -109,9 +135,21 @@ std::optional<std::string> renderUpdateRefusal(const std::string_view name, cons
     return std::nullopt;
 }
 
+std::string renderToolchainUpdatedAlone()
+{
+    return "error: --toolchain updates the toolchain alone, and takes no dependency\n"
+           "hint: run the command once with --toolchain, and once with the dependencies\n";
+}
+
+std::string renderNoToolchainToUpdate()
+{
+    return "error: the project names no toolchain\n"
+           "hint: name one under [toolchain] in scrap.toml, such as name = \"gcc@15\"\n";
+}
+
 std::string renderLockfileChanges(const Project::Lockfile& before, const Project::Lockfile& after)
 {
-    std::string text;
+    std::string text = renderToolchainChange(before.toolchain, after.toolchain);
     for (const Project::LockedDependency& now : after.dependencies) {
         const Project::LockedDependency* const held = entryOf(before, now.name);
         if (held == nullptr) {

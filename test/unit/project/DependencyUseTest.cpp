@@ -186,7 +186,7 @@ TEST(DependencyUseTest, LocksEachDependencyByItsPathInTheOrderOfItsName)
 {
     const DependencyGraph graph{ .dependencies = { resolved("b"), resolved("a") } };
 
-    const Lockfile lockfile = lockfileOf(graph);
+    const Lockfile lockfile = lockfileOf(graph, std::nullopt);
 
     EXPECT_EQ(lockfile,
               (Lockfile{ .dependencies = { LockedDependency{ .name = "a", .source = LockedPath{ .path = "../a" } },

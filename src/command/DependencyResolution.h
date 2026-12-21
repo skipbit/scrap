@@ -15,7 +15,7 @@ namespace scrap::Command {
  */
 struct DependencyResolution {
     Project::DependencyGraph graph;
-    Project::Lockfile lockfile;  ///< What scrap.lock holds for the graph.
+    Project::Lockfile lockfile;  ///< What scrap.lock holds for the graph, with the toolchain it held.
 };
 
 /**
@@ -43,6 +43,14 @@ struct DependencyResolution {
                                                                            const Project::LoadedProject& project,
                                                                            const Project::Lockfile& fixed,
                                                                            const DependencyOptions& options);
+
+/**
+ * @brief Report on standard error that @p lockfile differs from what
+ *        scrap.lock held @p before, when @p options has it locked.
+ *
+ * @return Nothing when the command may go on, or the exit code (1).
+ */
+[[nodiscard]] std::expected<void, int> checkLocked(const Project::Lockfile& before, const Project::Lockfile& lockfile, const DependencyOptions& options);
 
 /**
  * @brief Write @p lockfile as scrap.lock of @p project, unless @p options has

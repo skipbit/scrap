@@ -28,6 +28,7 @@ struct InstalledToolchain {
     std::optional<std::filesystem::path> cCompiler;                ///< The C compiler inside the directory, when the record names one.
     std::vector<std::filesystem::path> runtimeLibraryDirectories;  ///< Where its runtime libraries are inside the directory.
     ToolchainArguments arguments;                                  ///< What its compiler is given to compile and link with it.
+    std::optional<std::string> ingotIntegrity = std::nullopt;      ///< The digest or SHA-256 the index gave for it, when the record holds one.
 
     /** The name that selects it, as <family>@<version>. */
     [[nodiscard]] std::string name() const;

@@ -1,10 +1,7 @@
 #include "command/ProjectDependencies.h"
 
 #include "cmake/CmakeBuild.h"
-#include "command/DependencyOptions.h"
-#include "command/DependencyResolution.h"
 #include "command/ProjectDiagnostic.h"
-#include "command/RuntimeEnvironment.h"
 #include "compile/CompilePlanner.h"
 #include "project/DependencyGraph.h"
 #include "project/DependencyUse.h"
@@ -97,22 +94,11 @@ CmakeDependency cmakeDependency(const std::filesystem::path& projectRoot,
 
 }  // anonymous namespace
 
-std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
-                                                  const Project::LoadedProject& project,
+std::expected<BuildTargets, int> withDependencies(const Project::LoadedProject& project,
                                                   std::vector<Project::TargetSources> targets,
                                                   const std::filesystem::path& buildDirectory,
-                                                  const DependencyOptions& options)
+                                                  const Project::DependencyGraph& graph)
 {
-    const auto fixed = readLockfile(project);
-    if (! fixed.has_value()) {
-        return std::unexpected(fixed.error());
-    }
-    const auto resolution = resolveDependencies(env, project, *fixed, options);
-    if (! resolution.has_value()) {
-        return std::unexpected(resolution.error());
-    }
-    const Project::DependencyGraph& graph = resolution->graph;
-
     BuildTargets build{ .sources = Project::withLibrariesOfDependencies(std::move(targets), project.manifest.dependencies, graph), .cmakeDependencies = {} };
     for (const Project::ResolvedDependency& dependency : graph.dependencies) {
         if (dependency.cmake.has_value()) {
@@ -126,10 +112,6 @@ std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
             return std::unexpected(library.error());
         }
         build.sources.push_back(std::move(*library));
-    }
-
-    if (const auto written = writeLockfile(project, *fixed, resolution->lockfile, options); ! written.has_value()) {
-        return std::unexpected(written.error());
     }
     return build;
 }

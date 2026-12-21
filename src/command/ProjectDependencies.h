@@ -1,7 +1,5 @@
 #pragma once
 
-#include "command/DependencyOptions.h"
-#include "command/RuntimeEnvironment.h"
 #include "project/DependencyGraph.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -37,28 +35,22 @@ struct BuildTargets {
  * @brief The targets of a project with those its dependencies add, reporting
  *        on standard error what keeps the dependencies from being built.
  *
- * Reads scrap.lock, so one this version cannot read stops the build, and
- * resolves the graph of dependencies, fetching those fetched into the store
- * below the scrap home at the hashes it fixes. Each target of the project then uses
- * the libraries whose public settings reach it, and each executable links
- * every library of the graph. The library of each dependency follows the
- * targets of the project, built from its own sources at its own place. That
- * of one CMake builds has no sources, and is placed where CMake installs it.
- * scrap.lock is then written with where each dependency is, or, when it is
- * locked, reported if that differs from what it holds.
+ * Each target of the project uses the libraries of @p graph whose public
+ * settings reach it, and each executable links every library of the graph.
+ * The library of each dependency follows the targets of the project, built
+ * from its own sources at its own place. That of one CMake builds has no
+ * sources, and is placed where CMake installs it.
  *
- * @param env The environment of the command.
  * @param project The project being built.
  * @param targets The targets of the project with their sources.
  * @param buildDirectory The build directory, relative to the project root.
- * @param options What obtaining the dependencies may not do.
+ * @param graph The resolved dependencies of the project.
  * @return What the build is made of, or the exit code of the failure it
  *         reported (1).
  */
-[[nodiscard]] std::expected<BuildTargets, int> withDependencies(const RuntimeEnvironment& env,
-                                                                const Project::LoadedProject& project,
+[[nodiscard]] std::expected<BuildTargets, int> withDependencies(const Project::LoadedProject& project,
                                                                 std::vector<Project::TargetSources> targets,
                                                                 const std::filesystem::path& buildDirectory,
-                                                                const DependencyOptions& options);
+                                                                const Project::DependencyGraph& graph);
 
 }  // namespace scrap::Command

@@ -180,7 +180,8 @@ std::expected<InstalledToolchain, UnusableInstalled> readInstalled(const std::st
                                .compiler = directory / record->compiler,
                                .cCompiler = std::move(cCompiler),
                                .runtimeLibraryDirectories = std::move(runtimeLibraryDirectories),
-                               .arguments = record->arguments };
+                               .arguments = record->arguments,
+                               .ingotIntegrity = record->ingotIntegrity };
 }
 
 /**

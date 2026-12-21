@@ -29,6 +29,8 @@ std::string_view namer(const ChoiceSource source)
         return "SCRAP_TOOLCHAIN";
     case ChoiceSource::Project:
         return "scrap.toml";
+    case ChoiceSource::FixedProject:
+        return "scrap.lock";
     case ChoiceSource::GlobalDefault:
         return "the global default";
     }

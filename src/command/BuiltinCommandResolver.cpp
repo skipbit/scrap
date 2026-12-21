@@ -534,7 +534,8 @@ CommandEntry makeDependencyFetchEntry()
 
 /**
  * Create the entry for "dependency update", which takes the names of the git
- * dependencies to move to the commits they name now, or none for all.
+ * dependencies to move to the commits they name now, or none for all, or
+ * moves the toolchain instead.
  */
 CommandEntry makeDependencyUpdateEntry()
 {
@@ -544,6 +545,7 @@ CommandEntry makeDependencyUpdateEntry()
     entry.spec.category = "Dependency Commands";
     entry.spec.options.positional.push_back(
         PositionalDef{ .name = "name", .description = "Dependency to update; every git dependency when omitted", .required = false, .repeats = true });
+    entry.spec.options.named.push_back(flagOption(ToolchainOption, "Update the toolchain in scrap.lock instead, to the newest installed version scrap.toml names"));
     entry.source = CommandSource::Builtin;
     entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
         return std::make_unique<DependencyUpdateCommandHandler>();
