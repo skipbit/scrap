@@ -9,7 +9,9 @@ namespace scrap::Command {
  *
  * Fetches the dependencies of the project the working directory belongs to,
  * as scrap.lock fixes them, and builds nothing. Those scrap.lock does not fix
- * are resolved and added to it, as a build does, unless it is locked.
+ * are resolved and added to it, as a build does, unless it is locked. The
+ * toolchain scrap.lock fixes is installed when the project names it and it is
+ * not installed, whatever SCRAP_TOOLCHAIN says.
  */
 class DependencyFetchCommandHandler : public CommandHandler {
 public:

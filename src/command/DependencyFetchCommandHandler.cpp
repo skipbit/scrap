@@ -2,6 +2,7 @@
 
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/FixedToolchainInstall.h"
 #include "command/InvocationContext.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
@@ -50,6 +51,11 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     const auto resolution = resolveDependencies(*ctx.env, *project, *fixed, options);
     if (! resolution.has_value()) {
         return resolution.error();
+    }
+    RuntimeEnvironment withoutVariable = *ctx.env;
+    withoutVariable.requestedToolchain.clear();
+    if (const auto installed = installFixedToolchain(withoutVariable, project->manifest.toolchain, *fixed, options); ! installed.has_value()) {
+        return installed.error();
     }
     if (const auto written = writeLockfile(*project, *fixed, resolution->lockfile, options); ! written.has_value()) {
         return written.error();

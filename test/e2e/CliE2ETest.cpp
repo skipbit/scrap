@@ -4474,6 +4474,35 @@ TEST_F(CliE2ETest, BuildInstallsNothingForTheToolchainTheVariableNames)
 }
 
 /**
+ * A fetch installs the version scrap.lock fixes ahead of a build, whatever
+ * SCRAP_TOOLCHAIN says, and nothing when the project no longer names it.
+ */
+TEST_F(CliE2ETest, FetchInstallsTheFixedToolchain)
+{
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot } });
+    const std::vector<std::string> environment{ server.indexVariable(), "SCRAP_TOOLCHAIN=gcc@15.1.0" };
+    const std::string fixed = lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot));
+    writeFile("hello/scrap.toml", manifestNaming("gcc@16"));
+    writeFile("hello/scrap.lock", fixed);
+    const std::filesystem::path hello = _root / "hello";
+
+    ASSERT_EQ(runScrap({ "fetch" }, environment, hello).exitCode, 0);
+    EXPECT_EQ(server.requests(), 0U);
+
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    auto fetched = runScrap({ "fetch", "--locked" }, environment, hello);
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("Installed 'gcc@15.2.0' at '"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(server.timesFetched("15.2.0"), 1U);
+    EXPECT_EQ(readFile("hello/scrap.lock"), fixed);
+    EXPECT_FALSE(std::filesystem::exists(_root / "config.toml"));
+
+    ASSERT_EQ(runScrap({ "fetch" }, environment, hello).exitCode, 0);
+    EXPECT_EQ(server.timesFetched("15.2.0"), 1U);
+}
+
+/**
  * An update of the toolchain moves scrap.lock to the newest installed version
  * the project names, whatever SCRAP_TOOLCHAIN says, and nothing else there.
  */
@@ -7999,10 +8028,12 @@ TEST_F(CliE2ETest, AddsADependencyOfAnotherAtItsCommit)
 
 /**
  * The commands on dependencies leave the toolchain of scrap.lock as it is, the
- * removal of the last dependency too.
+ * removal of the last dependency too. The toolchain is installed, so the fetch
+ * installs nothing.
  */
 TEST_F(CliE2ETest, KeepsTheLockedToolchainWhenDependenciesChange)
 {
+    installWorkingToolchain("gcc", "15.2.0");
     const std::string toolchain = "version = 1\n\n[toolchain]\nname = 'gcc@15.2.0'\n\n[toolchain.digest]\nlinux-x86_64 = 'sha256:" + std::string(64, 'a') + "'\n";
     writeFile("local/scrap.toml", LocalManifest);
     writeFile("app/scrap.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[toolchain]\nname = \"gcc@15\"\n");
