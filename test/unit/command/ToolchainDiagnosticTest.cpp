@@ -20,6 +20,28 @@ const std::string PermissionLine = "hint: check the permissions of the path\n";
 }  // namespace
 
 /**
+ * The toolchain scrap.lock fixes that --offline keeps out is named with the
+ * way to install it.
+ */
+TEST(ToolchainDiagnosticTest, RendersAFixedToolchainThatNeedsTheNetwork)
+{
+    EXPECT_EQ(renderFixedNeedsNetwork("gcc@15.2.0"),
+              "error: cannot install the toolchain 'gcc@15.2.0' that scrap.lock fixes, and --offline forbids using the network\n"
+              "hint: run the command once without --offline to install it\n");
+}
+
+/**
+ * Another build in the index is reported with both digests.
+ */
+TEST(ToolchainDiagnosticTest, RendersAnIndexThatListsAnotherBuild)
+{
+    EXPECT_EQ(renderIndexNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a"),
+              "error: the toolchain index lists another build of 'gcc@15.2.0' than the one scrap.lock fixes\n"
+              "note: scrap.lock fixes sha256:a\n"
+              "note: the index lists sha256:b\n");
+}
+
+/**
  * Without a place to keep toolchains, the text names both variables and the
  * one to set.
  */

@@ -181,6 +181,23 @@ std::string renderNoDigestRecorded(const std::string_view name)
     return rendered;
 }
 
+std::string renderFixedNeedsNetwork(const std::string_view name)
+{
+    std::string rendered = "error: cannot install the toolchain '" + printableText(name);
+    rendered += "' that scrap.lock fixes, and --offline forbids using the network\n";
+    rendered += "hint: run the command once without --offline to install it\n";
+    return rendered;
+}
+
+std::string renderIndexNotTheLockedBuild(const std::string_view name, const std::string_view listed, const std::string_view locked)
+{
+    std::string rendered = "error: the toolchain index lists another build of '" + printableText(name);
+    rendered += "' than the one scrap.lock fixes\n";
+    rendered += "note: scrap.lock fixes " + printableText(locked) + "\n";
+    rendered += "note: the index lists " + printableText(listed) + "\n";
+    return rendered;
+}
+
 std::string renderNotTheLockedBuild(const std::string_view name, const std::string_view installed, const std::string_view locked, const bool canBeInstalled)
 {
     const std::string shown = printableText(name);

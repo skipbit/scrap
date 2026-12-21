@@ -69,6 +69,22 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderNotTheLockedBuild(std::string_view name, std::string_view installed, std::string_view locked, bool canBeInstalled);
 
 /**
+ * @brief Report that the toolchain @p name scrap.lock fixes is not installed,
+ *        and --offline keeps it from being installed.
+ */
+[[nodiscard]] std::string renderFixedNeedsNetwork(std::string_view name);
+
+/**
+ * @brief Report that the toolchain index lists another build of @p name than
+ *        the one scrap.lock fixes, so it is not installed.
+ *
+ * @param name The toolchain, as <family>@<version>.
+ * @param listed The digest the index lists for this host.
+ * @param locked The digest scrap.lock holds for this host.
+ */
+[[nodiscard]] std::string renderIndexNotTheLockedBuild(std::string_view name, std::string_view listed, std::string_view locked);
+
+/**
  * @brief Where a toolchain was named, so a report says where to name
  *        another.
  */

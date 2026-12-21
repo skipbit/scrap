@@ -4363,6 +4363,117 @@ TEST_F(CliE2ETest, BuildStopsWhenAnotherBuildOfTheToolchainIsFixed)
 }
 
 /**
+ * A build installs the version scrap.lock fixes when it is not installed,
+ * unless --offline forbids that, and leaves the global default as it is.
+ */
+TEST_F(CliE2ETest, BuildInstallsTheFixedToolchain)
+{
+    const std::string compiler = "#!/bin/sh\nexec '" + std::string{ SCRAP_TEST_CXX } + "' \"$@\"\n";
+    const std::string ingot = compilerIngot(compiler);
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot }, { .version = "15.3.0", .ingot = ingot } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    const std::string fixed = lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot));
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", fixed);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto offline = runScrap({ "build", "--offline" }, index, hello, BuildTimeout);
+    EXPECT_EQ(offline.exitCode, 1);
+    EXPECT_EQ(offline.stderrText,
+              "error: cannot install the toolchain 'gcc@15.2.0' that scrap.lock fixes, and --offline forbids using the network\n"
+              "hint: run the command once without --offline to install it\n");
+    EXPECT_EQ(server.requests(), 0U);
+
+    auto built = runScrap({ "build", "--locked" }, index, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("Installed 'gcc@15.2.0' at '"), std::string::npos) << built.stderrText;
+    EXPECT_NE(built.stderrText.find("Using the toolchain 'gcc@15.2.0' (from scrap.toml, fixed by scrap.lock)\n"), std::string::npos) << built.stderrText;
+    EXPECT_EQ(server.timesFetched("15.2.0"), 1U);
+    EXPECT_EQ(server.timesFetched("15.3.0"), 0U);
+    EXPECT_EQ(readFile("hello/scrap.lock"), fixed);
+    EXPECT_FALSE(std::filesystem::exists(_root / "config.toml"));
+
+    auto again = runScrap({ "build", "--offline" }, index, hello, BuildTimeout);
+    EXPECT_EQ(again.exitCode, 0) << again.stderrText;
+    EXPECT_EQ(server.timesFetched("15.2.0"), 1U);
+}
+
+/**
+ * An index that lists another build than the one scrap.lock fixes installs
+ * nothing.
+ */
+TEST_F(CliE2ETest, BuildInstallsNoOtherBuildThanTheFixedOne)
+{
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot } });
+    const std::string other = "sha256:" + std::string(64, 'a');
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", other));
+
+    auto built = runScrap({ "build" }, { server.indexVariable() }, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 1);
+    EXPECT_EQ(built.stderrText,
+              "error: the toolchain index lists another build of 'gcc@15.2.0' than the one scrap.lock fixes\n"
+              "note: scrap.lock fixes "
+                  + other + "\nnote: the index lists sha256:" + sha256Of(ingot) + "\n");
+    EXPECT_EQ(server.timesFetched("15.2.0"), 0U);
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2.0", other));
+}
+
+/**
+ * The version scrap.lock fixes is installed as it is written, and a lock with
+ * no digest for this host gains the one the index lists, unless --locked.
+ */
+TEST_F(CliE2ETest, BuildInstallsTheFixedVersionAsItIsWritten)
+{
+    const std::string compiler = "#!/bin/sh\nexec '" + std::string{ SCRAP_TEST_CXX } + "' \"$@\"\n";
+    const std::string ingot = compilerIngot(compiler);
+    const ToolchainServer server("gcc", { { .version = "15.2", .ingot = ingot }, { .version = "15.2.1", .ingot = ingot } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    const std::string otherHost = "other-host = 'sha256:" + std::string(64, 'a') + "'\n";
+    const std::string withoutThisHost = "version = 1\n\n[toolchain]\nname = 'gcc@15.2'\n\n[toolchain.digest]\n" + otherHost;
+    writeFile("hello/scrap.toml", manifestNaming("gcc"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", withoutThisHost);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto locked = runScrap({ "build", "--locked" }, index, hello, BuildTimeout);
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_EQ(locked.stderrText,
+              "error: scrap.lock has to be updated, and --locked forbids it\n"
+              "note: it holds no digest of the toolchain 'gcc@15.2' for this OS and architecture\n"
+              "hint: run the command once without --locked to update scrap.lock\n");
+    EXPECT_EQ(server.timesFetched("15.2"), 0U);
+
+    auto built = runScrap({ "build" }, index, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_EQ(server.timesFetched("15.2"), 1U);
+    EXPECT_EQ(server.timesFetched("15.2.1"), 0U);
+    EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2", "sha256:" + sha256Of(ingot)) + otherHost);
+}
+
+/**
+ * The toolchain SCRAP_TOOLCHAIN names is used, and the fixed one is not
+ * installed for it.
+ */
+TEST_F(CliE2ETest, BuildInstallsNothingForTheToolchainTheVariableNames)
+{
+    installWorkingToolchain("gcc", "15.1.0");
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = compilerIngot() } });
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", DigestOfInstalled));
+
+    auto built = runScrap({ "build" }, { server.indexVariable(), "SCRAP_TOOLCHAIN=gcc@15.1.0" }, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_EQ(server.requests(), 0U);
+}
+
+/**
  * An update of the toolchain moves scrap.lock to the newest installed version
  * the project names, whatever SCRAP_TOOLCHAIN says, and nothing else there.
  */

@@ -360,6 +360,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalMetadataProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/FixedToolchainInstall.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/HelpRenderer.cpp
