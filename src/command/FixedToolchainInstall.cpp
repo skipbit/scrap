@@ -2,6 +2,7 @@
 
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/IngotInstall.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
@@ -12,7 +13,6 @@
 #include "command/ToolchainLock.h"
 #include "command/ToolchainNaming.h"
 #include "fetch/CertificateBundle.h"
-#include "install/IngotInstaller.h"
 #include "project/Lockfile.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
@@ -25,7 +25,6 @@
 #include <iostream>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <variant>
 
 namespace scrap::Command {
@@ -69,6 +68,7 @@ std::optional<Toolchain::ToolchainSpecifier> fixedToInstall(const RuntimeEnviron
 }  // anonymous namespace
 
 std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
+                                               const ToolchainVariable variable,
                                                const std::optional<std::string>& named,
                                                const Project::Lockfile& fixed,
                                                const DependencyOptions& options)
@@ -78,7 +78,11 @@ std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
     if (! fixed.toolchain.has_value() || ! scrapHome.has_value() || ! environment.has_value()) {
         return {};
     }
-    const auto specifier = fixedToInstall(env, named, fixed, *scrapHome, *environment);
+    RuntimeEnvironment choosing = env;
+    if (variable == ToolchainVariable::PassedOver) {
+        choosing.requestedToolchain.clear();
+    }
+    const auto specifier = fixedToInstall(choosing, named, fixed, *scrapHome, *environment);
     if (! specifier.has_value()) {
         return {};
     }
@@ -107,22 +111,15 @@ std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
         std::cerr << renderIndexNotTheLockedBuild(name, listed, kept.error());
         return std::unexpected(1);
     }
-    if (const auto checked = checkLocked(fixed, Project::Lockfile{ .toolchain = *kept, .dependencies = fixed.dependencies }, options); ! checked.has_value()) {
+    Project::Lockfile after = fixed;
+    after.toolchain = *kept;
+    if (const auto checked = checkLocked(fixed, after, options); ! checked.has_value()) {
         return std::unexpected(checked.error());
     }
 
-    const auto done = Install::installIngot({ .scrapHome = *scrapHome,
-                                              .selected = *selected,
-                                              .environment = *environment,
-                                              .certificateBundle = bundle,
-                                              .announce = [](const std::string_view step) {
-        std::cerr << step << "\n";
-    } });
-    if (! done.has_value()) {
-        std::cerr << renderInstallFailure(name, done.error());
+    if (! installIngotReporting(*scrapHome, *selected, *environment, bundle, name, printableText(name))) {
         return std::unexpected(1);
     }
-    std::cerr << "Installed '" << printableText(name) << "' at '" << printablePath(*done) << "'\n";
     return {};
 }
 

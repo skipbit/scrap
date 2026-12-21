@@ -1,5 +1,6 @@
 #include "command/ToolchainInstallCommandHandler.h"
 
+#include "command/IngotInstall.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/InvocationContext.h"
 #include "command/ParsedOptions.h"
@@ -11,7 +12,6 @@
 #include "command/ToolchainIndexToInstall.h"
 #include "command/ToolchainInstallDiagnostic.h"
 #include "fetch/CertificateBundle.h"
-#include "install/IngotInstaller.h"
 #include "toolchain/GlobalConfigFile.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
@@ -28,7 +28,6 @@
 #include <iostream>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -173,19 +172,7 @@ bool bringIn(const std::filesystem::path& scrapHome,
         reportInstalled(name, directory, *installed, Toolchain::integrityOf(selected.ingot));
         return true;
     }
-    const auto done = Install::installIngot({ .scrapHome = scrapHome,
-                                              .selected = selected,
-                                              .environment = environment,
-                                              .certificateBundle = bundle,
-                                              .announce = [](const std::string_view step) {
-        std::cerr << step << "\n";
-    } });
-    if (! done.has_value()) {
-        std::cerr << renderInstallFailure(text, done.error());
-        return false;
-    }
-    std::cerr << "Installed '" << name << "' at '" << printablePath(*done) << "'\n";
-    return true;
+    return installIngotReporting(scrapHome, selected, environment, bundle, text, name);
 }
 
 }  // anonymous namespace

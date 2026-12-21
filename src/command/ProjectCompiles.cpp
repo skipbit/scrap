@@ -94,13 +94,13 @@ CSources cSourcesAmong(const BuildTargets& build)
  * fixes is installed first when the build uses it and it is not installed,
  * as @p options allow. When none can be used, the reason is reported.
  */
-std::expected<ChosenCompiler, int> findCompiler(const RuntimeEnvironment& env,
-                                                const Project::LoadedProject& project,
-                                                const CSources cSources,
-                                                const Project::Lockfile& fixed,
-                                                const DependencyOptions& options)
+std::expected<ChosenCompiler, int> installAndFindCompiler(const RuntimeEnvironment& env,
+                                                          const Project::LoadedProject& project,
+                                                          const CSources cSources,
+                                                          const Project::Lockfile& fixed,
+                                                          const DependencyOptions& options)
 {
-    if (const auto installed = installFixedToolchain(env, project.manifest.toolchain, fixed, options); ! installed.has_value()) {
+    if (const auto installed = installFixedToolchain(env, ToolchainVariable::Followed, project.manifest.toolchain, fixed, options); ! installed.has_value()) {
         return std::unexpected(installed.error());
     }
     auto chosen = chooseCompiler(env, ProjectToolchain{ .named = project.manifest.toolchain, .fixed = fixed.toolchain }, cSources);
@@ -292,7 +292,7 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! build.has_value()) {
         return std::unexpected(build.error());
     }
-    const auto compiler = findCompiler(env, project, cSourcesAmong(*build), *fixed, dependencyOptions);
+    const auto compiler = installAndFindCompiler(env, project, cSourcesAmong(*build), *fixed, dependencyOptions);
     if (! compiler.has_value()) {
         return std::unexpected(compiler.error());
     }

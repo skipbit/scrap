@@ -52,9 +52,7 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (! resolution.has_value()) {
         return resolution.error();
     }
-    RuntimeEnvironment withoutVariable = *ctx.env;
-    withoutVariable.requestedToolchain.clear();
-    if (const auto installed = installFixedToolchain(withoutVariable, project->manifest.toolchain, *fixed, options); ! installed.has_value()) {
+    if (const auto installed = installFixedToolchain(*ctx.env, ToolchainVariable::PassedOver, project->manifest.toolchain, *fixed, options); ! installed.has_value()) {
         return installed.error();
     }
     if (const auto written = writeLockfile(*project, *fixed, resolution->lockfile, options); ! written.has_value()) {
