@@ -18,6 +18,7 @@ bool installIngotReporting(const std::filesystem::path& scrapHome,
                            const Toolchain::SelectedIngot& selected,
                            const Toolchain::HostEnvironment& environment,
                            const std::optional<std::filesystem::path>& bundle,
+                           const Install::ToolchainInPlace inPlace,
                            const std::string& failedText,
                            const std::string& shownName)
 {
@@ -25,6 +26,7 @@ bool installIngotReporting(const std::filesystem::path& scrapHome,
                                               .selected = selected,
                                               .environment = environment,
                                               .certificateBundle = bundle,
+                                              .inPlace = inPlace,
                                               .announce = [](const std::string_view step) {
         std::cerr << step << "\n";
     } });

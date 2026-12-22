@@ -6,6 +6,7 @@
 #include "toolchain/IngotSelection.h"
 
 #include <chrono>
+#include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <functional>
@@ -58,6 +59,14 @@ struct IngotNotPlaced {
 using IngotInstallFailure = std::variant<IngotNotFetched, IngotDoesNotMatch, RegistryNotLocated, RegistryAnswerUnusable, IngotNotUnpacked, IngotNotPlaced>;
 
 /**
+ * @brief What becomes of a toolchain found in place once the ingot is ready.
+ */
+enum class ToolchainInPlace : std::uint8_t {
+    Replaced,       ///< The new one takes its place.
+    KeptWhenUsable  ///< It stays, as another run installed it meanwhile; one without a record is replaced.
+};
+
+/**
  * @brief What to install, and where.
  */
 struct IngotInstallRequest {
@@ -65,6 +74,7 @@ struct IngotInstallRequest {
     Toolchain::SelectedIngot selected;
     Toolchain::HostEnvironment environment;
     std::optional<std::filesystem::path> certificateBundle;
+    ToolchainInPlace inPlace = ToolchainInPlace::Replaced;
     /// Tells the time to record the toolchain was installed at, once it is unpacked.
     std::function<std::chrono::system_clock::time_point()> now = [] {
         return std::chrono::system_clock::now();
@@ -76,7 +86,7 @@ struct IngotInstallRequest {
 
 /**
  * @brief Fetch an ingot, check it against the index and put the toolchain in
- *        place, in place of what is there.
+ *        place, in place of what is there as the request says.
  *
  * Everything happens in a directory of its own below SCRAP_HOME until the
  * finished toolchain is renamed into place, so a failure at any step leaves what

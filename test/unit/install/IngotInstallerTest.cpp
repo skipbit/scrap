@@ -119,6 +119,12 @@ protected:
         return _home.path() / "toolchains" / "gcc" / "15.2.0" / "linux-x86_64";
     }
 
+    /** Write @p content to the file @p name of the toolchain in place. */
+    void writeInstalled(const std::string& name, const std::string& content) const
+    {
+        _home.writeFile(std::filesystem::relative(destination() / name, _home.path()).string(), content);
+    }
+
     /** Whether the compiler of the ingot is unpacked below the work directory. */
     [[nodiscard]] bool compilerUnpacked() const
     {
@@ -389,6 +395,58 @@ TEST_F(IngotInstallerTest, ReplacesWhatIsInstalled)
     EXPECT_EQ(_home.readFile(destination() / "bin" / "g++"), "new compiler");
     EXPECT_FALSE(std::filesystem::exists(destination() / "only-in-old"));
     EXPECT_TRUE(std::filesystem::is_empty(temporaryDirectory(_home.path())));
+}
+
+/**
+ * A toolchain another run installs meanwhile stays as it is.
+ */
+TEST_F(IngotInstallerTest, KeepsAUsableToolchainInstalledMeanwhile)
+{
+    const std::string ingot = gccIngot("new compiler");
+    const HttpTestServer server({ { "/ingot", HttpTestResponse{ .status = 200, .headers = {}, .body = ingot, .stalls = false } } });
+    IngotInstallRequest request = requestFor(UrlSource{ .url = server.url("/ingot"), .sha256 = sha256Of(ingot) });
+    request.inPlace = ToolchainInPlace::KeptWhenUsable;
+    request.now = [this] {
+        writeInstalled("bin/g++", "compiler of another run");
+        writeInstalled(std::string{ InstallRecordName }, "compiler = 'bin/g++'\n");
+        return std::chrono::system_clock::time_point{ InstalledAt };
+    };
+
+    const auto installed = installIngot(request);
+
+    ASSERT_TRUE(installed.has_value());
+    EXPECT_EQ(*installed, destination());
+    EXPECT_EQ(_home.readFile(destination() / "bin" / "g++"), "compiler of another run");
+    EXPECT_TRUE(std::filesystem::is_empty(temporaryDirectory(_home.path())));
+}
+
+TEST_F(IngotInstallerTest, ReplacesWhatHoldsNoRecordWhenKeepingAUsableToolchain)
+{
+    writeInstalled("bin/g++", "left behind");
+    const std::string ingot = gccIngot("new compiler");
+    const HttpTestServer server({ { "/ingot", HttpTestResponse{ .status = 200, .headers = {}, .body = ingot, .stalls = false } } });
+    IngotInstallRequest request = requestFor(UrlSource{ .url = server.url("/ingot"), .sha256 = sha256Of(ingot) });
+    request.inPlace = ToolchainInPlace::KeptWhenUsable;
+
+    ASSERT_TRUE(installIngot(request).has_value());
+
+    EXPECT_EQ(_home.readFile(destination() / "bin" / "g++"), "new compiler");
+}
+
+TEST_F(IngotInstallerTest, ReportsAnUnusableToolchainInstalledMeanwhile)
+{
+    writeInstalled(std::string{ InstallRecordName }, "compiler = 'bin/missing'\n");
+    const std::string ingot = gccIngot();
+    const HttpTestServer server({ { "/ingot", HttpTestResponse{ .status = 200, .headers = {}, .body = ingot, .stalls = false } } });
+    IngotInstallRequest request = requestFor(UrlSource{ .url = server.url("/ingot"), .sha256 = sha256Of(ingot) });
+    request.inPlace = ToolchainInPlace::KeptWhenUsable;
+
+    const auto installed = installIngot(request);
+
+    ASSERT_FALSE(installed.has_value());
+    ASSERT_TRUE(std::holds_alternative<IngotNotPlaced>(installed.error()));
+    EXPECT_EQ(std::get<IngotNotPlaced>(installed.error()).path, destination());
+    EXPECT_FALSE(std::filesystem::exists(destination() / "bin"));
 }
 
 TEST_F(IngotInstallerTest, KeepsWhatIsInstalledWhenReplacingItFails)

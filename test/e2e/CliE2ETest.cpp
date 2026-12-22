@@ -25,6 +25,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -3404,7 +3405,8 @@ struct ToolchainOffer {
     std::string extraToolchainKeys = {};  ///< Lines for the toolchain, such as min_scrap_version.
     std::string extraIngotKeys = {};      ///< Lines for the ingot, such as glibc_version.
     bool hasIngot = true;
-    bool inRegistry = false;  ///< Keep the ingot in a registry that asks for a token, rather than at a URL.
+    bool inRegistry = false;                 ///< Keep the ingot in a registry that asks for a token, rather than at a URL.
+    std::function<void()> whenFetched = {};  ///< Runs as the ingot is fetched from its URL.
 };
 
 constexpr std::string_view IndexPath = "/index.toml";
@@ -3531,7 +3533,7 @@ private:
     {
         const std::string path = ingotPath(offered.version);
         const std::string sha256 = offered.declaredSha256.empty() ? sha256Of(offered.ingot) : offered.declaredSha256;
-        _server.respond(path, { .status = 200, .headers = {}, .body = offered.ingot, .stalls = false });
+        _server.respond(path, { .status = 200, .headers = {}, .body = offered.ingot, .stalls = false, .beforeAnswering = offered.whenFetched });
         return "url = '" + _server.url(path) + "'\nsha256 = '" + sha256 + "'\n";
     }
 
@@ -4453,6 +4455,39 @@ TEST_F(CliE2ETest, BuildInstallsTheFixedVersionAsItIsWritten)
     EXPECT_EQ(server.timesFetched("15.2"), 1U);
     EXPECT_EQ(server.timesFetched("15.2.1"), 0U);
     EXPECT_EQ(readFile("hello/scrap.lock"), lockOf("gcc@15.2", "sha256:" + sha256Of(ingot)) + otherHost);
+}
+
+/**
+ * A toolchain another run installs while this one fetches it stays in place,
+ * so the compiler that run uses is there throughout; --force replaces it.
+ */
+TEST_F(CliE2ETest, InstallKeepsAToolchainInstalledMeanwhile)
+{
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot, .whenFetched = [this, &ingot] {
+        installWorkingToolchain("gcc", "15.2.0");
+        recordDigest("gcc", "15.2.0", "sha256:" + sha256Of(ingot));
+    } } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    const std::string compiler = "toolchains/gcc/15.2.0/" + hostDirectoryName() + "/bin/g++";
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot)));
+
+    auto built = runScrap({ "build" }, index, _root / "hello", BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_NE(readFile(compiler), "compiler");
+
+    std::filesystem::remove_all(_root / "toolchains");
+    auto installed = runScrap({ "toolchain", "install", "gcc@15.2.0" }, index, _root);
+    EXPECT_EQ(installed.exitCode, 0) << installed.stderrText;
+    EXPECT_NE(readFile(compiler), "compiler");
+
+    std::filesystem::remove_all(_root / "toolchains");
+    auto forced = runScrap({ "toolchain", "install", "--force", "gcc@15.2.0" }, index, _root);
+    EXPECT_EQ(forced.exitCode, 0) << forced.stderrText;
+    EXPECT_EQ(readFile(compiler), "compiler");
+    EXPECT_EQ(server.timesFetched("15.2.0"), 3U);
 }
 
 /**

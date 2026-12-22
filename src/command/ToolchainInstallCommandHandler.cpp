@@ -12,6 +12,7 @@
 #include "command/ToolchainIndexToInstall.h"
 #include "command/ToolchainInstallDiagnostic.h"
 #include "fetch/CertificateBundle.h"
+#include "install/IngotInstaller.h"
 #include "toolchain/GlobalConfigFile.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
@@ -172,7 +173,8 @@ bool bringIn(const std::filesystem::path& scrapHome,
         reportInstalled(name, directory, *installed, Toolchain::integrityOf(selected.ingot));
         return true;
     }
-    return installIngotReporting(scrapHome, selected, environment, bundle, text, name);
+    const auto inPlace = replace ? Install::ToolchainInPlace::Replaced : Install::ToolchainInPlace::KeptWhenUsable;
+    return installIngotReporting(scrapHome, selected, environment, bundle, inPlace, text, name);
 }
 
 }  // anonymous namespace

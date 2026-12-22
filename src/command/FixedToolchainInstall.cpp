@@ -13,6 +13,7 @@
 #include "command/ToolchainLock.h"
 #include "command/ToolchainNaming.h"
 #include "fetch/CertificateBundle.h"
+#include "install/IngotInstaller.h"
 #include "project/Lockfile.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
@@ -117,7 +118,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
         return std::unexpected(checked.error());
     }
 
-    if (! installIngotReporting(*scrapHome, *selected, *environment, bundle, name, printableText(name))) {
+    if (! installIngotReporting(*scrapHome, *selected, *environment, bundle, Install::ToolchainInPlace::KeptWhenUsable, name, printableText(name))) {
         return std::unexpected(1);
     }
     return *kept;
