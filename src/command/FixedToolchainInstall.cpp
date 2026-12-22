@@ -67,16 +67,16 @@ std::optional<Toolchain::ToolchainSpecifier> fixedToInstall(const RuntimeEnviron
 
 }  // anonymous namespace
 
-std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
-                                               const ToolchainVariable variable,
-                                               const std::optional<std::string>& named,
-                                               const Project::Lockfile& fixed,
-                                               const DependencyOptions& options)
+std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchain(const RuntimeEnvironment& env,
+                                                                                  const ToolchainVariable variable,
+                                                                                  const std::optional<std::string>& named,
+                                                                                  const Project::Lockfile& fixed,
+                                                                                  const DependencyOptions& options)
 {
     const auto scrapHome = requireScrapHome(env);
     const auto environment = Toolchain::hostEnvironment();
     if (! fixed.toolchain.has_value() || ! scrapHome.has_value() || ! environment.has_value()) {
-        return {};
+        return std::nullopt;
     }
     RuntimeEnvironment choosing = env;
     if (variable == ToolchainVariable::PassedOver) {
@@ -84,7 +84,7 @@ std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
     }
     const auto specifier = fixedToInstall(choosing, named, fixed, *scrapHome, *environment);
     if (! specifier.has_value()) {
-        return {};
+        return std::nullopt;
     }
     const std::string& name = fixed.toolchain->name;
     if (options.offline) {
@@ -120,7 +120,7 @@ std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
     if (! installIngotReporting(*scrapHome, *selected, *environment, bundle, name, printableText(name))) {
         return std::unexpected(1);
     }
-    return {};
+    return *kept;
 }
 
 }  // namespace scrap::Command

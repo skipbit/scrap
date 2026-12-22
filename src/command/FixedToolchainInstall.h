@@ -38,12 +38,14 @@ enum class ToolchainVariable : std::uint8_t {
  * @param options What obtaining may not do: with --offline nothing is
  *                installed, and with --locked a digest scrap.lock lacks is
  *                an error.
- * @return Nothing, or the exit code of the failure reported (1).
+ * @return The toolchain of scrap.lock with the digest of this host, once it
+ *         is installed; nothing when nothing is installed; or the exit code
+ *         of the failure reported (1).
  */
-[[nodiscard]] std::expected<void, int> installFixedToolchain(const RuntimeEnvironment& env,
-                                                             ToolchainVariable variable,
-                                                             const std::optional<std::string>& named,
-                                                             const Project::Lockfile& fixed,
-                                                             const DependencyOptions& options);
+[[nodiscard]] std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchain(const RuntimeEnvironment& env,
+                                                                                                ToolchainVariable variable,
+                                                                                                const std::optional<std::string>& named,
+                                                                                                const Project::Lockfile& fixed,
+                                                                                                const DependencyOptions& options);
 
 }  // namespace scrap::Command
