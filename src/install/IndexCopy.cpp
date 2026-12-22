@@ -130,9 +130,9 @@ std::expected<FetchedIndex, IndexFault> fetchIndex(const std::filesystem::path& 
                                                    const IndexSource& source,
                                                    const Toolchain::ToolchainVersion& scrapVersion)
 {
-    const auto text = Fetch::fetchToString({ .url = source.url, .certificateBundle = source.certificateBundle, .sizeLimit = IndexSizeLimit, .headers = {} });
+    auto text = Fetch::fetchToString({ .url = source.url, .certificateBundle = source.certificateBundle, .sizeLimit = IndexSizeLimit, .headers = {} });
     if (! text.has_value()) {
-        return std::unexpected(IndexUnavailable{ .reason = Fetch::describeFetchError(text.error()), .fetchError = text.error() });
+        return std::unexpected(IndexUnavailable{ .reason = Fetch::describeFetchError(text.error()), .fetchError = std::move(text.error()) });
     }
 
     auto index = Toolchain::parseToolchainIndex(*text, scrapVersion);
