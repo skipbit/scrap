@@ -15,6 +15,12 @@ namespace scrap::Command {
 using DigestsByHost = std::map<std::string, std::string>;
 
 /**
+ * @brief @p integrity, a digest or a SHA-256, as a digest; nothing when it is
+ *        neither.
+ */
+[[nodiscard]] std::optional<std::string> integrityDigest(const std::string& integrity);
+
+/**
  * @brief The digest @p toolchain fixes for the host @p hostName, or nothing
  *        when it fixes none for it.
  */

@@ -68,6 +68,31 @@ std::expected<void, IngotNotPlaced> place(const std::filesystem::path& finished,
 }
 
 /**
+ * Put @p finished at @p destination in one step, unless a usable toolchain is
+ * there, which stays in place throughout. What holds no record is replaced.
+ */
+std::expected<void, IngotNotPlaced> placeUnlessInstalled(const std::filesystem::path& finished, const std::filesystem::path& destination, const std::filesystem::path& setAside)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(destination.parent_path(), ec);
+    if (ec) {
+        return std::unexpected(IngotNotPlaced{ .path = destination.parent_path(), .code = ec });
+    }
+    std::filesystem::rename(finished, destination, ec);
+    if (! ec) {
+        return {};
+    }
+    const auto installed = Toolchain::usableInstallRecord(destination);
+    if (! installed.has_value()) {
+        return std::unexpected(IngotNotPlaced{ .path = destination, .code = ec });
+    }
+    if (installed->has_value()) {
+        return {};
+    }
+    return place(finished, destination, setAside);
+}
+
+/**
  * Where a fetched ingot goes, and what fetching it may use.
  */
 struct IngotTransfer {
@@ -232,7 +257,8 @@ std::expected<std::filesystem::path, IngotInstallFailure> installIngot(const Ing
     }
 
     std::filesystem::path destination = Toolchain::toolchainDirectory(request.scrapHome, selected.family, selected.version.text(), request.environment.directoryName());
-    if (auto placed = place(*root, destination, work->path() / "replaced"); ! placed.has_value()) {
+    const auto put = (request.inPlace == ToolchainInPlace::KeptWhenUsable) ? placeUnlessInstalled : place;
+    if (auto placed = put(*root, destination, work->path() / "replaced"); ! placed.has_value()) {
         const std::optional<std::filesystem::path>& kept = placed.error().previousKeptAt;
         if (kept.has_value()) {
             work->keepOnly(*kept);

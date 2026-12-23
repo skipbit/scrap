@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -24,6 +25,7 @@ struct HttpTestResponse {
     /// answer is 401 with this challenge instead.
     std::string requiredHeader = {};
     std::string challenge = {};
+    std::function<void()> beforeAnswering = {};  ///< Runs once the request is read, on the thread of the server.
 };
 
 /**

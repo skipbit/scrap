@@ -4,6 +4,7 @@
 #include "command/DependencyDiagnostic.h"
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/FixedToolchainInstall.h"
 #include "command/ProjectDependencies.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
@@ -89,15 +90,20 @@ CSources cSourcesAmong(const BuildTargets& build)
 
 /**
  * The compiler the build of @p project uses, and its C compiler for a build
- * with @p cSources, given the toolchain @p fixed that scrap.lock holds. When
- * none can be used, the reason is reported.
+ * with @p cSources, given what scrap.lock holds (@p fixed). The toolchain it
+ * fixes is installed first when the build uses it and it is not installed,
+ * as @p options allow. When none can be used, the reason is reported.
  */
-std::expected<ChosenCompiler, int> findCompiler(const RuntimeEnvironment& env,
-                                                const Project::LoadedProject& project,
-                                                const CSources cSources,
-                                                const std::optional<Project::LockedToolchain>& fixed)
+std::expected<ChosenCompiler, int> installAndFindCompiler(const RuntimeEnvironment& env,
+                                                          const Project::LoadedProject& project,
+                                                          const CSources cSources,
+                                                          const Project::Lockfile& fixed,
+                                                          const DependencyOptions& options)
 {
-    auto chosen = chooseCompiler(env, ProjectToolchain{ .named = project.manifest.toolchain, .fixed = fixed }, cSources);
+    if (const auto installed = installFixedToolchain(env, ToolchainVariable::Followed, project.manifest.toolchain, fixed, options); ! installed.has_value()) {
+        return std::unexpected(installed.error());
+    }
+    auto chosen = chooseCompiler(env, ProjectToolchain{ .named = project.manifest.toolchain, .fixed = fixed.toolchain }, cSources);
     if (! chosen.has_value()) {
         std::cerr << chosen.error();
         return std::unexpected(1);
@@ -286,7 +292,7 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     if (! build.has_value()) {
         return std::unexpected(build.error());
     }
-    const auto compiler = findCompiler(env, project, cSourcesAmong(*build), fixed->toolchain);
+    const auto compiler = installAndFindCompiler(env, project, cSourcesAmong(*build), *fixed, dependencyOptions);
     if (! compiler.has_value()) {
         return std::unexpected(compiler.error());
     }

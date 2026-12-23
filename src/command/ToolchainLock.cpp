@@ -38,21 +38,6 @@ Project::LockedToolchain lockedSystem()
 }
 
 /**
- * @p integrity, a digest or a SHA-256, as a digest; nothing when it is
- * neither.
- */
-std::optional<std::string> digestOf(const std::string& integrity)
-{
-    if (Digest::isSha256Digest(integrity)) {
-        return integrity;
-    }
-    if (Digest::isSha256Hex(integrity)) {
-        return Digest::sha256Digest(integrity);
-    }
-    return std::nullopt;
-}
-
-/**
  * The digests the saved copy of the index has for the toolchain @p name, by
  * OS and architecture. There are none when no copy can be read.
  */
@@ -77,7 +62,7 @@ DigestsByHost digestsInSavedIndex(const RuntimeEnvironment& env, const Toolchain
     }
     DigestsByHost digests;
     for (const Toolchain::Ingot& ingot : listed->ingots) {
-        if (auto digest = digestOf(Toolchain::integrityOf(ingot)); digest.has_value()) {
+        if (auto digest = integrityDigest(Toolchain::integrityOf(ingot)); digest.has_value()) {
             digests.emplace(Toolchain::HostEnvironment{ .platform = ingot.platform, .arch = ingot.arch }.directoryName(), std::move(*digest));
         }
     }
@@ -97,7 +82,7 @@ std::expected<Project::LockedToolchain, std::string> lockedInstalled(const Runti
     if (! host.has_value()) {
         return std::unexpected(renderNoToolchainForHost(ToolchainNamedIn::Project));
     }
-    const auto installed = toolchain.integrity.and_then(digestOf);
+    const auto installed = toolchain.integrity.and_then(integrityDigest);
     if (! installed.has_value()) {
         return std::unexpected(renderNoDigestRecorded(name));
     }
@@ -116,6 +101,17 @@ std::expected<Project::LockedToolchain, std::string> lockedInstalled(const Runti
 }
 
 }  // anonymous namespace
+
+std::optional<std::string> integrityDigest(const std::string& integrity)
+{
+    if (Digest::isSha256Digest(integrity)) {
+        return integrity;
+    }
+    if (Digest::isSha256Hex(integrity)) {
+        return Digest::sha256Digest(integrity);
+    }
+    return std::nullopt;
+}
 
 std::optional<std::string> digestForHost(const Project::LockedToolchain& toolchain, const std::string& hostName)
 {

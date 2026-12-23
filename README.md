@@ -145,9 +145,11 @@ A project can name its own toolchain in `scrap.toml`, which comes before the glo
 name = "llvm@18"
 ```
 
-The `SCRAP_TOOLCHAIN` environment variable comes before both. A toolchain that is named and not installed is an error; scrap does not install it in passing.
+The `SCRAP_TOOLCHAIN` environment variable comes before both. A toolchain that is named and not installed is an error, unless `scrap.lock` fixes it as below; scrap does not install it in passing.
 
 `scrap build` fixes the toolchain the project names in `scrap.lock`: its full version, and the digest of its archive for this machine and for each other OS and architecture the saved copy of the index lists. Later builds keep to that version when a newer one is installed, and `scrap update --toolchain` moves it to the newest installed version the name covers. `system` is fixed by its name alone. Nothing is fixed for a project that names no toolchain, and a build with `SCRAP_TOOLCHAIN` leaves `scrap.lock` as it is. When the installed toolchain is another build of the version than the one fixed, or was installed by an earlier version of scrap that did not record its digest, the build stops and says what to run.
+
+When the version `scrap.lock` fixes is not installed, `scrap build`, `run`, `check` and `fetch` install it from the index, without selecting it as the global default. The index has to list the archive whose digest `scrap.lock` fixes for this machine; when it lists another, the command stops. When `scrap.lock` holds no digest for this machine, the command installs the archive the index lists and adds its digest, and with `--locked` it stops instead. With `--offline` the build stops and says to run it once without. A build with `SCRAP_TOOLCHAIN` installs nothing, while `scrap fetch` installs the fixed version whatever `SCRAP_TOOLCHAIN` says.
 
 A toolchain the index deprecates or no longer provides is warned of, with a version to install instead, when it is installed, selected, listed, shown or built with. One that is installed and no longer provided still builds. Only `install` fetches the index for this; the others read the copy saved when the index was last fetched, and say nothing when there is none for the index in use or it cannot be read.
 

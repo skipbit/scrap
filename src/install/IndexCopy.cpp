@@ -2,6 +2,7 @@
 
 #include "fetch/FetchErrorText.h"
 #include "fetch/UrlFetch.h"
+#include "file/StagedFile.h"
 #include "file/WholeFile.h"
 #include "install/UtcTime.h"
 #include "toolchain/ScrapHomeLayout.h"
@@ -74,6 +75,36 @@ std::expected<ObtainedIndex, IndexFault> fallBackOnCopy(const std::filesystem::p
     return ObtainedIndex{ .index = std::move(copy->index), .standIn = CopyStandingIn{ .fetchedAt = std::move(copy->fetchedAt), .reason = std::move(failure.reason) } };
 }
 
+/**
+ * Save @p text, fetched from @p url, as the copy below @p scrapHome.
+ *
+ * @return Nothing once it is saved, or what could not be.
+ */
+std::optional<IndexNotSaved> saveCopy(const std::filesystem::path& scrapHome, const std::string& url, const std::string& text)
+{
+    const std::filesystem::path copy = Toolchain::indexCopyFile(scrapHome);
+    std::error_code ec;
+    std::filesystem::create_directories(copy.parent_path(), ec);
+    auto staged = File::StagedFile::begin(copy);
+    if (! staged.has_value()) {
+        return IndexNotSaved{ .file = copy, .code = staged.error() };
+    }
+    if (const std::error_code failure = staged->append(text)) {
+        return IndexNotSaved{ .file = copy, .code = failure };
+    }
+    // The record goes first, so a run stopped part way leaves a copy that
+    // stands in for nothing.
+    const std::filesystem::path sourceFile = Toolchain::indexCopySourceFile(scrapHome);
+    std::filesystem::remove(sourceFile, ec);
+    if (const std::error_code failure = staged->commit()) {
+        return IndexNotSaved{ .file = copy, .code = failure };
+    }
+    if (const std::error_code failure = File::replaceFile(sourceFile, url + "\n")) {
+        return IndexNotSaved{ .file = sourceFile, .code = failure };
+    }
+    return std::nullopt;
+}
+
 }  // anonymous namespace
 
 std::expected<std::optional<SavedIndex>, IndexFormatUnsupported> readSavedIndex(const std::filesystem::path& scrapHome,
@@ -99,39 +130,23 @@ std::expected<FetchedIndex, IndexFault> fetchIndex(const std::filesystem::path& 
                                                    const IndexSource& source,
                                                    const Toolchain::ToolchainVersion& scrapVersion)
 {
-    const std::filesystem::path copy = Toolchain::indexCopyFile(scrapHome);
-    std::filesystem::path fetched = copy;
-    fetched += ".fetched";
-
-    std::error_code ec;
-    std::filesystem::create_directories(copy.parent_path(), ec);
-    const auto transfer = Fetch::fetchToFile({ .url = source.url, .destination = fetched, .certificateBundle = source.certificateBundle, .sizeLimit = IndexSizeLimit, .headers = {} });
-    if (! transfer.has_value()) {
-        return std::unexpected(IndexUnavailable{ .reason = Fetch::describeFetchError(transfer.error()), .fetchError = transfer.error() });
+    auto text = Fetch::fetchToString({ .url = source.url, .certificateBundle = source.certificateBundle, .sizeLimit = IndexSizeLimit, .headers = {} });
+    if (! text.has_value()) {
+        return std::unexpected(IndexUnavailable{ .reason = Fetch::describeFetchError(text.error()), .fetchError = std::move(text.error()) });
     }
 
-    auto index = readIndexFile(fetched, scrapVersion);
+    auto index = Toolchain::parseToolchainIndex(*text, scrapVersion);
     if (! index.has_value()) {
-        std::filesystem::remove(fetched, ec);
         if (index.error().kind == Toolchain::ToolchainIndexErrorKind::UnsupportedFormat) {
             return std::unexpected(IndexFormatUnsupported{ .format = std::move(index.error().message) });
         }
         return std::unexpected(IndexUnavailable{ .reason = std::move(index.error().message), .fetchError = std::nullopt });
     }
     // An index that cannot be saved is still returned, for an install to use.
-    // The record goes first, so a run stopped part way leaves a copy that
-    // stands in for nothing.
-    const std::filesystem::path sourceFile = Toolchain::indexCopySourceFile(scrapHome);
-    std::filesystem::remove(sourceFile, ec);
-    std::filesystem::rename(fetched, copy, ec);
-    if (ec) {
-        return FetchedIndex{ .index = std::move(*index), .fetchedAt = std::nullopt, .notSaved = IndexNotSaved{ .file = copy, .code = ec } };
+    if (auto notSaved = saveCopy(scrapHome, source.url, *text); notSaved.has_value()) {
+        return FetchedIndex{ .index = std::move(*index), .fetchedAt = std::nullopt, .notSaved = std::move(notSaved) };
     }
-    ec = File::replaceFile(sourceFile, source.url + "\n");
-    if (ec) {
-        return FetchedIndex{ .index = std::move(*index), .fetchedAt = std::nullopt, .notSaved = IndexNotSaved{ .file = sourceFile, .code = ec } };
-    }
-    return FetchedIndex{ .index = std::move(*index), .fetchedAt = modificationTimeInUtc(copy), .notSaved = std::nullopt };
+    return FetchedIndex{ .index = std::move(*index), .fetchedAt = modificationTimeInUtc(Toolchain::indexCopyFile(scrapHome)), .notSaved = std::nullopt };
 }
 
 std::expected<ObtainedIndex, IndexFault> obtainIndex(const std::filesystem::path& scrapHome,

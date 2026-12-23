@@ -1,5 +1,6 @@
 #include "command/ToolchainInstallCommandHandler.h"
 
+#include "command/IngotInstall.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/InvocationContext.h"
 #include "command/ParsedOptions.h"
@@ -8,11 +9,9 @@
 #include "command/ScrapHome.h"
 #include "command/StatusWarningText.h"
 #include "command/ToolchainDiagnostic.h"
-#include "command/ToolchainIndexDiagnostic.h"
-#include "command/ToolchainIndexLocation.h"
+#include "command/ToolchainIndexToInstall.h"
 #include "command/ToolchainInstallDiagnostic.h"
 #include "fetch/CertificateBundle.h"
-#include "install/IndexCopy.h"
 #include "install/IngotInstaller.h"
 #include "toolchain/GlobalConfigFile.h"
 #include "toolchain/HostEnvironment.h"
@@ -30,7 +29,6 @@
 #include <iostream>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -95,27 +93,6 @@ std::expected<Toolchain::ToolchainSpecifier, std::string> specifierToInstall(con
         return std::unexpected(renderNotInstallable(text, "it names the compiler found on the system"));
     }
     return *specifier;
-}
-
-/**
- * The index to install from: fetched again or, when that fails, the saved
- * copy, which is then warned of. Otherwise the report of why there is none.
- */
-std::expected<Toolchain::ToolchainIndex, std::string> indexToInstallFrom(const RuntimeEnvironment& env,
-                                                                         const std::filesystem::path& scrapHome,
-                                                                         const Toolchain::InstallingHost& host,
-                                                                         const std::optional<std::filesystem::path>& bundle)
-{
-    auto obtained = Install::obtainIndex(scrapHome, Install::IndexSource{ .url = toolchainIndexUrl(env), .certificateBundle = bundle }, host.scrapVersion);
-    if (! obtained.has_value()) {
-        return std::unexpected(renderIndexFault(obtained.error()));
-    }
-    const std::optional<Install::CopyStandingIn>& standIn = obtained->standIn;
-    if (standIn.has_value()) {
-        std::cerr << "warning: " << printableText(standIn->reason) << "\n"
-                  << "warning: cannot fetch the toolchain index; using the copy fetched at " << fetchTimeText(standIn->fetchedAt) << "\n";
-    }
-    return std::move(obtained->index);
 }
 
 /**
@@ -196,19 +173,8 @@ bool bringIn(const std::filesystem::path& scrapHome,
         reportInstalled(name, directory, *installed, Toolchain::integrityOf(selected.ingot));
         return true;
     }
-    const auto done = Install::installIngot({ .scrapHome = scrapHome,
-                                              .selected = selected,
-                                              .environment = environment,
-                                              .certificateBundle = bundle,
-                                              .announce = [](const std::string_view step) {
-        std::cerr << step << "\n";
-    } });
-    if (! done.has_value()) {
-        std::cerr << renderInstallFailure(text, done.error());
-        return false;
-    }
-    std::cerr << "Installed '" << name << "' at '" << printablePath(*done) << "'\n";
-    return true;
+    const auto inPlace = replace ? Install::ToolchainInPlace::Replaced : Install::ToolchainInPlace::KeptWhenUsable;
+    return installIngotReporting(scrapHome, selected, environment, bundle, inPlace, text, name);
 }
 
 }  // anonymous namespace

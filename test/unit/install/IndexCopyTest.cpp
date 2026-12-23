@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 
@@ -288,6 +289,37 @@ TEST_F(IndexCopyTest, AnswersWithAnIndexItCannotSave)
     ASSERT_TRUE(obtained.has_value());
     EXPECT_EQ(versionIn(*obtained), "15.2.0");
     EXPECT_FALSE(obtained->standIn.has_value());
+}
+
+/**
+ * Runs that fetch at once each read what they fetched themselves.
+ */
+TEST_F(IndexCopyTest, FetchesWhileAnotherRunFetches)
+{
+    constexpr int Rounds = 200;
+    HttpTestServer other{ {} };
+    _server.respond("/index.toml", answer(indexOf("15.2.0")));
+    other.respond("/index.toml", answer(indexOf("15.2.0")));
+    const auto countSaved = [this](const HttpTestServer& server) {
+        int saved = 0;
+        for (int round = 0; round < Rounds; ++round) {
+            const auto fetched = fetchIndex(_home.path(), IndexSource{ .url = server.url("/index.toml"), .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
+            if (fetched.has_value() && (! fetched->notSaved.has_value())) {
+                ++saved;
+            }
+        }
+        return saved;
+    };
+
+    int savedByOther = 0;
+    std::thread running([&countSaved, &other, &savedByOther] {
+        savedByOther = countSaved(other);
+    });
+    const int saved = countSaved(_server);
+    running.join();
+
+    EXPECT_EQ(saved, Rounds);
+    EXPECT_EQ(savedByOther, Rounds);
 }
 
 TEST_F(IndexCopyTest, RefusesAnIndexPastTheSizeLimit)
