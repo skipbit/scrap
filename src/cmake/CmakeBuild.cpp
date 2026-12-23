@@ -374,7 +374,8 @@ std::expected<void, BuildFailure> followNetwork(const BuildRequest& request)
  *
  * CMake leaves an installed file whose time is within a second of the new
  * one, so files that can change are installed apart and compared by what they
- * hold.
+ * hold. On macOS it also runs ranlib on each static library it installs, which
+ * writes the time into the library unless ZERO_AR_DATE is set.
  */
 std::expected<void, BuildFailure> install(const BuildRequest& request)
 {
@@ -388,7 +389,7 @@ std::expected<void, BuildFailure> install(const BuildRequest& request)
     if (ec) {
         return std::unexpected(NotPrepared{ .path = staging, .reason = ec.message() });
     }
-    if (auto installed = run(request, BuildPhase::Install, command, { "DESTDIR=" + staging.string() }); ! installed.has_value()) {
+    if (auto installed = run(request, BuildPhase::Install, command, { "DESTDIR=" + staging.string(), "ZERO_AR_DATE=1" }); ! installed.has_value()) {
         return installed;
     }
     const std::filesystem::path prefix = installDirectory(request.directory);
