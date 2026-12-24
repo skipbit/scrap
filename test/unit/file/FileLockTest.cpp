@@ -110,3 +110,55 @@ TEST(FileLockTest, ReportsADirectoryThatIsMissing)
     ASSERT_FALSE(lock.has_value());
     EXPECT_EQ(lock.error(), std::make_error_code(std::errc::no_such_file_or_directory));
 }
+
+TEST(FileLockTest, TryingTakesAFreeLock)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+
+    const auto lock = FileLock::tryAcquire(file);
+
+    ASSERT_TRUE(lock.has_value());
+    EXPECT_TRUE(lock->has_value());
+    EXPECT_TRUE(lockedElsewhere(file));
+}
+
+TEST(FileLockTest, TryingReturnsNothingWhileAnotherHoldsTheLock)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto held = FileLock::acquire(file);
+    ASSERT_TRUE(held.has_value());
+
+    const auto lock = FileLock::tryAcquire(file);
+
+    ASSERT_TRUE(lock.has_value());
+    EXPECT_FALSE(lock->has_value());
+    EXPECT_TRUE(lockedElsewhere(file));
+}
+
+TEST(FileLockTest, TryingReportsADirectoryThatIsMissing)
+{
+    const TempDirectory temp;
+
+    const auto lock = FileLock::tryAcquire(temp.path() / "missing" / "lock");
+
+    ASSERT_FALSE(lock.has_value());
+    EXPECT_EQ(lock.error(), std::make_error_code(std::errc::no_such_file_or_directory));
+}
+
+TEST(FileLockTest, IsOnTheFileItLocksUntilThatIsRemoved)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto lock = FileLock::acquire(file);
+    ASSERT_TRUE(lock.has_value());
+
+    EXPECT_TRUE(lock->isOn(file));
+    std::filesystem::remove(file);
+    EXPECT_FALSE(lock->isOn(file));
+    const auto replaced = FileLock::acquire(file);
+    ASSERT_TRUE(replaced.has_value());
+    EXPECT_FALSE(lock->isOn(file));
+    EXPECT_TRUE(replaced->isOn(file));
+}
