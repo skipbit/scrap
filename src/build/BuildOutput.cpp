@@ -3,7 +3,11 @@
 #include "build/BuildLock.h"
 #include "compile/BuildProfile.h"
 
+#include <algorithm>
+#include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <functional>
+#include <ranges>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -23,11 +27,15 @@ consteval bool liesInsideOutput(const std::string_view directory)
 /**
  * What @p directory holds.
  */
-std::vector<std::filesystem::path> entriesOf(const std::filesystem::path& directory, std::error_code& ec)
+std::expected<std::vector<std::filesystem::path>, std::error_code> entriesOf(const std::filesystem::path& directory)
 {
     std::vector<std::filesystem::path> entries;
+    std::error_code ec;
     for (std::filesystem::directory_iterator entry{ directory, ec }; (! ec) && (entry != std::filesystem::directory_iterator{}); entry.increment(ec)) {
         entries.push_back(entry->path());
+    }
+    if (ec) {
+        return std::unexpected(ec);
     }
     return entries;
 }
@@ -47,8 +55,12 @@ std::error_code removeEmptied(const std::filesystem::path& directory)
  */
 std::error_code removeBuildDirectory(const std::filesystem::path& directory)
 {
+    const auto entries = entriesOf(directory);
+    if (! entries.has_value()) {
+        return entries.error();
+    }
     std::error_code ec;
-    for (const std::filesystem::path& entry : entriesOf(directory, ec)) {
+    for (const std::filesystem::path& entry : *entries) {
         if (entry.filename() == LockFileName) {
             continue;
         }
@@ -57,32 +69,44 @@ std::error_code removeBuildDirectory(const std::filesystem::path& directory)
             return ec;
         }
     }
-    if (ec) {
-        return ec;
-    }
     std::filesystem::remove(directory / LockFileName, ec);
     return ec ? ec : removeEmptied(directory);
 }
 
 /**
- * Remove @p directory, which holds the output of every build.
+ * Whether @p entry is a directory, not a link to one, with a lock file.
+ */
+bool isLockedDirectory(const std::filesystem::path& entry)
+{
+    std::error_code ignored;
+    return std::filesystem::is_directory(std::filesystem::symlink_status(entry, ignored)) && std::filesystem::is_regular_file(entry / LockFileName, ignored);
+}
+
+/**
+ * Remove @p directory, which holds the output of every build. The locked
+ * directories go last, so a build waits while the rest is removed.
  */
 std::error_code removeOutputDirectory(const std::filesystem::path& directory)
 {
+    auto entries = entriesOf(directory);
+    if (! entries.has_value()) {
+        return entries.error();
+    }
+    const auto locked = std::ranges::partition(*entries, std::not_fn(isLockedDirectory));
     std::error_code ec;
-    for (const std::filesystem::path& entry : entriesOf(directory, ec)) {
-        std::error_code ignored;
-        const bool isLocked = std::filesystem::is_directory(std::filesystem::symlink_status(entry, ignored)) && std::filesystem::is_regular_file(entry / LockFileName, ignored);
-        if (isLocked) {
-            ec = removeBuildDirectory(entry);
-        } else {
-            std::filesystem::remove_all(entry, ec);
-        }
+    for (const std::filesystem::path& entry : std::ranges::subrange(entries->begin(), locked.begin())) {
+        std::filesystem::remove_all(entry, ec);
         if (ec) {
             return ec;
         }
     }
-    return ec ? ec : removeEmptied(directory);
+    for (const std::filesystem::path& entry : locked) {
+        ec = removeBuildDirectory(entry);
+        if (ec) {
+            return ec;
+        }
+    }
+    return removeEmptied(directory);
 }
 
 }  // anonymous namespace

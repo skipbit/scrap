@@ -1,11 +1,13 @@
 #include "build/BuildOutput.h"
 
+#include "build/BuildLock.h"
 #include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <system_error>
 
 using namespace scrap::Build;
@@ -19,6 +21,26 @@ TEST(BuildOutputTest, RemovesTheDirectoryWithWhatItHolds)
     const TempDirectory temp;
     temp.writeFile("build/debug/bin/app", "binary");
     temp.writeFile("build/other/notes.txt", "kept by someone else");
+
+    const auto removed = removeOutput(temp.path() / "build");
+
+    ASSERT_TRUE(removed.has_value());
+    EXPECT_EQ(*removed, OutputRemoval::Removed);
+    EXPECT_FALSE(std::filesystem::exists(temp.path() / "build"));
+}
+
+/**
+ * Locked build directories are removed, with what lies beside them.
+ */
+TEST(BuildOutputTest, RemovesLockedBuildDirectoriesAndWhatLiesBesideThem)
+{
+    const TempDirectory temp;
+    for (const char* const profile : { "debug", "release" }) {
+        const std::string directory = std::string{ "build/" } + profile;
+        temp.writeFile(directory + "/" + std::string{ LockFileName }, "");
+        temp.writeFile(directory + "/bin/app", "binary");
+    }
+    temp.writeFile("build/environment/debug.toml", "record");
 
     const auto removed = removeOutput(temp.path() / "build");
 
@@ -118,4 +140,38 @@ TEST(BuildOutputTest, ReportsWhatItCannotRemove)
     EXPECT_EQ(removed.error().problem, OutputRemovalProblem::CannotRemove);
     EXPECT_EQ(removed.error().path, temp.path() / "build");
     EXPECT_TRUE(removed.error().code);
+}
+
+/**
+ * The lock files stay while something else is still to be removed.
+ */
+TEST(BuildOutputTest, KeepsEveryLockWhenWhatLiesBesideCannotBeRemoved)
+{
+    const TempDirectory temp;
+    const auto names = { "debug", "release", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot" };
+    for (const char* const name : names) {
+        temp.writeFile(std::string{ "build/" } + name + "/" + std::string{ LockFileName }, "");
+    }
+    temp.writeFile("build/locked/app", "binary");
+    const std::filesystem::path locked = temp.path() / "build" / "locked";
+
+    std::error_code ec;
+    std::filesystem::permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    // A user who writes the directory anyway, root among them, cannot observe
+    // the failure; the fixture is restored before skipping so it can be removed.
+    if (std::ofstream{ locked / "probe" }) {
+        std::filesystem::permissions(locked, std::filesystem::perms::owner_all, ec);
+        GTEST_SKIP() << "this user writes a directory with no write permission";
+    }
+
+    const auto removed = removeOutput(temp.path() / "build");
+
+    std::filesystem::permissions(locked, std::filesystem::perms::owner_all, ec);
+
+    ASSERT_FALSE(removed.has_value());
+    EXPECT_EQ(removed.error().problem, OutputRemovalProblem::CannotRemove);
+    for (const char* const name : names) {
+        EXPECT_TRUE(std::filesystem::is_regular_file(temp.path() / "build" / name / LockFileName)) << name;
+    }
 }

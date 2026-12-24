@@ -45,9 +45,10 @@ struct OutputRemovalFailure {
  * itself, and what it points to is left alone. Anything else at the path was
  * not written by a build, so it is left in place and reported.
  *
- * The lock file of each build directory is removed last, so a build that
- * comes while this removes waits for the lock. What a build writes after
- * that is left in place.
+ * The build directories that have a lock file are removed after everything
+ * else, each with its lock file last, so a build that comes while this
+ * removes waits for the lock. What a build writes after that is left in
+ * place.
  *
  * @param directory The directory to remove, absolute.
  * @return What was done, or why nothing, or not all, was removed.
