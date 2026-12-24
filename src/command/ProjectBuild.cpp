@@ -22,7 +22,6 @@
 #include "compile/BuildProfile.h"
 #include "compile/CompileCommand.h"
 #include "compile/CompilePlanner.h"
-#include "file/FileLock.h"
 #include "project/Manifest.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -52,7 +51,7 @@ namespace {
  * on standard error when another command holds it, and why it cannot be
  * locked.
  */
-std::expected<std::optional<File::FileLock>, int> lockForBuild(const Project::LoadedProject& project, const Compile::BuildProfile profile)
+std::expected<Build::BuildDirectoryLock, int> lockForBuild(const Project::LoadedProject& project, const Compile::BuildProfile profile)
 {
     const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
     auto lock = Build::lockBuildDirectory(project.root / directory, [&] {

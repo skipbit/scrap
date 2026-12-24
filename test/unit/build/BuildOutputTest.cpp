@@ -1,17 +1,35 @@
 #include "build/BuildOutput.h"
 
 #include "build/BuildLock.h"
+#include "file/FileLock.h"
 #include "support/TempDirectory.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <system_error>
 
 using namespace scrap::Build;
+using scrap::File::FileLock;
 using scrap::TestSupport::TempDirectory;
+
+namespace {
+
+const std::function<void(const std::filesystem::path&)> ExpectNoWaitFor = [](const std::filesystem::path& directory) {
+    ADD_FAILURE() << "waited for " << directory;
+};
+
+/// Whether the lock of @p directory is held.
+bool isLocked(const std::filesystem::path& directory)
+{
+    const auto tried = FileLock::tryAcquire(directory / LockFileName);
+    return tried.has_value() && ! tried->has_value();
+}
+
+}  // namespace
 
 /**
  * A directory is removed with everything below it.
@@ -174,4 +192,43 @@ TEST(BuildOutputTest, KeepsEveryLockWhenWhatLiesBesideCannotBeRemoved)
     for (const char* const name : names) {
         EXPECT_TRUE(std::filesystem::is_regular_file(temp.path() / "build" / name / LockFileName)) << name;
     }
+}
+
+TEST(BuildOutputTest, LocksEveryBuildDirectoryOfAProjectThatWasBuilt)
+{
+    const TempDirectory temp;
+    std::filesystem::create_directories(temp.path() / "build" / "debug");
+
+    const auto locks = lockEveryBuildDirectory(temp.path(), ExpectNoWaitFor);
+
+    EXPECT_EQ(locks.size(), 2U);
+    EXPECT_TRUE(isLocked(temp.path() / "build" / "debug"));
+    EXPECT_TRUE(isLocked(temp.path() / "build" / "release"));
+}
+
+TEST(BuildOutputTest, LocksNothingInAProjectThatWasNotBuilt)
+{
+    const TempDirectory temp;
+
+    EXPECT_TRUE(lockEveryBuildDirectory(temp.path(), ExpectNoWaitFor).empty());
+
+    EXPECT_FALSE(std::filesystem::exists(temp.path() / "build"));
+}
+
+/**
+ * What a link in place of the output directory points to is locked where it
+ * was built in, and otherwise left as it is.
+ */
+TEST(BuildOutputTest, CreatesNothingWhereTheOutputDirectoryLinksTo)
+{
+    const TempDirectory temp;
+    std::filesystem::create_directories(temp.path() / "elsewhere" / "debug");
+    std::ofstream{ temp.path() / "elsewhere" / "debug" / LockFileName } << "";
+    std::filesystem::create_directory_symlink(temp.path() / "elsewhere", temp.path() / "build");
+
+    const auto locks = lockEveryBuildDirectory(temp.path(), ExpectNoWaitFor);
+
+    EXPECT_EQ(locks.size(), 1U);
+    EXPECT_TRUE(isLocked(temp.path() / "elsewhere" / "debug"));
+    EXPECT_FALSE(std::filesystem::exists(temp.path() / "elsewhere" / "release"));
 }

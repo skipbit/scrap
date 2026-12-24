@@ -1,10 +1,14 @@
 #pragma once
 
+#include "build/BuildLock.h"
+
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <functional>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace scrap::Build {
 
@@ -54,5 +58,21 @@ struct OutputRemovalFailure {
  * @return What was done, or why nothing, or not all, was removed.
  */
 [[nodiscard]] std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& directory);
+
+/**
+ * @brief Keep every command that locks a build directory of a project out of
+ *        all of them until the locks are destroyed, to remove them.
+ *
+ * Only the output directory that is there is locked. A build directory that
+ * cannot be locked is left out, as no build can write to it either. Where
+ * the output directory is a link, nothing is created in what it points to.
+ *
+ * @param projectRoot The root of the project, absolute.
+ * @param onWait Called with a build directory, relative to the project root,
+ *   before waiting for the command that holds its lock.
+ * @return A lock for each directory that could be locked.
+ */
+[[nodiscard]] std::vector<BuildDirectoryLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
+                                                                      const std::function<void(const std::filesystem::path&)>& onWait);
 
 }  // namespace scrap::Build

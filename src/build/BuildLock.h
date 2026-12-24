@@ -9,7 +9,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
-#include <vector>
+#include <utility>
 
 namespace scrap::Build {
 
@@ -34,6 +34,27 @@ struct BuildLockFailure {
 };
 
 /**
+ * @brief A build directory kept locked while this lives. On a file system
+ *        that has no locks, it holds none.
+ */
+class BuildDirectoryLock {
+public:
+    explicit BuildDirectoryLock(std::optional<File::FileLock> lock)
+        : _lock(std::move(lock))
+    {
+    }
+
+    BuildDirectoryLock(BuildDirectoryLock&&) = default;
+    BuildDirectoryLock& operator=(BuildDirectoryLock&&) = delete;
+    BuildDirectoryLock(const BuildDirectoryLock&) = delete;
+    BuildDirectoryLock& operator=(const BuildDirectoryLock&) = delete;
+    ~BuildDirectoryLock() = default;
+
+private:
+    std::optional<File::FileLock> _lock;
+};
+
+/**
  * @brief Keep every other command that locks @p directory out of it until
  *        the lock is destroyed.
  *
@@ -42,26 +63,9 @@ struct BuildLockFailure {
  *
  * @param directory The build directory of a profile, absolute.
  * @param onWait Called once, before waiting, when another command holds the lock.
- * @return The lock, nothing on a file system that has no locks, or why the
- *         directory could not be locked.
+ * @return The lock, or why the directory could not be locked.
  */
-[[nodiscard]] std::expected<std::optional<File::FileLock>, BuildLockFailure> lockBuildDirectory(const std::filesystem::path& directory,
-                                                                                                const std::function<void()>& onWait);
-
-/**
- * @brief Keep every command that locks a build directory of a project out of
- *        all of them until the locks are destroyed, to remove them.
- *
- * Only the output directory that is there is locked. A build directory that
- * cannot be locked is left out, as no build can write to it either. Where
- * the output directory is a link, nothing is created in what it points to.
- *
- * @param projectRoot The root of the project, absolute.
- * @param onWait Called with a build directory, relative to the project root,
- *   before waiting for the command that holds its lock.
- * @return The locks that were taken.
- */
-[[nodiscard]] std::vector<File::FileLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
-                                                                  const std::function<void(const std::filesystem::path&)>& onWait);
+[[nodiscard]] std::expected<BuildDirectoryLock, BuildLockFailure> lockBuildDirectory(const std::filesystem::path& directory,
+                                                                                     const std::function<void()>& onWait);
 
 }  // namespace scrap::Build

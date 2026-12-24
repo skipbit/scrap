@@ -10,6 +10,7 @@
 #include <ranges>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace scrap::Build {
@@ -19,7 +20,7 @@ namespace {
 /**
  * Whether @p directory lies inside the build output directory.
  */
-consteval bool liesInsideOutput(const std::string_view directory)
+constexpr bool liesInsideOutput(const std::string_view directory)
 {
     return directory.starts_with(OutputDirectory) && (directory.size() > OutputDirectory.size()) && (directory[OutputDirectory.size()] == '/');
 }
@@ -112,10 +113,11 @@ std::error_code removeOutputDirectory(const std::filesystem::path& directory)
 }  // anonymous namespace
 
 // clean removes what build writes only while the one lies inside the other.
-static_assert(liesInsideOutput(Compile::buildDirectoryOf(Compile::BuildProfile::Debug)),
-              "the debug build directory must lie inside the build output directory");
-static_assert(liesInsideOutput(Compile::buildDirectoryOf(Compile::BuildProfile::Release)),
-              "the release build directory must lie inside the build output directory");
+static_assert(std::ranges::all_of(Compile::AllBuildProfiles,
+                                  [](const Compile::BuildProfile profile) {
+                                      return liesInsideOutput(Compile::buildDirectoryOf(profile));
+                                  }),
+              "every build directory must lie inside the build output directory");
 
 std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& directory)
 {
@@ -142,6 +144,31 @@ std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::files
         return std::unexpected{ OutputRemovalFailure{ .problem = OutputRemovalProblem::CannotRemove, .path = directory, .code = ec } };
     }
     return OutputRemoval::Removed;
+}
+
+std::vector<BuildDirectoryLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
+                                                        const std::function<void(const std::filesystem::path&)>& onWait)
+{
+    std::error_code ec;
+    const auto output = std::filesystem::symlink_status(projectRoot / OutputDirectory, ec);
+    const bool isLink = std::filesystem::is_symlink(output);
+    std::vector<BuildDirectoryLock> locks;
+    if (! isLink && ! std::filesystem::is_directory(output)) {
+        return locks;
+    }
+    for (const Compile::BuildProfile profile : Compile::AllBuildProfiles) {
+        const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
+        if (isLink && ! std::filesystem::exists(projectRoot / directory / LockFileName, ec)) {
+            continue;
+        }
+        auto lock = lockBuildDirectory(projectRoot / directory, [&] {
+            onWait(directory);
+        });
+        if (lock.has_value()) {
+            locks.push_back(std::move(*lock));
+        }
+    }
+    return locks;
 }
 
 }  // namespace scrap::Build

@@ -1,6 +1,5 @@
 #include "command/CleanCommandHandler.h"
 
-#include "build/BuildLock.h"
 #include "build/BuildOutput.h"
 #include "command/BuildProgress.h"
 #include "command/PrintableText.h"

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,9 @@ enum class BuildProfile : std::uint8_t {
     Debug,   ///< For debugging: debugging information, no optimisation.
     Release  ///< For use: optimised, without debugging information or assertions.
 };
+
+/// Every profile a build may be for.
+inline constexpr std::array AllBuildProfiles{ BuildProfile::Debug, BuildProfile::Release };
 
 /**
  * @brief The directory, relative to the project root, a build of @p profile
