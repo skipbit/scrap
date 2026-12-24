@@ -9,6 +9,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace scrap::Build {
 
@@ -46,5 +47,21 @@ struct BuildLockFailure {
  */
 [[nodiscard]] std::expected<std::optional<File::FileLock>, BuildLockFailure> lockBuildDirectory(const std::filesystem::path& directory,
                                                                                                 const std::function<void()>& onWait);
+
+/**
+ * @brief Keep every command that locks a build directory of a project out of
+ *        all of them until the locks are destroyed, to remove them.
+ *
+ * Only the output directory that is there is locked. A build directory that
+ * cannot be locked is left out, as no build can write to it either. Where
+ * the output directory is a link, nothing is created in what it points to.
+ *
+ * @param projectRoot The root of the project, absolute.
+ * @param onWait Called with a build directory, relative to the project root,
+ *   before waiting for the command that holds its lock.
+ * @return The locks that were taken.
+ */
+[[nodiscard]] std::vector<File::FileLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
+                                                                  const std::function<void(const std::filesystem::path&)>& onWait);
 
 }  // namespace scrap::Build

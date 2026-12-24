@@ -10,7 +10,7 @@ namespace scrap::Command {
  * Loads the project that the path, or the working directory when no path is
  * given, belongs to, and removes its build directory with everything in it.
  * A project that was never built has nothing to remove, which is not a
- * failure. When there is no such project, or the directory cannot be
+ * failure. It waits for the builds that write to the directory. When there is no such project, or the directory cannot be
  * removed, reports the cause and the next step on standard error.
  */
 class CleanCommandHandler : public CommandHandler {

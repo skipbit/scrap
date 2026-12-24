@@ -2919,6 +2919,22 @@ TEST_F(CliE2ETest, RunLeavesTheBuildDirectoryBeforeTheProgramStarts)
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
 }
 
+TEST_F(CliE2ETest, CleanWaitsWhileABuildOfAnyProfileRuns)
+{
+    for (const std::string profile : { "debug", "release" }) {
+        SCOPED_TRACE(profile);
+        writeFile("scrap.toml", ValidManifest);
+        writeFile("build/" + profile + "/kept.txt", "written by the build\n");
+        const HeldBuildDirectory held{ _root / "build" / profile };
+
+        const auto waiting = runScrap({ "clean" }, {}, _root, std::chrono::seconds{ 1 });
+
+        EXPECT_FALSE(waiting.exitedNormally);
+        EXPECT_EQ(waiting.stderrText, "Waiting for another scrap command that uses 'build/" + profile + "'\n");
+        EXPECT_TRUE(std::filesystem::exists(_root / "build" / profile / "kept.txt"));
+    }
+}
+
 // --- clean: removing the build directory ---------------------------------------
 
 TEST_F(CliE2ETest, CleanRemovesWhatABuildWrote)

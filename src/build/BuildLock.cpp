@@ -1,5 +1,7 @@
 #include "build/BuildLock.h"
 
+#include "build/BuildOutput.h"
+#include "compile/BuildProfile.h"
 #include "file/FileLock.h"
 
 #include <expected>  // IWYU pragma: keep
@@ -8,6 +10,7 @@
 #include <optional>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace scrap::Build {
 
@@ -72,6 +75,34 @@ std::expected<std::optional<File::FileLock>, BuildLockFailure> lockBuildDirector
             return std::unexpected(BuildLockFailure{ .step = BuildLockStep::LockFile, .path = file, .code = lock.error() });
         }
     }
+}
+
+std::vector<File::FileLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
+                                                    const std::function<void(const std::filesystem::path&)>& onWait)
+{
+    std::error_code ec;
+    const auto output = std::filesystem::symlink_status(projectRoot / OutputDirectory, ec);
+    const bool isLink = std::filesystem::is_symlink(output);
+    std::vector<File::FileLock> locks;
+    if (! isLink && ! std::filesystem::is_directory(output)) {
+        return locks;
+    }
+    for (const Compile::BuildProfile profile : { Compile::BuildProfile::Debug, Compile::BuildProfile::Release }) {
+        const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
+        if (isLink && ! std::filesystem::exists(projectRoot / directory / LockFileName, ec)) {
+            continue;
+        }
+        auto lock = lockBuildDirectory(projectRoot / directory, [&] {
+            onWait(directory);
+        });
+        if (! lock.has_value()) {
+            continue;
+        }
+        if (std::optional<File::FileLock>& taken = *lock; taken.has_value()) {
+            locks.push_back(std::move(*taken));
+        }
+    }
+    return locks;
 }
 
 }  // namespace scrap::Build
