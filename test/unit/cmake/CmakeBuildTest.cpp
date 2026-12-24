@@ -9,12 +9,14 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <future>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -172,7 +174,8 @@ TEST(CmakeBuildTest, InstallsAnEditOfFilesThatCanChange)
 
 /**
  * What did not change keeps its time when it is installed again, so what
- * uses it is not compiled again.
+ * uses it is not compiled again. The second build is in another second, as
+ * ranlib writes times in seconds.
  */
 TEST(CmakeBuildTest, KeepsTheTimeOfWhatDidNotChange)
 {
@@ -185,6 +188,7 @@ TEST(CmakeBuildTest, KeepsTheTimeOfWhatDidNotChange)
     const auto headerTime = std::filesystem::last_write_time(header);
     const auto libraryTime = std::filesystem::last_write_time(library);
 
+    std::this_thread::sleep_for(std::chrono::seconds{ 1 });
     ASSERT_TRUE(buildAndInstall(request).has_value());
 
     EXPECT_EQ(std::filesystem::last_write_time(header), headerTime);
