@@ -52,7 +52,8 @@ inline constexpr std::string_view TargetOption = "target";
  * Decides what the project builds, writes the command for each source of
  * every target to compile_commands.json in the directory of @p profile, then
  * compiles and links the targets @p target needs, or every target when it is
- * not given.
+ * not given. Before it writes to the directory of @p profile it waits for another
+ * build that does, and keeps others waiting until it returns.
  * When nothing was found to build, no target has the name asked for, its
  * sources cannot be read, no compiler can be used, or a step fails, reports
  * the cause and the next step.

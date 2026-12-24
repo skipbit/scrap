@@ -285,6 +285,7 @@ scrap_add_unit_test(compile SOURCES
 # A test that runs steps at once waits on events alone, so a build that runs
 # them one at a time would leave it waiting; the limit ends such a wait.
 scrap_add_unit_test(build SOURCES
+    unit/build/BuildLockTest.cpp
     unit/build/BuildOutputTest.cpp
     unit/build/BuildStepsTest.cpp
     unit/build/ParallelismTest.cpp

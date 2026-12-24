@@ -1,5 +1,6 @@
 #pragma once
 
+#include "build/BuildLock.h"
 #include "build/BuildOutput.h"
 #include "build/BuildStep.h"
 #include "command/ProjectArgument.h"
@@ -235,6 +236,15 @@ namespace scrap::Command {
  * @return Text for standard error, each line ending in a newline.
  */
 [[nodiscard]] std::string renderStepFailures(const std::vector<Build::FailedStep>& failures);
+
+/**
+ * @brief Describe a build directory that could not be locked, and what to do
+ *        next.
+ *
+ * @param failure Failure returned by scrap::Build::lockBuildDirectory().
+ * @return Text for standard error, each line ending in a newline.
+ */
+[[nodiscard]] std::string renderBuildLockFailure(const Build::BuildLockFailure& failure);
 
 /**
  * @brief Describe build output that could not be removed, and what to do next.

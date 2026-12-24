@@ -1,5 +1,6 @@
 #include "command/ProjectBuild.h"
 
+#include "build/BuildLock.h"
 #include "build/BuildStep.h"
 #include "build/BuildSteps.h"
 #include "build/Parallelism.h"
@@ -21,6 +22,7 @@
 #include "compile/BuildProfile.h"
 #include "compile/CompileCommand.h"
 #include "compile/CompilePlanner.h"
+#include "file/FileLock.h"
 #include "project/Manifest.h"
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
@@ -44,6 +46,24 @@
 namespace scrap::Command {
 
 namespace {
+
+/**
+ * Lock the directory builds of @p project for @p profile write to, telling
+ * on standard error when another command holds it, and why it cannot be
+ * locked.
+ */
+std::expected<std::optional<File::FileLock>, int> lockForBuild(const Project::LoadedProject& project, const Compile::BuildProfile profile)
+{
+    const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
+    auto lock = Build::lockBuildDirectory(project.root / directory, [&] {
+        std::cerr << renderWaitingForBuild(directory);
+    });
+    if (! lock.has_value()) {
+        std::cerr << renderBuildLockFailure(lock.error());
+        return std::unexpected(1);
+    }
+    return std::move(*lock);
+}
 
 /**
  * Finish a project that states it builds nothing.
@@ -233,6 +253,10 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     }
 
     if (targets->empty()) {
+        const auto lock = lockForBuild(project, profile);
+        if (! lock.has_value()) {
+            return std::unexpected(lock.error());
+        }
         const auto finished = finishWithNothingToBuild(project, profile);
         if (! finished.has_value()) {
             return std::unexpected(finished.error());
@@ -243,6 +267,15 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
     if (! compiles.has_value()) {
         return std::unexpected(compiles.error());
+    }
+    // Taken once the project is known to build, so one that does not leaves
+    // no build directory behind.
+    const auto lock = lockForBuild(project, profile);
+    if (! lock.has_value()) {
+        return std::unexpected(lock.error());
+    }
+    if (const auto written = writeProjectCompiles(project, *compiles); ! written.has_value()) {
+        return std::unexpected(written.error());
     }
     noteBuildEnvironment(env, project, *compiles);
     const unsigned parallelism = jobs.value_or(Build::availableParallelism());

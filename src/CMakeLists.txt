@@ -289,6 +289,7 @@ scrap_apply_compile_settings(scrap_compile WARNINGS_AS_ERRORS)
 
 # Running the steps of a build
 add_library(scrap_build STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/build/BuildLock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/build/BuildOutput.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/build/BuildReporter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/build/BuildSteps.cpp
