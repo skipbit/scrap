@@ -47,21 +47,32 @@ namespace scrap::Command {
 namespace {
 
 /**
+ * The directory of a build kept locked, and whether another command held it
+ * first.
+ */
+struct LockedForBuild {
+    Build::BuildDirectoryLock lock;
+    bool waited = false;
+};
+
+/**
  * Lock the directory builds of @p project for @p profile write to, telling
  * on standard error when another command holds it, and why it cannot be
  * locked.
  */
-std::expected<Build::BuildDirectoryLock, int> lockForBuild(const Project::LoadedProject& project, const Compile::BuildProfile profile)
+std::expected<LockedForBuild, int> lockForBuild(const Project::LoadedProject& project, const Compile::BuildProfile profile)
 {
     const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
+    bool waited = false;
     auto lock = Build::lockBuildDirectory(project.root / directory, [&] {
+        waited = true;
         std::cerr << renderWaitingForBuild(directory);
     });
     if (! lock.has_value()) {
         std::cerr << renderBuildLockFailure(lock.error());
         return std::unexpected(1);
     }
-    return std::move(*lock);
+    return LockedForBuild{ .lock = std::move(*lock), .waited = waited };
 }
 
 /**
@@ -139,6 +150,44 @@ std::expected<std::vector<Project::Target>, int> chooseTargets(const Project::Lo
         return std::unexpected(1);
     }
     return std::move(*needed);
+}
+
+/**
+ * What a build is to do, as the files of the project are when it is planned.
+ */
+struct BuildPlan {
+    std::vector<Project::Target> chosen;
+    std::optional<ProjectCompiles> compiles;  ///< Nothing when the project builds nothing.
+};
+
+/**
+ * Plan a build of @p project without writing to it, reporting what keeps it
+ * from being built.
+ */
+std::expected<BuildPlan, int> planBuild(const RuntimeEnvironment& env,
+                                        const Project::LoadedProject& project,
+                                        const Compile::BuildProfile profile,
+                                        const std::optional<std::string>& target,
+                                        const DependencyOptions& dependencyOptions)
+{
+    const auto targets = resolveProjectTargets(project);
+    if (! targets.has_value()) {
+        return std::unexpected(targets.error());
+    }
+    // The name is checked against the project before the system is asked
+    // for anything, as the other mistakes in the project are.
+    auto chosen = chooseTargets(project, *targets, target);
+    if (! chosen.has_value()) {
+        return std::unexpected(chosen.error());
+    }
+    if (targets->empty()) {
+        return BuildPlan{ .chosen = std::move(*chosen), .compiles = std::nullopt };
+    }
+    auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
+    if (! compiles.has_value()) {
+        return std::unexpected(compiles.error());
+    }
+    return BuildPlan{ .chosen = std::move(*chosen), .compiles = std::move(*compiles) };
 }
 
 /**
@@ -239,39 +288,30 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
                                                        const std::optional<unsigned>& jobs,
                                                        const DependencyOptions& dependencyOptions)
 {
-    const auto targets = resolveProjectTargets(project);
-    if (! targets.has_value()) {
-        return std::unexpected(targets.error());
+    auto plan = planBuild(env, project, profile, target, dependencyOptions);
+    if (! plan.has_value()) {
+        return std::unexpected(plan.error());
     }
-
-    // The name is checked against the project before the system is asked
-    // for anything, as the other mistakes in the project are.
-    const auto chosen = chooseTargets(project, *targets, target);
-    if (! chosen.has_value()) {
-        return std::unexpected(chosen.error());
+    // Taken once the project is known to build, so one that does not leaves
+    // no build directory behind.
+    const auto locked = lockForBuild(project, profile);
+    if (! locked.has_value()) {
+        return std::unexpected(locked.error());
     }
-
-    if (targets->empty()) {
-        const auto lock = lockForBuild(project, profile);
-        if (! lock.has_value()) {
-            return std::unexpected(lock.error());
+    // The files may have changed during the wait.
+    if (locked->waited) {
+        plan = planBuild(env, project, profile, target, dependencyOptions);
+        if (! plan.has_value()) {
+            return std::unexpected(plan.error());
         }
+    }
+    std::optional<ProjectCompiles>& compiles = plan->compiles;
+    if (! compiles.has_value()) {
         const auto finished = finishWithNothingToBuild(project, profile);
         if (! finished.has_value()) {
             return std::unexpected(finished.error());
         }
         return std::filesystem::path{ Compile::buildDirectoryOf(profile) };
-    }
-
-    auto compiles = planProjectCompiles(env, project, profile, *targets, dependencyOptions);
-    if (! compiles.has_value()) {
-        return std::unexpected(compiles.error());
-    }
-    // Taken once the project is known to build, so one that does not leaves
-    // no build directory behind.
-    const auto lock = lockForBuild(project, profile);
-    if (! lock.has_value()) {
-        return std::unexpected(lock.error());
     }
     if (const auto written = writeProjectCompiles(project, *compiles); ! written.has_value()) {
         return std::unexpected(written.error());
@@ -284,7 +324,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
 
     // The database covers every target, so it does not change with the one
     // asked for; only the targets chosen are compiled and linked.
-    const std::vector<Project::TargetSources> kept = sourcesOf(compiles->sources, *chosen);
+    const std::vector<Project::TargetSources> kept = sourcesOf(compiles->sources, plan->chosen);
     const auto built = runBuild(env,
                                 compiles->settings,
                                 Compile::planCompileCommands(compiles->settings, kept),

@@ -2886,6 +2886,31 @@ TEST_F(CliE2ETest, BuildGoesOnOnceTheOtherCommandEnds)
     EXPECT_NE(result.stderrText.find("Finished"), std::string::npos) << result.stderrText;
 }
 
+/**
+ * A build that waited builds the sources as they are when its turn comes.
+ */
+TEST_F(CliE2ETest, BuildSeesTheSourcesThatChangedWhileItWaited)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    writeFile("src/removed.cpp", "int removed() { return 0; }\n");
+    std::optional<HeldBuildDirectory> held{ _root / "build" / "debug" };
+    ProcessOutput result;
+
+    std::thread building([&] {
+        result = runScrap({ "build" }, { realCompiler() }, _root, BuildTimeout);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 1000 });
+    std::filesystem::remove(_root / "src" / "removed.cpp");
+    writeFile("src/added.cpp", "int added() { return 0; }\n");
+    writeFile("src/main.cpp", "int added();\nint main() { return added(); }\n");
+    held.reset();
+    building.join();
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Waiting for another scrap command"), std::string::npos) << result.stderrText;
+}
+
 TEST_F(CliE2ETest, BuildDoesNotWaitForTheOtherProfile)
 {
     writeFile("scrap.toml", ValidManifest);
