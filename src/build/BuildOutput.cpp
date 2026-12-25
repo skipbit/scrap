@@ -110,6 +110,56 @@ std::error_code removeOutputDirectory(const std::filesystem::path& directory)
     return removeEmptied(directory);
 }
 
+/**
+ * Whether @p directory is one of @p others, as two links may be.
+ */
+bool isAmong(const std::filesystem::path& directory, const std::vector<std::filesystem::path>& others)
+{
+    return std::ranges::any_of(others, [&directory](const std::filesystem::path& other) {
+        std::error_code ignored;
+        return std::filesystem::equivalent(directory, other, ignored);
+    });
+}
+
+/**
+ * Keep every command that locks a build directory of the project at
+ * @p projectRoot out of all of them until the locks are destroyed.
+ *
+ * A build directory that cannot be locked is left out, as no build can write
+ * to it either. Where the output directory is a link, nothing is created in
+ * what it points to.
+ */
+std::vector<BuildDirectoryLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
+                                                        const std::function<void(const std::filesystem::path&)>& onWait)
+{
+    std::error_code ec;
+    const auto output = std::filesystem::symlink_status(projectRoot / OutputDirectory, ec);
+    const bool isLink = std::filesystem::is_symlink(output);
+    std::vector<BuildDirectoryLock> locks;
+    if (! isLink && ! std::filesystem::is_directory(output)) {
+        return locks;
+    }
+    std::vector<std::filesystem::path> locked;
+    for (const Compile::BuildProfile profile : Compile::AllBuildProfiles) {
+        const std::filesystem::path relative{ Compile::buildDirectoryOf(profile) };
+        const std::filesystem::path directory = projectRoot / relative;
+        if (isLink && ! std::filesystem::exists(directory / LockFileName, ec)) {
+            continue;
+        }
+        if (isAmong(directory, locked)) {
+            continue;
+        }
+        auto lock = lockBuildDirectory(directory, [&] {
+            onWait(relative);
+        });
+        if (lock.has_value()) {
+            locks.push_back(std::move(*lock));
+            locked.push_back(directory);
+        }
+    }
+    return locks;
+}
+
 }  // anonymous namespace
 
 // clean removes what build writes only while the one lies inside the other.
@@ -119,9 +169,18 @@ static_assert(std::ranges::all_of(Compile::AllBuildProfiles,
                                   }),
               "every build directory must lie inside the build output directory");
 
-std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& directory)
+std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& projectRoot,
+                                                                const std::function<void(const std::filesystem::path&)>& onWait)
 {
+    const std::filesystem::path directory = projectRoot / OutputDirectory;
     std::error_code ec;
+    // What a build creates from here on is not there to be locked, so it is
+    // left alone.
+    if (std::filesystem::symlink_status(directory, ec).type() == std::filesystem::file_type::not_found) {
+        return OutputRemoval::NothingThere;
+    }
+    const auto locks = lockEveryBuildDirectory(projectRoot, onWait);
+
     const auto status = std::filesystem::symlink_status(directory, ec);
     if (status.type() == std::filesystem::file_type::not_found) {
         return OutputRemoval::NothingThere;
@@ -144,31 +203,6 @@ std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::files
         return std::unexpected{ OutputRemovalFailure{ .problem = OutputRemovalProblem::CannotRemove, .path = directory, .code = ec } };
     }
     return OutputRemoval::Removed;
-}
-
-std::vector<BuildDirectoryLock> lockEveryBuildDirectory(const std::filesystem::path& projectRoot,
-                                                        const std::function<void(const std::filesystem::path&)>& onWait)
-{
-    std::error_code ec;
-    const auto output = std::filesystem::symlink_status(projectRoot / OutputDirectory, ec);
-    const bool isLink = std::filesystem::is_symlink(output);
-    std::vector<BuildDirectoryLock> locks;
-    if (! isLink && ! std::filesystem::is_directory(output)) {
-        return locks;
-    }
-    for (const Compile::BuildProfile profile : Compile::AllBuildProfiles) {
-        const std::filesystem::path directory{ Compile::buildDirectoryOf(profile) };
-        if (isLink && ! std::filesystem::exists(projectRoot / directory / LockFileName, ec)) {
-            continue;
-        }
-        auto lock = lockBuildDirectory(projectRoot / directory, [&] {
-            onWait(directory);
-        });
-        if (lock.has_value()) {
-            locks.push_back(std::move(*lock));
-        }
-    }
-    return locks;
 }
 
 }  // namespace scrap::Build

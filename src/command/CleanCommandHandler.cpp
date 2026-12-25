@@ -20,10 +20,9 @@ int CleanCommandHandler::execute(const InvocationContext& ctx)
     }
 
     const std::filesystem::path directory = project->root / Build::OutputDirectory;
-    const auto locks = Build::lockEveryBuildDirectory(project->root, [](const std::filesystem::path& waited) {
+    const auto removed = Build::removeOutput(project->root, [](const std::filesystem::path& waited) {
         std::cerr << renderWaitingForBuild(waited);
     });
-    const auto removed = Build::removeOutput(directory);
     if (! removed.has_value()) {
         std::cerr << renderOutputRemovalFailure(removed.error());
         return 1;
