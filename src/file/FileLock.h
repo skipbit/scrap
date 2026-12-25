@@ -44,8 +44,10 @@ public:
      *
      * It is another, or none, when the file was removed after it was opened,
      * as may happen while acquire() waits.
+     *
+     * @return The answer, or why @p file could not be examined.
      */
-    [[nodiscard]] bool isOn(const std::filesystem::path& file) const;
+    [[nodiscard]] std::expected<bool, std::error_code> isOn(const std::filesystem::path& file) const;
 
 private:
     explicit FileLock(int descriptor);

@@ -11,6 +11,7 @@
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <system_error>
 #include <thread>
 
 using namespace scrap::Build;
@@ -91,6 +92,49 @@ TEST(BuildLockTest, WaitsOnceAndLocksTheDirectoryMadeAnewWhenItWasRemoved)
     EXPECT_TRUE(locked);
     EXPECT_TRUE(heldAnew);
     EXPECT_EQ(waits, 1);
+}
+
+/**
+ * A clean that ends removes the emptied parent, which may come between the
+ * steps that create the directory.
+ */
+TEST(BuildLockTest, LocksTheDirectoryWhileItsParentIsRemoved)
+{
+    const TempDirectory temp;
+    const auto parent = temp.path() / "build";
+    std::atomic<bool> done = false;
+    std::thread removing{ [&] {
+        while (! done) {
+            std::error_code ignored;
+            std::filesystem::remove(parent, ignored);
+            std::this_thread::sleep_for(std::chrono::microseconds{ 20 });
+        }
+    } };
+
+    int failures = 0;
+    for (int round = 0; round < 1000; ++round) {
+        if (! lockBuildDirectory(parent / "debug", ExpectNoWait).has_value()) {
+            ++failures;
+        }
+        std::error_code ignored;
+        std::filesystem::remove_all(parent / "debug", ignored);
+    }
+    done = true;
+    removing.join();
+
+    EXPECT_EQ(failures, 0);
+}
+
+TEST(BuildLockTest, ReportsALockFileThatCanNeverBeCreated)
+{
+    const TempDirectory temp;
+    std::filesystem::create_symlink(temp.path() / "missing" / "file", temp.path() / LockFileName);
+
+    const auto lock = lockBuildDirectory(temp.path(), ExpectNoWait);
+
+    ASSERT_FALSE(lock.has_value());
+    EXPECT_EQ(lock.error().step, BuildLockStep::LockFile);
+    EXPECT_EQ(lock.error().code, std::make_error_code(std::errc::no_such_file_or_directory));
 }
 
 TEST(BuildLockTest, ReportsADirectoryThatCannotBeCreated)

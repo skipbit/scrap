@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <optional>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -154,11 +155,42 @@ TEST(FileLockTest, IsOnTheFileItLocksUntilThatIsRemoved)
     const auto lock = FileLock::acquire(file);
     ASSERT_TRUE(lock.has_value());
 
-    EXPECT_TRUE(lock->isOn(file));
+    EXPECT_EQ(lock->isOn(file), true);
     std::filesystem::remove(file);
-    EXPECT_FALSE(lock->isOn(file));
+    EXPECT_EQ(lock->isOn(file), false);
     const auto replaced = FileLock::acquire(file);
     ASSERT_TRUE(replaced.has_value());
-    EXPECT_FALSE(lock->isOn(file));
-    EXPECT_TRUE(replaced->isOn(file));
+    EXPECT_EQ(lock->isOn(file), false);
+    EXPECT_EQ(replaced->isOn(file), true);
+}
+
+TEST(FileLockTest, ReportsAFileItCannotCompareWith)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto lock = FileLock::acquire(file);
+    ASSERT_TRUE(lock.has_value());
+
+    const auto isOn = lock->isOn(file / "below");
+
+    ASSERT_FALSE(isOn.has_value());
+    EXPECT_EQ(isOn.error(), std::make_error_code(std::errc::not_a_directory));
+}
+
+/**
+ * Those who share a directory by their umask can all take the lock.
+ */
+TEST(FileLockTest, LeavesWhoMayWriteTheFileToTheUmask)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+
+    const mode_t before = ::umask(0002);
+    const auto lock = FileLock::acquire(file);
+    ::umask(before);
+
+    ASSERT_TRUE(lock.has_value());
+    const auto permissions = std::filesystem::status(file).permissions();
+    EXPECT_NE(permissions & std::filesystem::perms::group_write, std::filesystem::perms::none);
+    EXPECT_EQ(permissions & std::filesystem::perms::others_write, std::filesystem::perms::none);
 }

@@ -2,23 +2,34 @@
 
 #include "file/FileLock.h"
 
+#include <chrono>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace scrap::Build {
 
 namespace {
 
+/// How often a directory that keeps being removed is made anew. A file system
+/// that numbers its files differently each time never shows the locked file
+/// as the current one, and the last lock is taken as it is.
+constexpr int MostAttempts = 100;
+
+/// How long a removal under way is given to end before the next attempt.
+constexpr std::chrono::milliseconds AttemptInterval{ 1 };
+
 /**
  * Whether @p code tells that the file system has no locks.
  */
 bool saysLocksAreMissing(const std::error_code& code)
 {
-    return (code == std::errc::operation_not_supported) || (code == std::errc::function_not_supported) || (code == std::errc::no_lock_available);
+    // macOS tells the first two apart.
+    return (code == std::errc::operation_not_supported) || (code == std::errc::not_supported) || (code == std::errc::function_not_supported) || (code == std::errc::no_lock_available);
 }
 
 /**
@@ -49,27 +60,38 @@ std::expected<BuildDirectoryLock, BuildLockFailure> lockBuildDirectory(const std
             onWait();
         }
     };
-    while (true) {
+    for (int attempt = 1;; ++attempt) {
+        if (attempt > 1) {
+            std::this_thread::sleep_for(AttemptInterval);
+        }
+        const bool mayRetry = attempt < MostAttempts;
         std::error_code ec;
         std::filesystem::create_directories(directory, ec);
         if (ec) {
+            // A clean may remove the parent while this creates the directory.
+            if (mayRetry && (ec == std::errc::no_such_file_or_directory)) {
+                continue;
+            }
             return std::unexpected(BuildLockFailure{ .step = BuildLockStep::CreateDirectory, .path = directory, .code = ec });
         }
         auto lock = lockOrWait(file, tellOnce);
-        if (lock.has_value()) {
-            // A command that removed the directory removed the file this
-            // locked with it, and the next command locks a new one.
-            if (lock->isOn(file)) {
-                return BuildDirectoryLock{ std::move(*lock) };
+        if (! lock.has_value()) {
+            if (saysLocksAreMissing(lock.error())) {
+                return BuildDirectoryLock{ std::nullopt };
             }
-            continue;
-        }
-        if (saysLocksAreMissing(lock.error())) {
-            return BuildDirectoryLock{ std::nullopt };
-        }
-        const bool removedMeanwhile = (lock.error() == std::errc::no_such_file_or_directory) && ! std::filesystem::exists(directory, ec);
-        if (! removedMeanwhile) {
+            if (mayRetry && (lock.error() == std::errc::no_such_file_or_directory)) {
+                continue;
+            }
             return std::unexpected(BuildLockFailure{ .step = BuildLockStep::LockFile, .path = file, .code = lock.error() });
+        }
+        // A command that removed the directory removed the file this locked
+        // with it, and the next command locks a new one.
+        const auto isCurrent = lock->isOn(file);
+        if (! isCurrent.has_value()) {
+            return std::unexpected(BuildLockFailure{ .step = BuildLockStep::LockFile, .path = file, .code = isCurrent.error() });
+        }
+        if (*isCurrent || ! mayRetry) {
+            return BuildDirectoryLock{ std::move(*lock) };
         }
     }
 }

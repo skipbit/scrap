@@ -18,14 +18,15 @@ namespace scrap::File {
 
 namespace {
 
-constexpr mode_t ReadableByEveryone = 0644;
+/// The umask narrows it, as it does for what the compiler writes.
+constexpr mode_t WritableByEveryone = 0666;
 
 /**
  * Open @p file to lock it, creating it when it is missing.
  */
 std::expected<int, std::error_code> openToLock(const std::filesystem::path& file)
 {
-    const int descriptor = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, ReadableByEveryone);
+    const int descriptor = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, WritableByEveryone);
     if (descriptor < 0) {
         return std::unexpected(lastFailure());
     }
@@ -94,11 +95,21 @@ FileLock::~FileLock()
     }
 }
 
-bool FileLock::isOn(const std::filesystem::path& file) const
+std::expected<bool, std::error_code> FileLock::isOn(const std::filesystem::path& file) const
 {
     struct stat locked { };
+    if (::fstat(_descriptor, &locked) != 0) {
+        return std::unexpected(lastFailure());
+    }
     struct stat found { };
-    return (::fstat(_descriptor, &locked) == 0) && (::stat(file.c_str(), &found) == 0) && (locked.st_dev == found.st_dev) && (locked.st_ino == found.st_ino);
+    if (::stat(file.c_str(), &found) != 0) {
+        const std::error_code failure = lastFailure();
+        if (failure == std::errc::no_such_file_or_directory) {
+            return false;
+        }
+        return std::unexpected(failure);
+    }
+    return (locked.st_dev == found.st_dev) && (locked.st_ino == found.st_ino);
 }
 
 }  // namespace scrap::File
