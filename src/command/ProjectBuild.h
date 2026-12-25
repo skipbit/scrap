@@ -1,5 +1,6 @@
 #pragma once
 
+#include "build/BuildLock.h"
 #include "command/DependencyOptions.h"
 #include "compile/BuildProfile.h"
 #include "project/ProjectLoader.h"
@@ -46,14 +47,23 @@ inline constexpr std::string_view TargetOption = "target";
 [[nodiscard]] std::optional<std::string> requestedName(const ParsedOptions& options, std::string_view option);
 
 /**
+ * @brief Where a project was built, kept from other commands while this lives.
+ */
+struct BuiltProject {
+    std::filesystem::path directory;  ///< Relative to the project root.
+    Build::BuildDirectoryLock lock;
+};
+
+/**
  * @brief Build a loaded project, reporting each step and any failure on
  *        standard error.
  *
  * Decides what the project builds, writes the command for each source of
  * every target to compile_commands.json in the directory of @p profile, then
  * compiles and links the targets @p target needs, or every target when it is
- * not given. Before it writes to the directory of @p profile it waits for another
- * build that does, and keeps others waiting until it returns.
+ * not given. Before it writes to the directory of @p profile it waits for
+ * another command that uses it, and then plans the build again, as the
+ * sources may have changed. Others wait until the result is destroyed.
  * When nothing was found to build, no target has the name asked for, its
  * sources cannot be read, no compiler can be used, or a step fails, reports
  * the cause and the next step.
@@ -65,14 +75,13 @@ inline constexpr std::string_view TargetOption = "target";
  * @param jobs How many steps run at once; as many as the system has
  *   processors for when not given.
  * @param dependencyOptions What obtaining the dependencies may not do.
- * @return Where it built, relative to the project root, or the exit code of
- *   the failure it reported (1).
+ * @return Where it built, or the exit code of the failure it reported (1).
  */
-[[nodiscard]] std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment& env,
-                                                                     const Project::LoadedProject& project,
-                                                                     Compile::BuildProfile profile,
-                                                                     const std::optional<std::string>& target,
-                                                                     const std::optional<unsigned>& jobs,
-                                                                     const DependencyOptions& dependencyOptions);
+[[nodiscard]] std::expected<BuiltProject, int> buildProject(const RuntimeEnvironment& env,
+                                                            const Project::LoadedProject& project,
+                                                            Compile::BuildProfile profile,
+                                                            const std::optional<std::string>& target,
+                                                            const std::optional<unsigned>& jobs,
+                                                            const DependencyOptions& dependencyOptions);
 
 }  // namespace scrap::Command

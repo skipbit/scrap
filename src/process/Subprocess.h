@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -50,6 +51,9 @@ struct RunOptions {
     /// The file what is read is also added to as it arrives, so it outlives a
     /// caller that is stopped, or none to only read it back.
     std::optional<std::filesystem::path> log = std::nullopt;
+    /// Called once the program has started, before it is waited for; a file
+    /// it was started from may be removed from then on.
+    std::function<void()> onStarted = nullptr;
 };
 
 /**

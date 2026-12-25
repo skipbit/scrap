@@ -281,12 +281,12 @@ std::optional<std::string> requestedName(const ParsedOptions& options, const std
     return (name != nullptr) ? std::optional<std::string>{ *name } : std::nullopt;
 }
 
-std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment& env,
-                                                       const Project::LoadedProject& project,
-                                                       const Compile::BuildProfile profile,
-                                                       const std::optional<std::string>& target,
-                                                       const std::optional<unsigned>& jobs,
-                                                       const DependencyOptions& dependencyOptions)
+std::expected<BuiltProject, int> buildProject(const RuntimeEnvironment& env,
+                                              const Project::LoadedProject& project,
+                                              const Compile::BuildProfile profile,
+                                              const std::optional<std::string>& target,
+                                              const std::optional<unsigned>& jobs,
+                                              const DependencyOptions& dependencyOptions)
 {
     auto plan = planBuild(env, project, profile, target, dependencyOptions);
     if (! plan.has_value()) {
@@ -294,7 +294,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     }
     // Taken once the project is known to build, so one that does not leaves
     // no build directory behind.
-    const auto locked = lockForBuild(project, profile);
+    auto locked = lockForBuild(project, profile);
     if (! locked.has_value()) {
         return std::unexpected(locked.error());
     }
@@ -311,7 +311,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
         if (! finished.has_value()) {
             return std::unexpected(finished.error());
         }
-        return std::filesystem::path{ Compile::buildDirectoryOf(profile) };
+        return BuiltProject{ .directory = Compile::buildDirectoryOf(profile), .lock = std::move(locked->lock) };
     }
     if (const auto written = writeProjectCompiles(project, *compiles); ! written.has_value()) {
         return std::unexpected(written.error());
@@ -333,7 +333,7 @@ std::expected<std::filesystem::path, int> buildProject(const RuntimeEnvironment&
     if (! built.has_value()) {
         return std::unexpected(built.error());
     }
-    return compiles->settings.buildDirectory;
+    return BuiltProject{ .directory = compiles->settings.buildDirectory, .lock = std::move(locked->lock) };
 }
 
 }  // namespace scrap::Command

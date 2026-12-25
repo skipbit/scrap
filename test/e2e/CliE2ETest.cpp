@@ -2924,19 +2924,21 @@ TEST_F(CliE2ETest, BuildDoesNotWaitForTheOtherProfile)
 }
 
 /**
- * The program a run starts may go on for long, so the directory is free
- * again before it starts.
+ * The program a run starts may go on for long, so others go on while it
+ * runs. The alarm ends a program that waits for its own run.
  */
-TEST_F(CliE2ETest, RunLeavesTheBuildDirectoryBeforeTheProgramStarts)
+TEST_F(CliE2ETest, RunLeavesTheBuildDirectoryWhileTheProgramRuns)
 {
     writeFile("scrap.toml", ValidManifest);
     writeFile("src/main.cpp",
               "#include <fcntl.h>\n"
               "#include <sys/file.h>\n"
+              "#include <unistd.h>\n"
               "int main()\n"
               "{\n"
+              "    ::alarm(10);\n"
               "    const int file = ::open(\"build/debug/.scrap-lock\", O_RDWR);\n"
-              "    return ((file >= 0) && (::flock(file, LOCK_EX | LOCK_NB) == 0)) ? 0 : 3;\n"
+              "    return ((file >= 0) && (::flock(file, LOCK_EX) == 0)) ? 0 : 3;\n"
               "}\n");
 
     const auto result = runScrap({ "run" }, { realCompiler() }, _root, BuildTimeout);
