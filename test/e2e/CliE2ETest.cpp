@@ -4715,6 +4715,36 @@ TEST_F(CliE2ETest, FetchInstallsTheFixedToolchain)
 }
 
 /**
+ * A fetch stops when the version scrap.lock fixes is installed and cannot be
+ * used, as the build it is run for would.
+ */
+TEST_F(CliE2ETest, FetchStopsWhenTheFixedToolchainCannotBeUsed)
+{
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot } });
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot)));
+    const std::filesystem::path directory = _root / "toolchains/gcc/15.2.0" / hostDirectoryName();
+    const std::string record = (directory / ".scrap-toolchain.toml").string();
+    std::filesystem::create_directories(directory.parent_path());
+    // A link to itself cannot be followed even by a user every permission lets in.
+    std::filesystem::create_directory_symlink(directory.filename(), directory);
+
+    auto unchecked = runScrap({ "fetch" }, { server.indexVariable() }, _root / "hello");
+    EXPECT_EQ(unchecked.exitCode, 1);
+    EXPECT_TRUE(unchecked.stderrText.starts_with("error: cannot use the installed toolchain: '" + record + "' cannot be checked: ")) << unchecked.stderrText;
+
+    std::filesystem::remove(directory);
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    auto broken = runScrap({ "fetch" }, { server.indexVariable() }, _root / "hello");
+    EXPECT_EQ(broken.exitCode, 1);
+    EXPECT_TRUE(broken.stderrText.starts_with("error: cannot use the installed toolchain: '" + record + "'")) << broken.stderrText;
+    EXPECT_TRUE(broken.stderrText.ends_with("hint: run 'scrap toolchain install --force gcc@15.2.0'\n")) << broken.stderrText;
+    EXPECT_EQ(server.requests(), 0U);
+}
+
+/**
  * A fetch that installs the fixed toolchain adds the digest of this host that
  * scrap.lock lacks, so a locked build follows it.
  */
