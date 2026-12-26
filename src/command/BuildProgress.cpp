@@ -50,6 +50,11 @@ void StreamBuildReporter::finished([[maybe_unused]] const Build::BuildStep& step
     writeToolOutput(*_out, output, _keepColor);
 }
 
+std::string renderWaitingForBuild(const std::filesystem::path& directory)
+{
+    return "Waiting for another scrap command that uses '" + printablePath(directory) + "'\n";
+}
+
 std::string renderBuildFinished(const Compile::BuildProfile profile)
 {
     return alignedVerb("Finished") + ' ' + std::string{ Compile::profileName(profile) } + " build\n";

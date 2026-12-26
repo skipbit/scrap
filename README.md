@@ -236,6 +236,7 @@ scrap is in early alpha development.
 - **Running** - `scrap run` builds the executable and starts it with the arguments after `--`, and exits with its exit code. `--bin <name>` chooses the executable when there is more than one, and `-j <n>` sets how many steps of the build run at once
 - **Noticing a changed environment** - `scrap build` remembers below `build/` the glibc on Linux, the macOS SDK on macOS, the compilers of the system and the CMake it built with, and warns once of each that is not what it was when last recorded, with what that means
 - **Cleaning** - `scrap clean` removes `build/`
+- **Commands at the same time** - `scrap build`, `scrap run` and `scrap clean` wait for one another while they use the same directory below `build/`, and say so. A debug and a release build run side by side, and `scrap run` lets the others go on once its program starts
 - **Formatting** - `scrap format` formats the sources with the `clang-format` on `PATH`, and `--check` reports the files it would change, as shown in [Formatting](#-formatting)
 - **Static analysis** - `scrap check` analyzes the sources with the `clang-tidy` on `PATH` and the commands a build would compile them with, as shown in [Static Analysis](#-static-analysis)
 - **Toolchains** - `scrap toolchain install`, `select`, `unselect`, `list` (with `--remote`), `info`, `update` and `uninstall`, and a toolchain per project in `scrap.toml`, which `scrap.lock` fixes, as shown in [Integrated Toolchain Management](#-integrated-toolchain-management)

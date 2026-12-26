@@ -2,6 +2,7 @@
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <optional>
 #include <system_error>
 
 namespace scrap::File {
@@ -24,11 +25,29 @@ public:
      */
     [[nodiscard]] static std::expected<FileLock, std::error_code> acquire(const std::filesystem::path& file);
 
+    /**
+     * @brief Lock @p file as acquire() does, without waiting.
+     *
+     * @return The lock, nothing while another holds it, or what the operating
+     *         system reported.
+     */
+    [[nodiscard]] static std::expected<std::optional<FileLock>, std::error_code> tryAcquire(const std::filesystem::path& file);
+
     FileLock(FileLock&& other) noexcept;
     FileLock& operator=(FileLock&&) = delete;
     FileLock(const FileLock&) = delete;
     FileLock& operator=(const FileLock&) = delete;
     ~FileLock();
+
+    /**
+     * @brief Whether @p file is the file this locks.
+     *
+     * It is another, or none, when the file was removed after it was opened,
+     * as may happen while acquire() waits.
+     *
+     * @return The answer, or why @p file could not be examined.
+     */
+    [[nodiscard]] std::expected<bool, std::error_code> isOn(const std::filesystem::path& file) const;
 
 private:
     explicit FileLock(int descriptor);

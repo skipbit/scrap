@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <optional>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <system_error>
 #include <thread>
 #include <unistd.h>
@@ -109,4 +110,87 @@ TEST(FileLockTest, ReportsADirectoryThatIsMissing)
 
     ASSERT_FALSE(lock.has_value());
     EXPECT_EQ(lock.error(), std::make_error_code(std::errc::no_such_file_or_directory));
+}
+
+TEST(FileLockTest, TryingTakesAFreeLock)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+
+    const auto lock = FileLock::tryAcquire(file);
+
+    ASSERT_TRUE(lock.has_value());
+    EXPECT_TRUE(lock->has_value());
+    EXPECT_TRUE(lockedElsewhere(file));
+}
+
+TEST(FileLockTest, TryingReturnsNothingWhileAnotherHoldsTheLock)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto held = FileLock::acquire(file);
+    ASSERT_TRUE(held.has_value());
+
+    const auto lock = FileLock::tryAcquire(file);
+
+    ASSERT_TRUE(lock.has_value());
+    EXPECT_FALSE(lock->has_value());
+    EXPECT_TRUE(lockedElsewhere(file));
+}
+
+TEST(FileLockTest, TryingReportsADirectoryThatIsMissing)
+{
+    const TempDirectory temp;
+
+    const auto lock = FileLock::tryAcquire(temp.path() / "missing" / "lock");
+
+    ASSERT_FALSE(lock.has_value());
+    EXPECT_EQ(lock.error(), std::make_error_code(std::errc::no_such_file_or_directory));
+}
+
+TEST(FileLockTest, IsOnTheFileItLocksUntilThatIsRemoved)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto lock = FileLock::acquire(file);
+    ASSERT_TRUE(lock.has_value());
+
+    EXPECT_EQ(lock->isOn(file), true);
+    std::filesystem::remove(file);
+    EXPECT_EQ(lock->isOn(file), false);
+    const auto replaced = FileLock::acquire(file);
+    ASSERT_TRUE(replaced.has_value());
+    EXPECT_EQ(lock->isOn(file), false);
+    EXPECT_EQ(replaced->isOn(file), true);
+}
+
+TEST(FileLockTest, ReportsAFileItCannotCompareWith)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+    const auto lock = FileLock::acquire(file);
+    ASSERT_TRUE(lock.has_value());
+
+    const auto isOn = lock->isOn(file / "below");
+
+    ASSERT_FALSE(isOn.has_value());
+    EXPECT_EQ(isOn.error(), std::make_error_code(std::errc::not_a_directory));
+}
+
+/**
+ * Those who share a directory by their umask can all take the lock.
+ */
+TEST(FileLockTest, LeavesWhoMayWriteTheFileToTheUmask)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "lock";
+
+    const mode_t before = ::umask(0002);
+    const auto lock = FileLock::acquire(file);
+    ::umask(before);
+
+    ASSERT_TRUE(lock.has_value());
+    const auto permissions = std::filesystem::status(file).permissions();
+    EXPECT_NE(permissions & std::filesystem::perms::group_write, std::filesystem::perms::none);
+    EXPECT_EQ(permissions & std::filesystem::perms::others_write, std::filesystem::perms::none);
 }

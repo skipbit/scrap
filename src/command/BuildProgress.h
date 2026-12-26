@@ -44,6 +44,12 @@ private:
 };
 
 /**
+ * @brief The line written before waiting for another command that uses
+ *        @p directory, a build directory relative to the project root.
+ */
+[[nodiscard]] std::string renderWaitingForBuild(const std::filesystem::path& directory);
+
+/**
  * @brief The line that ends a build of @p profile that succeeded.
  */
 [[nodiscard]] std::string renderBuildFinished(Compile::BuildProfile profile);

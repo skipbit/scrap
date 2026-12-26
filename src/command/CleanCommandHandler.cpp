@@ -1,6 +1,7 @@
 #include "command/CleanCommandHandler.h"
 
 #include "build/BuildOutput.h"
+#include "command/BuildProgress.h"
 #include "command/PrintableText.h"
 #include "command/ProjectArgument.h"
 #include "command/ProjectDiagnostic.h"
@@ -19,7 +20,9 @@ int CleanCommandHandler::execute(const InvocationContext& ctx)
     }
 
     const std::filesystem::path directory = project->root / Build::OutputDirectory;
-    const auto removed = Build::removeOutput(directory);
+    const auto removed = Build::removeOutput(project->root, [](const std::filesystem::path& waited) {
+        std::cerr << renderWaitingForBuild(waited);
+    });
     if (! removed.has_value()) {
         std::cerr << renderOutputRemovalFailure(removed.error());
         return 1;

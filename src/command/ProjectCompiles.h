@@ -54,12 +54,9 @@ struct ProjectCompiles {
  * Collects the sources, resolves the dependencies, adds their targets as
  * withDependencies() does, resolves the compilers, named on standard error
  * with where they came from, and brings scrap.lock up to what was resolved,
- * including the toolchain of the compiler. It then writes the commands to
- * compile_commands.json in the directory of @p profile, and checks that the
- * compilers can build the standards the project states, so an editor reads
- * the commands whether or not they can run. A locked scrap.lock that would
+ * including the toolchain of the compiler. A locked scrap.lock that would
  * change is reported and left as it is. Each failure is reported on standard
- * error with the next step.
+ * error with the next step. Nothing is written to the build directory.
  *
  * @param env The environment the command runs in.
  * @param project The project to compile.
@@ -73,5 +70,17 @@ struct ProjectCompiles {
                                                                       Compile::BuildProfile profile,
                                                                       const std::vector<Project::Target>& targets,
                                                                       const DependencyOptions& dependencyOptions);
+
+/**
+ * @brief Writes the commands of @p compiles to compile_commands.json in the
+ *        directory of their profile, then checks that the compilers can build
+ *        the standards the project and its dependencies state.
+ *
+ * An editor reads the commands whether or not they can run. Each failure is
+ * reported on standard error with the next step.
+ *
+ * @return Nothing, or the exit code of the failure it reported (1).
+ */
+[[nodiscard]] std::expected<void, int> writeProjectCompiles(const Project::LoadedProject& project, const ProjectCompiles& compiles);
 
 }  // namespace scrap::Command

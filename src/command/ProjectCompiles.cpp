@@ -314,19 +314,23 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
         return std::unexpected(settings.error());
     }
     auto commands = Compile::planCompileCommands(*settings, build->sources);
-    const auto written = writeProjectDatabase(project, profile, commands);
-    if (! written.has_value()) {
-        return std::unexpected(written.error());
-    }
-    const bool projectSupported = supportsTheStandards(*settings);
-    if (! supportsTheStandardsOfDependencies(*settings, build->sources) || ! projectSupported) {
-        return std::unexpected(1);
-    }
     return ProjectCompiles{ .settings = std::move(*settings),
                             .systemCompilers = ! compiler->toolchain.has_value(),
                             .sources = std::move(build->sources),
                             .commands = std::move(commands),
                             .cmakeDependencies = std::move(build->cmakeDependencies) };
+}
+
+std::expected<void, int> writeProjectCompiles(const Project::LoadedProject& project, const ProjectCompiles& compiles)
+{
+    if (const auto written = writeProjectDatabase(project, compiles.settings.profile, compiles.commands); ! written.has_value()) {
+        return std::unexpected(written.error());
+    }
+    const bool projectSupported = supportsTheStandards(compiles.settings);
+    if (! supportsTheStandardsOfDependencies(compiles.settings, compiles.sources) || ! projectSupported) {
+        return std::unexpected(1);
+    }
+    return {};
 }
 
 }  // namespace scrap::Command

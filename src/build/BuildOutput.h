@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <functional>
 #include <string_view>
 #include <system_error>
 
@@ -38,16 +39,25 @@ struct OutputRemovalFailure {
 };
 
 /**
- * @brief Remove the directory that holds the output of every build.
+ * @brief Remove the directory that holds the output of every build, once no
+ *        other command uses a build directory in it.
  *
  * A directory is removed with everything below it; links below it are
  * removed without following them. A symbolic link at the path is removed
  * itself, and what it points to is left alone. Anything else at the path was
  * not written by a build, so it is left in place and reported.
  *
- * @param directory The directory to remove, absolute.
+ * The build directories that have a lock file are removed after everything
+ * else, each with its lock file last, so a build that comes while this
+ * removes waits for the lock. What a build writes after that is left in
+ * place.
+ *
+ * @param projectRoot The root of the project, absolute.
+ * @param onWait Called with a build directory, relative to the project root,
+ *   before waiting for the command that holds its lock.
  * @return What was done, or why nothing, or not all, was removed.
  */
-[[nodiscard]] std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& directory);
+[[nodiscard]] std::expected<OutputRemoval, OutputRemovalFailure> removeOutput(const std::filesystem::path& projectRoot,
+                                                                              const std::function<void(const std::filesystem::path&)>& onWait);
 
 }  // namespace scrap::Build

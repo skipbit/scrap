@@ -1,5 +1,6 @@
 #include "command/ProjectDiagnostic.h"
 
+#include "build/BuildLock.h"
 #include "build/BuildOutput.h"
 #include "build/BuildStep.h"
 #include "command/FixErrorsHint.h"
@@ -645,6 +646,17 @@ std::string renderStepFailures(const std::vector<Build::FailedStep>& failures)
     for (const std::string_view hint : hints) {
         text += hint;
     }
+    return text;
+}
+
+std::string renderBuildLockFailure(const Build::BuildLockFailure& failure)
+{
+    std::string text = (failure.step == Build::BuildLockStep::CreateDirectory) ? "error: cannot create '" : "error: cannot lock '";
+    text += printablePath(failure.path);
+    text += "': ";
+    text += failure.code.message();
+    text += '\n';
+    text += cannotWriteBuildHint(failure.code);
     return text;
 }
 

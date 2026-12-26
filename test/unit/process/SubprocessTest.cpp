@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <poll.h>
 #include <string>
 #include <system_error>
@@ -140,6 +141,41 @@ TEST(SubprocessTest, ReadsStandardOutputAlone)
     ASSERT_TRUE(completion.has_value());
     EXPECT_EQ(completion->output, "out");
     EXPECT_EQ(completion->exitCode, 0);
+}
+
+/**
+ * The caller is told of the start while the program still runs.
+ */
+TEST(SubprocessTest, TellsThatTheProgramStartedBeforeItEnds)
+{
+    const TempDirectory temp;
+    const auto file = temp.path() / "go";
+    int told = 0;
+    RunOptions options = reading(OutputCapture::StandardOutput);
+    options.timeout = std::chrono::seconds{ 10 };
+    options.onStarted = [&] {
+        ++told;
+        std::ofstream{ file } << "";
+    };
+
+    const auto completion = runProgram(shell("until [ -e '" + file.string() + "' ]; do sleep 0.01; done; printf went"), options);
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_EQ(completion->output, "went");
+    EXPECT_EQ(told, 1);
+}
+
+TEST(SubprocessTest, TellsOfNoStartWhenTheProgramCannotBeStarted)
+{
+    int told = 0;
+    RunOptions options = reading(OutputCapture::StandardOutput);
+    options.onStarted = [&told] {
+        ++told;
+    };
+
+    EXPECT_FALSE(runProgram({ "/nonexistent/program" }, options).has_value());
+
+    EXPECT_EQ(told, 0);
 }
 
 /**

@@ -130,6 +130,9 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (! compiles.has_value()) {
         return compiles.error();
     }
+    if (const auto written = writeProjectCompiles(project, *compiles); ! written.has_value()) {
+        return written.error();
+    }
     const std::vector<std::filesystem::path> files = selectRequestedFiles(sourcesToCheck(*compiles), loaded->requested, CommandName);
     if (files.empty()) {
         return 0;

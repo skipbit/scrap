@@ -1,5 +1,6 @@
 #include "command/RunCommandHandler.h"
 
+#include "build/BuildLock.h"
 #include "command/BuildProgress.h"
 #include "command/DependencyOptions.h"
 #include "command/InvocationContext.h"
@@ -18,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace scrap::Command {
@@ -73,24 +75,30 @@ int RunCommandHandler::execute(const InvocationContext& ctx)
     }
     const std::string name = requested.value_or(executables.front());
 
-    const auto built = buildProject(*ctx.env, *project, requestedProfile(ctx.options), name, requestedJobs(ctx.options), requestedDependencyOptions(ctx.options));
+    auto built = buildProject(*ctx.env, *project, requestedProfile(ctx.options), name, requestedJobs(ctx.options), requestedDependencyOptions(ctx.options));
     if (! built.has_value()) {
         return BuildFailedExitCode;
     }
 
-    const std::filesystem::path executable = Compile::executableFile(*built, name);
+    const std::filesystem::path executable = Compile::executableFile(built->directory, name);
     const std::filesystem::path program = project->root / executable;
     std::cerr << renderRunning(name, executable);
 
     std::vector<std::string> arguments{ program.string() };
     arguments.insert(arguments.end(), ctx.options.trailing.begin(), ctx.options.trailing.end());
+    // The program may go on for long, so others go on once its file is no
+    // longer needed.
+    std::optional<Build::BuildDirectoryLock> lock{ std::move(built->lock) };
     const auto completion = Process::runProgram(arguments,
                                                 { .workingDirectory = {},
                                                   .capture = Process::OutputCapture::Terminal,
                                                   .group = Process::ProcessGroup::Caller,
                                                   .timeout = std::nullopt,
                                                   .outputLimit = std::nullopt,
-                                                  .environment = {} });
+                                                  .environment = {},
+                                                  .onStarted = [&lock] {
+        lock.reset();
+    } });
     if (! completion.has_value()) {
         std::cerr << renderExecutableNotStarted(program, completion.error());
         return 1;

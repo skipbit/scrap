@@ -16,6 +16,7 @@
 #include <string>
 #include <system_error>
 
+using scrap::Build::BuildLockStep;
 using scrap::Build::BuildStep;
 using scrap::Build::FailedStep;
 using scrap::Build::OutputRemovalFailure;
@@ -25,6 +26,7 @@ using scrap::Build::StepFailureKind;
 using scrap::Build::StepKind;
 using scrap::Command::renderArchiverNotFound;
 using scrap::Command::renderArchiverNotNamed;
+using scrap::Command::renderBuildLockFailure;
 using scrap::Command::renderCompilationDatabaseFailure;
 using scrap::Command::renderExecutableNotStarted;
 using scrap::Command::renderLeftOut;
@@ -1013,6 +1015,23 @@ TEST(ProjectDiagnosticTest, RendersACompilerThatCannotNameItsArchiver)
     EXPECT_EQ(renderArchiverNotNamed("/opt/cc/bin/c++"),
               "error: cannot ask '/opt/cc/bin/c++' which archiver it uses\n"
               "hint: set CXX to a compiler that answers -print-prog-name=ar\n");
+}
+
+/**
+ * A build directory that cannot be locked is named by what failed.
+ */
+TEST(ProjectDiagnosticTest, RendersABuildDirectoryThatCannotBeLocked)
+{
+    const auto code = std::make_error_code(std::errc::permission_denied);
+
+    EXPECT_EQ(renderBuildLockFailure({ .step = BuildLockStep::CreateDirectory, .path = "/home/me/hello/build/debug", .code = code }),
+              "error: cannot create '/home/me/hello/build/debug': " + code.message()
+                  + "\n"
+                    "hint: check the permissions of the path\n");
+    EXPECT_EQ(renderBuildLockFailure({ .step = BuildLockStep::LockFile, .path = "/home/me/hello/build/debug/.scrap-lock", .code = code }),
+              "error: cannot lock '/home/me/hello/build/debug/.scrap-lock': " + code.message()
+                  + "\n"
+                    "hint: check the permissions of the path\n");
 }
 
 /**

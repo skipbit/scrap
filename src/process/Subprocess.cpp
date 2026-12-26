@@ -554,6 +554,43 @@ std::expected<std::optional<std::ofstream>, std::error_code> openLog(const RunOp
     return log;
 }
 
+/**
+ * Read what the started @p child writes to @p readEnd, adding it to @p log
+ * when given, and wait for the child to end, as @p options say.
+ */
+std::expected<Completion, std::error_code> followToItsEnd(pid_t child, OwnedDescriptor& readEnd, const RunOptions& options, std::ofstream* log)
+{
+    std::optional<Clock::time_point> deadline;
+    if (options.timeout.has_value()) {
+        deadline = Clock::now() + *options.timeout;
+    }
+
+    Completion completion;
+    const auto read = readOutput(readEnd.get(), deadline, options.outputLimit, completion.output, log);
+    readEnd.close();
+
+    // Output still open at the deadline means the child, or something it
+    // started, is still running even when the child itself has exited. The
+    // child is not yet waited for, so its group id cannot have been reused.
+    if (read.has_value() && (*read == ReadStop::Deadline)) {
+        stopProgram(child, options.group);
+        completion.timedOut = true;
+        deadline.reset();
+    }
+
+    // The child is waited for whichever way the read ended, so no program is
+    // left behind, and a read that stopped early is reported rather than
+    // passed off as everything the program wrote.
+    const auto waited = waitFor(child, deadline, options.group, completion);
+    if (! read.has_value()) {
+        return std::unexpected(read.error());
+    }
+    if (! waited.has_value()) {
+        return std::unexpected(waited.error());
+    }
+    return completion;
+}
+
 }  // anonymous namespace
 
 std::expected<Completion, std::error_code> runProgram(const std::vector<std::string>& arguments, const RunOptions& options)
@@ -605,36 +642,11 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
     if (! child.has_value()) {
         return std::unexpected(child.error());
     }
-
-    std::optional<Clock::time_point> deadline;
-    if (options.timeout.has_value()) {
-        deadline = Clock::now() + *options.timeout;
+    if (options.onStarted) {
+        options.onStarted();
     }
 
-    Completion completion;
-    const auto read = readOutput(readEnd.get(), deadline, options.outputLimit, completion.output, log->has_value() ? &**log : nullptr);
-    readEnd.close();
-
-    // Output still open at the deadline means the child, or something it
-    // started, is still running even when the child itself has exited. The
-    // child is not yet waited for, so its group id cannot have been reused.
-    if (read.has_value() && (*read == ReadStop::Deadline)) {
-        stopProgram(*child, options.group);
-        completion.timedOut = true;
-        deadline.reset();
-    }
-
-    // The child is waited for whichever way the read ended, so no program is
-    // left behind, and a read that stopped early is reported rather than
-    // passed off as everything the program wrote.
-    const auto waited = waitFor(*child, deadline, options.group, completion);
-    if (! read.has_value()) {
-        return std::unexpected(read.error());
-    }
-    if (! waited.has_value()) {
-        return std::unexpected(waited.error());
-    }
-    return completion;
+    return followToItsEnd(*child, readEnd, options, log->has_value() ? &**log : nullptr);
 }
 
 }  // namespace scrap::Process

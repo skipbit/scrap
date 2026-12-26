@@ -35,6 +35,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -99,6 +100,30 @@ constexpr std::string_view ValidManifest = "[package]\nname = \"app\"\nversion =
 
 /// A manifest whose empty declaration states that the project builds nothing.
 constexpr std::string_view ManifestWithoutTargets = "bin = []\n\n[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+
+/**
+ * Holds the lock of a build directory, as a scrap command that uses it does.
+ */
+class HeldBuildDirectory {
+public:
+    explicit HeldBuildDirectory(const std::filesystem::path& directory)
+    {
+        std::filesystem::create_directories(directory);
+        _descriptor = ::open((directory / ".scrap-lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        EXPECT_EQ(::flock(_descriptor, LOCK_EX), 0) << std::strerror(errno);
+    }
+    HeldBuildDirectory(const HeldBuildDirectory&) = delete;
+    HeldBuildDirectory& operator=(const HeldBuildDirectory&) = delete;
+    HeldBuildDirectory(HeldBuildDirectory&&) = delete;
+    HeldBuildDirectory& operator=(HeldBuildDirectory&&) = delete;
+    ~HeldBuildDirectory()
+    {
+        ::close(_descriptor);
+    }
+
+private:
+    int _descriptor = -1;
+};
 
 /// The source the default layout expects, which gives a project one target.
 constexpr std::string_view MainSource = "int main() { return 0; }\n";
@@ -2820,6 +2845,121 @@ TEST_F(CliE2ETest, BuildRejectsArgumentsAfterTheSeparator)
     EXPECT_EQ(result.exitCode, 2);
     EXPECT_NE(result.stderrText.find("The following argument was not expected: alpha\n"), std::string::npos) << result.stderrText;
     EXPECT_FALSE(std::filesystem::exists(_root / "build"));
+}
+
+// --- commands that use one build directory at once ------------------------------
+
+/**
+ * A build waits, and says so, while another command holds the directory of
+ * its profile. The time out ends it while it waits.
+ */
+TEST_F(CliE2ETest, BuildWaitsWhileAnotherCommandUsesItsDirectory)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    const HeldBuildDirectory held{ _root / "build" / "debug" };
+
+    const auto waiting = runScrap({ "build" }, { dummyCompiler() }, _root, std::chrono::seconds{ 1 });
+
+    EXPECT_FALSE(waiting.exitedNormally);
+    EXPECT_NE(waiting.stderrText.find("Waiting for another scrap command that uses 'build/debug'\n"), std::string::npos) << waiting.stderrText;
+    EXPECT_EQ(waiting.stderrText.find("Compiling"), std::string::npos) << waiting.stderrText;
+    EXPECT_FALSE(std::filesystem::exists(_root / "build" / "debug" / "compile_commands.json"));
+}
+
+TEST_F(CliE2ETest, BuildGoesOnOnceTheOtherCommandEnds)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    std::optional<HeldBuildDirectory> held{ _root / "build" / "debug" };
+    ProcessOutput result;
+
+    std::thread building([&] {
+        result = runScrap({ "build" }, { dummyCompiler() }, _root);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 500 });
+    held.reset();
+    building.join();
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Waiting for another scrap command that uses 'build/debug'\n"), std::string::npos) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Finished"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * A build that waited builds the sources as they are when its turn comes.
+ */
+TEST_F(CliE2ETest, BuildSeesTheSourcesThatChangedWhileItWaited)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    writeFile("src/removed.cpp", "int removed() { return 0; }\n");
+    std::optional<HeldBuildDirectory> held{ _root / "build" / "debug" };
+    ProcessOutput result;
+
+    std::thread building([&] {
+        result = runScrap({ "build" }, { realCompiler() }, _root, BuildTimeout);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 1000 });
+    std::filesystem::remove(_root / "src" / "removed.cpp");
+    writeFile("src/added.cpp", "int added() { return 0; }\n");
+    writeFile("src/main.cpp", "int added();\nint main() { return added(); }\n");
+    held.reset();
+    building.join();
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("Waiting for another scrap command"), std::string::npos) << result.stderrText;
+}
+
+TEST_F(CliE2ETest, BuildDoesNotWaitForTheOtherProfile)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp", MainSource);
+    const HeldBuildDirectory held{ _root / "build" / "debug" };
+
+    const auto result = runScrap({ "build", "--release" }, { dummyCompiler() }, _root);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("Waiting"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * The program a run starts may go on for long, so others go on while it
+ * runs. The alarm ends a program that waits for its own run.
+ */
+TEST_F(CliE2ETest, RunLeavesTheBuildDirectoryWhileTheProgramRuns)
+{
+    writeFile("scrap.toml", ValidManifest);
+    writeFile("src/main.cpp",
+              "#include <fcntl.h>\n"
+              "#include <sys/file.h>\n"
+              "#include <unistd.h>\n"
+              "int main()\n"
+              "{\n"
+              "    ::alarm(10);\n"
+              "    const int file = ::open(\"build/debug/.scrap-lock\", O_RDWR);\n"
+              "    return ((file >= 0) && (::flock(file, LOCK_EX) == 0)) ? 0 : 3;\n"
+              "}\n");
+
+    const auto result = runScrap({ "run" }, { realCompiler() }, _root, BuildTimeout);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+}
+
+TEST_F(CliE2ETest, CleanWaitsWhileABuildOfAnyProfileRuns)
+{
+    for (const std::string profile : { "debug", "release" }) {
+        SCOPED_TRACE(profile);
+        writeFile("scrap.toml", ValidManifest);
+        writeFile("build/" + profile + "/kept.txt", "written by the build\n");
+        const HeldBuildDirectory held{ _root / "build" / profile };
+
+        const auto waiting = runScrap({ "clean" }, {}, _root, std::chrono::seconds{ 1 });
+
+        EXPECT_FALSE(waiting.exitedNormally);
+        EXPECT_EQ(waiting.stderrText, "Waiting for another scrap command that uses 'build/" + profile + "'\n");
+        EXPECT_TRUE(std::filesystem::exists(_root / "build" / profile / "kept.txt"));
+    }
 }
 
 // --- clean: removing the build directory ---------------------------------------
