@@ -109,6 +109,18 @@ TEST(ToolchainDiagnosticTest, RendersWhyNoInstalledToolchainCanBeUsed)
 }
 
 /**
+ * The warning gives the reason alone, since installing again is not on offer
+ * where it is shown.
+ */
+TEST(ToolchainDiagnosticTest, WarnsOfAnInstalledToolchainThatCannotBeUsed)
+{
+    EXPECT_EQ(renderUnusableInstalledWarning(UnusableInstalled{ .reason = "its record is broken", .inaccessible = false }),
+              "warning: cannot use the installed toolchain: its record is broken\n");
+    EXPECT_EQ(renderUnusableInstalledWarning(UnusableInstalled{ .reason = "its compiler cannot be checked", .inaccessible = true }),
+              "warning: cannot use the installed toolchain: its compiler cannot be checked\n" + PermissionLine);
+}
+
+/**
  * A system with no compiler names both ways to give it one: installing a
  * compiler, or pointing the environment at the one to use.
  */

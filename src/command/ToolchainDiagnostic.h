@@ -42,6 +42,13 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderUnusableInstalled(std::string_view specifier, const Toolchain::UnusableInstalled& fault);
 
 /**
+ * @brief Warn that an installed toolchain cannot be used, for the reason
+ *        @p fault gives, ahead of the report of why none can be installed in
+ *        its place.
+ */
+[[nodiscard]] std::string renderUnusableInstalledWarning(const Toolchain::UnusableInstalled& fault);
+
+/**
  * @brief Report that the installed toolchain @p specifier names records no C
  *        compiler, for @p reason, with the two ways to build C.
  *
