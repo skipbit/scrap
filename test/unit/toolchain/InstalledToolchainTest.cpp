@@ -657,6 +657,63 @@ TEST(InstalledToolchainTest, ReportsARecordedCompilerThatCannotBeChecked)
 }
 
 /**
+ * An install record that cannot be looked at is reported with why, rather
+ * than taken as not there.
+ */
+TEST(InstalledToolchainTest, ReportsAnInstallRecordThatCannotBeChecked)
+{
+    const TempDirectory home;
+    install(home, "gcc", "15.2.0");
+    const std::filesystem::path directory = home.path() / "toolchains/gcc/15.2.0/linux-x86_64";
+    const PermissionsTaken taken(directory);
+    if (seenAnyway(directory / InstallRecordName)) {
+        GTEST_SKIP() << "this user reads a directory with no permissions";
+    }
+
+    const auto read = usableInstallRecord(directory);
+
+    ASSERT_FALSE(read.has_value());
+    EXPECT_TRUE(read.error().inaccessible);
+    EXPECT_EQ(read.error().reason, "'" + (directory / InstallRecordName).string() + "' cannot be checked: " + Denied);
+}
+
+/**
+ * The newest version is not passed over for an older one when it cannot be
+ * looked at, and it is listed.
+ */
+TEST(InstalledToolchainTest, CountsAToolchainThatCannotBeCheckedAsInstalled)
+{
+    const TempDirectory home;
+    install(home, "gcc", "14.2.0");
+    // A link to itself cannot be followed even by a user every permission lets in.
+    const std::filesystem::path directory = home.path() / "toolchains/gcc/15.2.0/linux-x86_64";
+    std::filesystem::create_directories(directory.parent_path());
+    std::filesystem::create_directory_symlink(directory.filename(), directory);
+
+    const auto found = findInstalledToolchain(home.path(), Host, parseToolchainSpecifier("gcc").value());
+
+    ASSERT_FALSE(found.has_value());
+    const auto* unusable = std::get_if<UnusableInstalled>(&found.error());
+    ASSERT_NE(unusable, nullptr);
+    EXPECT_FALSE(unusable->inaccessible);
+    EXPECT_EQ(unusable->reason,
+              "'" + (directory / InstallRecordName).string() + "' cannot be checked: " + std::make_error_code(std::errc::too_many_symbolic_link_levels).message());
+    EXPECT_EQ(namesListed(home), (std::vector<std::string>{ "gcc@14.2.0", "gcc@15.2.0" }));
+}
+
+/**
+ * A record that is there and one that is not can both be told.
+ */
+TEST(InstalledToolchainTest, TellsWhyADirectoryIsUncheckedOnlyWhenItIs)
+{
+    const TempDirectory home;
+    install(home, "gcc", "15.2.0");
+
+    EXPECT_FALSE(whyUnchecked(home.path() / "toolchains/gcc/15.2.0/linux-x86_64").has_value());
+    EXPECT_FALSE(whyUnchecked(home.path() / "toolchains/gcc/14.2.0/linux-x86_64").has_value());
+}
+
+/**
  * A recorded compiler that cannot be checked for a reason other than a
  * refusal is reported with why, and is not taken for a matter of
  * permissions.

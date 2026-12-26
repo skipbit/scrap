@@ -4103,6 +4103,23 @@ TEST_F(CliE2ETest, InstallSelectsWhatIsInstalledWhenTheIndexNoLongerOffersIt)
 }
 
 /**
+ * What is installed and cannot be used is reported, rather than what the
+ * index says of it.
+ */
+TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenTheIndexNoLongerOffersIt)
+{
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    const ToolchainServer disabled("gcc", { { .version = "15.2.0", .status = "disabled", .ingot = compilerIngot() } });
+
+    auto result = runScrap({ "toolchain", "install", "gcc@15.2.0" }, { disabled.indexVariable() }, _root);
+
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.starts_with("error: cannot use the installed toolchain: ")) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("no longer provided"), std::string::npos) << result.stderrText;
+}
+
+/**
  * A version no longer offered is not installed, and the report names one that
  * is.
  */
@@ -5116,6 +5133,28 @@ TEST_F(CliE2ETest, ListsTheToolchainsInAProjectItCannotRead)
     EXPECT_NE(result.stderrText.find("scrap.toml:1:"), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find(": warning: "), std::string::npos) << result.stderrText;
     EXPECT_EQ(result.stderrText.find("error:"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * An installed toolchain that cannot be looked at stays in the listing, with
+ * a warning that says why.
+ */
+TEST_F(CliE2ETest, ListsAToolchainThatCannotBeCheckedWithAWarning)
+{
+    installToolchain("gcc", "14.2.0");
+    // A link to itself cannot be followed even by a user every permission lets in.
+    const std::filesystem::path directory = _root / "toolchains/gcc/15.2.0" / hostDirectoryName();
+    std::filesystem::create_directories(directory.parent_path());
+    std::filesystem::create_directory_symlink(directory.filename(), directory);
+
+    auto result = runScrap({ "toolchain", "list" }, {}, _root);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stdoutText.find("gcc@14.2.0"), std::string::npos) << result.stdoutText;
+    EXPECT_NE(result.stdoutText.find("gcc@15.2.0"), std::string::npos) << result.stdoutText;
+    const std::string warning = "warning: cannot use the installed toolchain: '" + (directory / ".scrap-toolchain.toml").string() + "' cannot be checked: ";
+    EXPECT_NE(result.stderrText.find(warning), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("gcc/14.2.0"), std::string::npos) << result.stderrText;
 }
 
 /**

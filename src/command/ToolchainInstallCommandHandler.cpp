@@ -127,11 +127,14 @@ bool settleOn(const std::filesystem::path& scrapHome,
 
 /**
  * The toolchain @p specifier names version and all, when that one is
- * installed and can be used, so that what the index says of it does not matter.
+ * installed, so that what the index says of it does not matter.
+ *
+ * @return The toolchain, nothing when it is not installed, or why it cannot
+ *         be used.
  */
-std::optional<Toolchain::InstalledName> reportExactlyInstalled(const std::filesystem::path& scrapHome,
-                                                               const Toolchain::HostEnvironment& environment,
-                                                               const Toolchain::ToolchainSpecifier& specifier)
+std::expected<std::optional<Toolchain::InstalledName>, Toolchain::UnusableInstalled> reportExactlyInstalled(const std::filesystem::path& scrapHome,
+                                                                                                            const Toolchain::HostEnvironment& environment,
+                                                                                                            const Toolchain::ToolchainSpecifier& specifier)
 {
     if (! specifier.version.has_value()) {
         return std::nullopt;
@@ -139,7 +142,10 @@ std::optional<Toolchain::InstalledName> reportExactlyInstalled(const std::filesy
     Toolchain::InstalledName installed{ .family = specifier.family, .version = *specifier.version };
     const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, installed.family, installed.version.text(), environment.directoryName());
     const auto record = Toolchain::usableInstallRecord(directory);
-    if ((! record.has_value()) || (! record->has_value())) {
+    if (! record.has_value()) {
+        return std::unexpected(record.error());
+    }
+    if (! record->has_value()) {
         return std::nullopt;
     }
     sayInstalled(installed.text(), directory);
@@ -219,7 +225,12 @@ int ToolchainInstallCommandHandler::execute(const InvocationContext& ctx)
     };
     if (! selected.has_value()) {
         if (! asksToReplace(ctx.options)) {
-            if (const auto installed = reportExactlyInstalled(*scrapHome, *environment, *specifier); installed.has_value()) {
+            const auto found = reportExactlyInstalled(*scrapHome, *environment, *specifier);
+            if (! found.has_value()) {
+                std::cerr << renderUnusableInstalled(text, found.error());
+                return 1;
+            }
+            if (const std::optional<Toolchain::InstalledName>& installed = *found; installed.has_value()) {
                 return settleOn(*scrapHome, *current, warningOf(*installed), *installed) ? 0 : 1;
             }
         }
