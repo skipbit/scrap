@@ -709,8 +709,8 @@ TEST(InstalledToolchainTest, TellsWhyADirectoryIsUncheckedOnlyWhenItIs)
     const TempDirectory home;
     install(home, "gcc", "15.2.0");
 
-    EXPECT_FALSE(whyUnchecked(home.path() / "toolchains/gcc/15.2.0/linux-x86_64").has_value());
-    EXPECT_FALSE(whyUnchecked(home.path() / "toolchains/gcc/14.2.0/linux-x86_64").has_value());
+    EXPECT_FALSE(whyRecordCannotBeChecked(home.path() / "toolchains/gcc/15.2.0/linux-x86_64").has_value());
+    EXPECT_FALSE(whyRecordCannotBeChecked(home.path() / "toolchains/gcc/14.2.0/linux-x86_64").has_value());
 }
 
 /**

@@ -38,7 +38,7 @@ void warnOfUnchecked(const std::filesystem::path& scrapHome, const Toolchain::Ho
 {
     for (const Toolchain::InstalledName& each : installed) {
         const auto directory = Toolchain::toolchainDirectory(scrapHome, each.family, each.version.text(), environment.directoryName());
-        if (const auto fault = Toolchain::whyUnchecked(directory); fault.has_value()) {
+        if (const auto fault = Toolchain::whyRecordCannotBeChecked(directory); fault.has_value()) {
             std::cerr << asWarning(renderUnusableInstalled(each.text(), *fault));
         }
     }

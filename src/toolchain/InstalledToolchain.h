@@ -178,6 +178,6 @@ struct InstalledName {
  * @brief Why it cannot be told whether @p directory holds an install record,
  *        or nothing when it can.
  */
-[[nodiscard]] std::optional<UnusableInstalled> whyUnchecked(const std::filesystem::path& directory);
+[[nodiscard]] std::optional<UnusableInstalled> whyRecordCannotBeChecked(const std::filesystem::path& directory);
 
 }  // namespace scrap::Toolchain
