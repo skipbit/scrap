@@ -26,12 +26,34 @@ namespace scrap::Toolchain {
 namespace {
 
 /**
- * Whether @p directory holds a toolchain installed to the end.
+ * Whether @p ec tells that this user is not let in.
  */
-bool isInstalled(const std::filesystem::path& directory)
+bool isRefusal(const std::error_code& ec)
 {
+    return (ec == std::errc::permission_denied) || (ec == std::errc::operation_not_permitted);
+}
+
+/**
+ * Whether @p directory holds an install record, or why that cannot be told.
+ */
+std::expected<bool, UnusableInstalled> holdsInstallRecord(const std::filesystem::path& directory)
+{
+    const std::filesystem::path recordFile = directory / InstallRecordName;
     std::error_code ec;
-    return std::filesystem::exists(directory / InstallRecordName, ec);
+    const auto status = std::filesystem::status(recordFile, ec);
+    if (! std::filesystem::status_known(status)) {
+        return std::unexpected(UnusableInstalled{ .reason = "'" + recordFile.string() + "' cannot be checked: " + ec.message(), .inaccessible = isRefusal(ec) });
+    }
+    return status.type() != std::filesystem::file_type::not_found;
+}
+
+/**
+ * Whether @p directory holds a toolchain installed to the end, or cannot be
+ * looked at and so may hold one.
+ */
+bool mayBeInstalled(const std::filesystem::path& directory)
+{
+    return holdsInstallRecord(directory).value_or(true);
 }
 
 /**
@@ -42,6 +64,9 @@ std::expected<InstallRecord, UnusableInstalled> readRecordFile(const std::filesy
     const std::filesystem::path recordFile = directory / InstallRecordName;
     const auto text = File::readWholeFile(recordFile);
     if (! text.has_value()) {
+        if (auto unchecked = whyRecordCannotBeChecked(directory); unchecked.has_value()) {
+            return std::unexpected(std::move(*unchecked));
+        }
         // A regular file that cannot be opened is taken as one refused to this user.
         std::error_code ec;
         const bool refused = (text.error() == File::ReadFailure::CannotOpen) && std::filesystem::is_regular_file(recordFile, ec);
@@ -69,8 +94,7 @@ std::string namingOf(const std::filesystem::path& recordFile, std::string_view w
  */
 UnusableInstalled uncheckedPathFault(const std::filesystem::path& recordFile, std::string_view what, const std::filesystem::path& named, const std::error_code& ec)
 {
-    const bool refused = (ec == std::errc::permission_denied) || (ec == std::errc::operation_not_permitted);
-    return UnusableInstalled{ .reason = namingOf(recordFile, what, named) + "cannot be checked: " + ec.message(), .inaccessible = refused };
+    return UnusableInstalled{ .reason = namingOf(recordFile, what, named) + "cannot be checked: " + ec.message(), .inaccessible = isRefusal(ec) };
 }
 
 /**
@@ -216,7 +240,7 @@ std::expected<std::vector<InstalledVersion>, CannotListToolchains> installedVers
     for (const std::filesystem::directory_iterator end; entries != end;) {
         std::optional<ToolchainVersion> version = ToolchainVersion::parse(entries->path().filename().string());
         std::filesystem::path directory = entries->path() / host.directoryName();
-        if (version.has_value() && isInstalled(directory)) {
+        if (version.has_value() && mayBeInstalled(directory)) {
             versions.push_back(InstalledVersion{ .version = std::move(*version), .directory = std::move(directory) });
         }
         entries.increment(ec);
@@ -272,9 +296,18 @@ const std::ranges::range_value_t<Range>* newestMatching(const Range& installed, 
 
 }  // anonymous namespace
 
+std::optional<UnusableInstalled> whyRecordCannotBeChecked(const std::filesystem::path& directory)
+{
+    const auto held = holdsInstallRecord(directory);
+    if (held.has_value()) {
+        return std::nullopt;
+    }
+    return held.error();
+}
+
 std::expected<std::optional<InstallRecord>, UnusableInstalled> usableInstallRecord(const std::filesystem::path& directory)
 {
-    if (! isInstalled(directory)) {
+    if (! mayBeInstalled(directory)) {
         return std::nullopt;
     }
     auto record = readUsableRecord(directory);

@@ -27,9 +27,10 @@ enum class ToolchainVariable : std::uint8_t {
  * SCRAP_TOOLCHAIN names no other. That version alone is installed from the
  * toolchain index, fetched again, once the digest the index lists for this
  * host is the one @p fixed holds, or @p fixed holds none for it. The global
- * default stays as it is. Each step and each failure is reported on standard
- * error; what keeps the toolchain from being used otherwise is left to the
- * choice of the compiler to report.
+ * default stays as it is. One that is installed and cannot be used is a
+ * failure. Each step and each failure is reported on standard error; what
+ * keeps the toolchain from being used otherwise is left to the choice of the
+ * compiler to report.
  *
  * @param env The environment of the command.
  * @param variable Whether SCRAP_TOOLCHAIN is followed or passed over.

@@ -92,10 +92,10 @@ using InstalledToolchainFault = std::variant<NoToolchainForHost, UnusableInstall
  *        @p specifier names.
  *
  * A toolchain counts as installed when its directory holds an install
- * record. A directory whose name is not a version is passed over. When the
- * newest one's record cannot be read, or names a compiler that is not
- * there, or a runtime library directory that is not there, that is an
- * error rather than a reason to choose an older one.
+ * record, or cannot be looked at to tell. A directory whose name is not a
+ * version is passed over. When the newest one's record cannot be read, or
+ * names a compiler that is not there, or a runtime library directory that is
+ * not there, that is an error rather than a reason to choose an older one.
  *
  * @return The toolchain, nothing when none is installed, or why the one
  *         found cannot be used (UnusableInstalled) or the versions cannot
@@ -165,13 +165,19 @@ struct InstalledName {
 /**
  * @brief The install record in @p directory, when what it names is there.
  *
- * A directory whose record cannot be looked up counts as holding none. A
- * record written by an earlier scrap for a toolchain with libc++ cannot be
- * used: it does not say what the compiler needs to build with it.
+ * A record that cannot be looked up is one that cannot be used. So is one
+ * written by an earlier scrap for a toolchain with libc++: it does not say
+ * what the compiler needs to build with it.
  *
  * @return The record, nothing when @p directory holds none, or why the
  *         toolchain there cannot be used.
  */
 [[nodiscard]] std::expected<std::optional<InstallRecord>, UnusableInstalled> usableInstallRecord(const std::filesystem::path& directory);
+
+/**
+ * @brief Why it cannot be told whether @p directory holds an install record,
+ *        or nothing when it can.
+ */
+[[nodiscard]] std::optional<UnusableInstalled> whyRecordCannotBeChecked(const std::filesystem::path& directory);
 
 }  // namespace scrap::Toolchain

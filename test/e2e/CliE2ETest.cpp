@@ -4103,6 +4103,43 @@ TEST_F(CliE2ETest, InstallSelectsWhatIsInstalledWhenTheIndexNoLongerOffersIt)
 }
 
 /**
+ * What is installed and cannot be used is warned of, ahead of why the index
+ * offers nothing to install in its place.
+ */
+TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenTheIndexNoLongerOffersIt)
+{
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    const ToolchainServer disabled("gcc", { { .version = "15.2.0", .status = "disabled", .ingot = compilerIngot() } });
+
+    auto result = runScrap({ "toolchain", "install", "gcc@15.2.0" }, { disabled.indexVariable() }, _root);
+
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.starts_with("warning: cannot use the installed toolchain: ")) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("\nerror: 'gcc@15.2.0' is no longer provided\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("--force"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * The same holds when the index cannot be had: its failure follows the
+ * warning.
+ */
+TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenNoIndexCanBeHad)
+{
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    ToolchainServer server("gcc", {});
+    server.failIndex();
+
+    auto result = runScrap({ "toolchain", "install", "gcc@15.2.0" }, { server.indexVariable() }, _root);
+
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.starts_with("warning: cannot use the installed toolchain: ")) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("\nerror: cannot fetch the toolchain index: "), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("--force"), std::string::npos) << result.stderrText;
+}
+
+/**
  * A version no longer offered is not installed, and the report names one that
  * is.
  */
@@ -4678,6 +4715,36 @@ TEST_F(CliE2ETest, FetchInstallsTheFixedToolchain)
 }
 
 /**
+ * A fetch stops when the version scrap.lock fixes is installed and cannot be
+ * used, as the build it is run for would.
+ */
+TEST_F(CliE2ETest, FetchStopsWhenTheFixedToolchainCannotBeUsed)
+{
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot } });
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot)));
+    const std::filesystem::path directory = _root / "toolchains/gcc/15.2.0" / hostDirectoryName();
+    const std::string record = (directory / ".scrap-toolchain.toml").string();
+    std::filesystem::create_directories(directory.parent_path());
+    // A link to itself cannot be followed even by a user every permission lets in.
+    std::filesystem::create_directory_symlink(directory.filename(), directory);
+
+    auto unchecked = runScrap({ "fetch" }, { server.indexVariable() }, _root / "hello");
+    EXPECT_EQ(unchecked.exitCode, 1);
+    EXPECT_TRUE(unchecked.stderrText.starts_with("error: cannot use the installed toolchain: '" + record + "' cannot be checked: ")) << unchecked.stderrText;
+
+    std::filesystem::remove(directory);
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    auto broken = runScrap({ "fetch" }, { server.indexVariable() }, _root / "hello");
+    EXPECT_EQ(broken.exitCode, 1);
+    EXPECT_TRUE(broken.stderrText.starts_with("error: cannot use the installed toolchain: '" + record + "'")) << broken.stderrText;
+    EXPECT_TRUE(broken.stderrText.ends_with("hint: run 'scrap toolchain install --force gcc@15.2.0'\n")) << broken.stderrText;
+    EXPECT_EQ(server.requests(), 0U);
+}
+
+/**
  * A fetch that installs the fixed toolchain adds the digest of this host that
  * scrap.lock lacks, so a locked build follows it.
  */
@@ -5116,6 +5183,28 @@ TEST_F(CliE2ETest, ListsTheToolchainsInAProjectItCannotRead)
     EXPECT_NE(result.stderrText.find("scrap.toml:1:"), std::string::npos) << result.stderrText;
     EXPECT_NE(result.stderrText.find(": warning: "), std::string::npos) << result.stderrText;
     EXPECT_EQ(result.stderrText.find("error:"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * An installed toolchain that cannot be looked at stays in the listing, with
+ * a warning that says why.
+ */
+TEST_F(CliE2ETest, ListsAToolchainThatCannotBeCheckedWithAWarning)
+{
+    installToolchain("gcc", "14.2.0");
+    // A link to itself cannot be followed even by a user every permission lets in.
+    const std::filesystem::path directory = _root / "toolchains/gcc/15.2.0" / hostDirectoryName();
+    std::filesystem::create_directories(directory.parent_path());
+    std::filesystem::create_directory_symlink(directory.filename(), directory);
+
+    auto result = runScrap({ "toolchain", "list" }, {}, _root);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stdoutText.find("gcc@14.2.0"), std::string::npos) << result.stdoutText;
+    EXPECT_NE(result.stdoutText.find("gcc@15.2.0"), std::string::npos) << result.stdoutText;
+    const std::string warning = "warning: cannot use the installed toolchain: '" + (directory / ".scrap-toolchain.toml").string() + "' cannot be checked: ";
+    EXPECT_NE(result.stderrText.find(warning), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("gcc/14.2.0"), std::string::npos) << result.stderrText;
 }
 
 /**

@@ -18,16 +18,31 @@
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
 #include "toolchain/InstalledToolchain.h"
+#include "toolchain/ScrapHomeLayout.h"
 
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace scrap::Command {
 
 namespace {
+
+/**
+ * Warn of each of @p installed whose install record cannot be looked at.
+ */
+void warnOfUnchecked(const std::filesystem::path& scrapHome, const Toolchain::HostEnvironment& environment, const std::vector<Toolchain::InstalledName>& installed)
+{
+    for (const Toolchain::InstalledName& each : installed) {
+        const auto directory = Toolchain::toolchainDirectory(scrapHome, each.family, each.version.text(), environment.directoryName());
+        if (const auto fault = Toolchain::whyRecordCannotBeChecked(directory); fault.has_value()) {
+            std::cerr << asWarning(renderUnusableInstalled(each.text(), *fault));
+        }
+    }
+}
 
 int listInstalled(const RuntimeEnvironment& env, const std::filesystem::path& scrapHome)
 {
@@ -43,6 +58,9 @@ int listInstalled(const RuntimeEnvironment& env, const std::filesystem::path& sc
         return 0;
     }
     std::cout << renderToolchainListingTable(listing);
+    if (const auto environment = Toolchain::hostEnvironment(); environment.has_value()) {
+        warnOfUnchecked(scrapHome, *environment, facts->installed);
+    }
     const SavedStatusWarning status = SavedStatusWarning::read(env, scrapHome);
     for (const Toolchain::InstalledName& installed : facts->installed) {
         std::cerr << status.linesFor(installed.family, installed.version);
@@ -88,6 +106,7 @@ int listRemote(const RuntimeEnvironment& env, const std::filesystem::path& scrap
         return 0;
     }
     std::cout << renderRemoteListingTable(rows, copy->fetchedAt, all);
+    warnOfUnchecked(scrapHome, *environment, *installed);
     return 0;
 }
 
