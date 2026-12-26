@@ -33,6 +33,15 @@ bool saysLocksAreMissing(const std::error_code& code)
 }
 
 /**
+ * Whether @p code tells that the directory above was removed meanwhile.
+ */
+bool saysParentWasRemoved(const std::error_code& code)
+{
+    // macOS tells the second while the removal is under way.
+    return (code == std::errc::no_such_file_or_directory) || (code == std::errc::invalid_argument);
+}
+
+/**
  * Lock @p file, calling @p onWait before waiting for another that holds it.
  */
 std::expected<File::FileLock, std::error_code> lockOrWait(const std::filesystem::path& file, const std::function<void()>& onWait)
@@ -69,7 +78,7 @@ std::expected<BuildDirectoryLock, BuildLockFailure> lockBuildDirectory(const std
         std::filesystem::create_directories(directory, ec);
         if (ec) {
             // A clean may remove the parent while this creates the directory.
-            if (mayRetry && (ec == std::errc::no_such_file_or_directory)) {
+            if (mayRetry && saysParentWasRemoved(ec)) {
                 continue;
             }
             return std::unexpected(BuildLockFailure{ .step = BuildLockStep::CreateDirectory, .path = directory, .code = ec });
@@ -79,7 +88,7 @@ std::expected<BuildDirectoryLock, BuildLockFailure> lockBuildDirectory(const std
             if (saysLocksAreMissing(lock.error())) {
                 return BuildDirectoryLock{ std::nullopt };
             }
-            if (mayRetry && (lock.error() == std::errc::no_such_file_or_directory)) {
+            if (mayRetry && saysParentWasRemoved(lock.error())) {
                 continue;
             }
             return std::unexpected(BuildLockFailure{ .step = BuildLockStep::LockFile, .path = file, .code = lock.error() });

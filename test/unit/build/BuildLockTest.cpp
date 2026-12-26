@@ -31,6 +31,32 @@ bool isLocked(const std::filesystem::path& directory)
     return tried.has_value() && ! tried->has_value();
 }
 
+/// How many of 1000 locks of @p directory fail while @p removed is removed
+/// again and again whenever it is empty.
+int failuresToLockWhileRemoving(const std::filesystem::path& directory, const std::filesystem::path& removed)
+{
+    std::atomic<bool> done = false;
+    std::thread removing{ [&] {
+        while (! done) {
+            std::error_code ignored;
+            std::filesystem::remove(removed, ignored);
+            std::this_thread::sleep_for(std::chrono::microseconds{ 20 });
+        }
+    } };
+
+    int failures = 0;
+    for (int round = 0; round < 1000; ++round) {
+        if (! lockBuildDirectory(directory, ExpectNoWait).has_value()) {
+            ++failures;
+        }
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+    }
+    done = true;
+    removing.join();
+    return failures;
+}
+
 }  // namespace
 
 TEST(BuildLockTest, CreatesTheDirectoryAndHoldsItsLock)
@@ -102,27 +128,19 @@ TEST(BuildLockTest, LocksTheDirectoryWhileItsParentIsRemoved)
 {
     const TempDirectory temp;
     const auto parent = temp.path() / "build";
-    std::atomic<bool> done = false;
-    std::thread removing{ [&] {
-        while (! done) {
-            std::error_code ignored;
-            std::filesystem::remove(parent, ignored);
-            std::this_thread::sleep_for(std::chrono::microseconds{ 20 });
-        }
-    } };
 
-    int failures = 0;
-    for (int round = 0; round < 1000; ++round) {
-        if (! lockBuildDirectory(parent / "debug", ExpectNoWait).has_value()) {
-            ++failures;
-        }
-        std::error_code ignored;
-        std::filesystem::remove_all(parent / "debug", ignored);
-    }
-    done = true;
-    removing.join();
+    EXPECT_EQ(failuresToLockWhileRemoving(parent / "debug", parent), 0);
+}
 
-    EXPECT_EQ(failures, 0);
+/**
+ * The removal may also come between creating the directory and its lock file.
+ */
+TEST(BuildLockTest, LocksTheDirectoryWhileItIsRemoved)
+{
+    const TempDirectory temp;
+    const auto directory = temp.path() / "debug";
+
+    EXPECT_EQ(failuresToLockWhileRemoving(directory, directory), 0);
 }
 
 TEST(BuildLockTest, ReportsALockFileThatCanNeverBeCreated)
