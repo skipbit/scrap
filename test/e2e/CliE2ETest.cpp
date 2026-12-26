@@ -4103,8 +4103,8 @@ TEST_F(CliE2ETest, InstallSelectsWhatIsInstalledWhenTheIndexNoLongerOffersIt)
 }
 
 /**
- * What is installed and cannot be used is reported, rather than what the
- * index says of it.
+ * What is installed and cannot be used is warned of, ahead of why the index
+ * offers nothing to install in its place.
  */
 TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenTheIndexNoLongerOffersIt)
 {
@@ -4115,8 +4115,28 @@ TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenTheIndexNoLongerOffersIt)
     auto result = runScrap({ "toolchain", "install", "gcc@15.2.0" }, { disabled.indexVariable() }, _root);
 
     EXPECT_EQ(result.exitCode, 1);
-    EXPECT_TRUE(result.stderrText.starts_with("error: cannot use the installed toolchain: ")) << result.stderrText;
-    EXPECT_EQ(result.stderrText.find("no longer provided"), std::string::npos) << result.stderrText;
+    EXPECT_TRUE(result.stderrText.starts_with("warning: cannot use the installed toolchain: ")) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("\nerror: 'gcc@15.2.0' is no longer provided\n"), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("--force"), std::string::npos) << result.stderrText;
+}
+
+/**
+ * The same holds when the index cannot be had: its failure follows the
+ * warning.
+ */
+TEST_F(CliE2ETest, InstallReportsWhatCannotBeUsedWhenNoIndexCanBeHad)
+{
+    installToolchain("gcc", "15.2.0");
+    _temp->writeFile("toolchains/gcc/15.2.0/" + hostDirectoryName() + "/.scrap-toolchain.toml", "not a record");
+    ToolchainServer server("gcc", {});
+    server.failIndex();
+
+    auto result = runScrap({ "toolchain", "install", "gcc@15.2.0" }, { server.indexVariable() }, _root);
+
+    EXPECT_EQ(result.exitCode, 1);
+    EXPECT_TRUE(result.stderrText.starts_with("warning: cannot use the installed toolchain: ")) << result.stderrText;
+    EXPECT_NE(result.stderrText.find("\nerror: cannot fetch the toolchain index: "), std::string::npos) << result.stderrText;
+    EXPECT_EQ(result.stderrText.find("--force"), std::string::npos) << result.stderrText;
 }
 
 /**

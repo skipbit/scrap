@@ -114,6 +114,20 @@ std::string renderNoLanguageCompilerWithInstalled(const std::string_view languag
     return rendered;
 }
 
+/**
+ * The report that an installed toolchain cannot be used, for the reason
+ * @p fault gives, with a hint to check permissions when looking at a path was
+ * refused.
+ */
+std::string unusableInstalled(const Toolchain::UnusableInstalled& fault)
+{
+    std::string rendered = "error: cannot use the installed toolchain: " + printableText(fault.reason) + "\n";
+    if (fault.inaccessible) {
+        rendered += PermissionHint;
+    }
+    return rendered;
+}
+
 }  // anonymous namespace
 
 std::string renderCannotListToolchains(const Toolchain::CannotListToolchains& fault)
@@ -152,14 +166,19 @@ std::string renderNotInstalled(std::string_view specifier)
 
 std::string renderUnusableInstalled(std::string_view specifier, const Toolchain::UnusableInstalled& fault)
 {
-    std::string rendered = "error: cannot use the installed toolchain: " + printableText(fault.reason);
+    std::string rendered = unusableInstalled(fault);
     if (fault.inaccessible) {
-        return rendered + "\n" + std::string{ PermissionHint };
+        return rendered;
     }
-    rendered += "\nhint: run 'scrap toolchain install --force ";
+    rendered += "hint: run 'scrap toolchain install --force ";
     rendered += printableText(specifier);
     rendered += "'\n";
     return rendered;
+}
+
+std::string renderUnusableInstalledWarning(const Toolchain::UnusableInstalled& fault)
+{
+    return asWarning(unusableInstalled(fault));
 }
 
 std::string renderNoCCompilerRecorded(std::string_view specifier, std::string_view reason)

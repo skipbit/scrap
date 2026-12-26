@@ -227,10 +227,8 @@ int ToolchainInstallCommandHandler::execute(const InvocationContext& ctx)
         if (! asksToReplace(ctx.options)) {
             const auto found = reportExactlyInstalled(*scrapHome, *environment, *specifier);
             if (! found.has_value()) {
-                std::cerr << renderUnusableInstalled(text, found.error());
-                return 1;
-            }
-            if (const std::optional<Toolchain::InstalledName>& installed = *found; installed.has_value()) {
+                std::cerr << renderUnusableInstalledWarning(found.error());
+            } else if (const std::optional<Toolchain::InstalledName>& installed = *found; installed.has_value()) {
                 return settleOn(*scrapHome, *current, warningOf(*installed), *installed) ? 0 : 1;
             }
         }
