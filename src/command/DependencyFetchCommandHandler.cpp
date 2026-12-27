@@ -22,15 +22,16 @@ namespace {
 
 /**
  * The line that tells how many dependencies of @p lockfile are fetched ones,
- * now kept on this machine.
+ * now kept on this machine. It is empty when there are none and the command
+ * has reported installing a toolchain (@p toolchainInstalled).
  */
-std::string renderFetched(const Project::Lockfile& lockfile)
+std::string renderFetched(const Project::Lockfile& lockfile, const bool toolchainInstalled)
 {
     const auto count = std::ranges::count_if(lockfile.dependencies, [](const Project::LockedDependency& dependency) {
         return ! std::holds_alternative<Project::LockedPath>(dependency.source);
     });
     if (count == 0) {
-        return "Nothing to fetch: the project has no dependency from git or a URL\n";
+        return toolchainInstalled ? "" : "Nothing to fetch: the project has no dependency from git or a URL\n";
     }
     return std::to_string(count) + (count == 1 ? " dependency is" : " dependencies are") + " fetched and kept on this machine\n";
 }
@@ -64,7 +65,7 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (const auto written = writeLockfile(*project, *fixed, lockfile, options); ! written.has_value()) {
         return written.error();
     }
-    std::cerr << renderFetched(resolution->lockfile);
+    std::cerr << renderFetched(resolution->lockfile, installed->has_value());
     return 0;
 }
 

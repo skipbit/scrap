@@ -4579,6 +4579,43 @@ TEST_F(CliE2ETest, BuildInstallsTheFixedToolchain)
 }
 
 /**
+ * When the index does not list the version scrap.lock fixes, doing what the
+ * hint says gets the build past it. Installing another version alone does not.
+ */
+TEST_F(CliE2ETest, TheHintMovesTheLockFromAVersionTheIndexDoesNotList)
+{
+    const std::string ingot = compilerIngot("#!/bin/sh\nexec '" + std::string{ SCRAP_TEST_CXX } + "' \"$@\"\n");
+    const ToolchainServer server("gcc", { { .version = "15.3.0", .ingot = ingot } });
+    const std::vector<std::string> index{ server.indexVariable() };
+    const std::string fixed = lockOf("gcc@15.2.0", DigestOfInstalled);
+    const std::string moved = lockOf("gcc@15.3.0", "sha256:" + sha256Of(ingot));
+    const std::string error = "error: no toolchain matches 'gcc@15.2.0', which scrap.lock fixes\n";
+    const std::string moveLock = "hint: run 'scrap toolchain install gcc@15', then 'scrap update --toolchain' to move scrap.lock to the newest installed version\n";
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", fixed);
+    const std::filesystem::path hello = _root / "hello";
+
+    EXPECT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).stderrText, error + moveLock);
+    EXPECT_EQ(runScrap({ "fetch" }, index, hello).stderrText, error + moveLock);
+
+    ASSERT_EQ(runScrap({ "toolchain", "install", "gcc@15" }, index, hello).exitCode, 0);
+    EXPECT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).stderrText, error + moveLock);
+    ASSERT_EQ(runScrap({ "update", "--toolchain" }, index, hello).exitCode, 0);
+    auto built = runScrap({ "build", "--locked" }, index, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), moved);
+
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15.2.0"));
+    writeFile("hello/scrap.lock", fixed);
+    EXPECT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).stderrText, error + "hint: name another version under [toolchain] in scrap.toml\n");
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15.3.0"));
+    auto renamed = runScrap({ "build" }, index, hello, BuildTimeout);
+    EXPECT_EQ(renamed.exitCode, 0) << renamed.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), moved);
+}
+
+/**
  * An index that lists another build than the one scrap.lock fixes installs
  * nothing.
  */
@@ -4706,6 +4743,7 @@ TEST_F(CliE2ETest, FetchInstallsTheFixedToolchain)
     auto fetched = runScrap({ "fetch", "--locked" }, environment, hello);
     EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
     EXPECT_NE(fetched.stderrText.find("Installed 'gcc@15.2.0' at '"), std::string::npos) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText.find("Nothing to fetch"), std::string::npos) << fetched.stderrText;
     EXPECT_EQ(server.timesFetched("15.2.0"), 1U);
     EXPECT_EQ(readFile("hello/scrap.lock"), fixed);
     EXPECT_FALSE(std::filesystem::exists(_root / "config.toml"));

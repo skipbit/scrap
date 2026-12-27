@@ -76,7 +76,7 @@ int listRemote(const RuntimeEnvironment& env, const std::filesystem::path& scrap
 {
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderNoToolchainForHost(ToolchainNamedIn::CommandLine);
+        std::cerr << renderNoToolchainForHost();
         return 1;
     }
     const Toolchain::InstallingHost host = installingHostOfScrap(*environment);

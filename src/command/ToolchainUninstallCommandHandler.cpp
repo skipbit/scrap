@@ -155,7 +155,7 @@ int ToolchainUninstallCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto host = Toolchain::hostEnvironment();
     if (! host.has_value()) {
-        std::cerr << renderNoToolchainForHost(ToolchainNamedIn::CommandLine);
+        std::cerr << renderNoToolchainForHost();
         return 1;
     }
     const auto globalDefault = namedGlobalDefault(env);
