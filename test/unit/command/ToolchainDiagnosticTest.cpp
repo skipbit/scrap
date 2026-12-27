@@ -207,6 +207,7 @@ TEST(ToolchainDiagnosticTest, RendersAHostWithoutToolchainsByWhereTheToolchainWa
 {
     const std::string error = "error: no toolchain is built for this host\n";
     const std::string selectSystem = "hint: run 'scrap toolchain select system' to use the compiler found on the system\n";
+    EXPECT_EQ(renderNoToolchainForHost(), error);
     EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::CommandLine), error + selectSystem);
     EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::GlobalDefault), error + selectSystem);
     EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::Variable),

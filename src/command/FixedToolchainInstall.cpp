@@ -19,6 +19,7 @@
 #include "toolchain/IngotSelection.h"
 #include "toolchain/InstalledToolchain.h"
 #include "toolchain/ScrapHomeLayout.h"
+#include "toolchain/ToolchainIndex.h"
 #include "toolchain/ToolchainSpecifier.h"
 #include "toolchain/ToolchainVersion.h"
 
@@ -72,15 +73,31 @@ std::expected<std::optional<Toolchain::ToolchainSpecifier>, Toolchain::UnusableI
 }
 
 /**
+ * What stops every version of @p index that @p named, the name in scrap.toml,
+ * covers being installed on @p host, or nothing when one can be.
+ */
+std::optional<Toolchain::IngotSelectionFault> barrierToNamed(const Toolchain::ToolchainIndex& index, const std::string& named, const Toolchain::InstallingHost& host)
+{
+    const auto specifier = Toolchain::parseToolchainSpecifier(named);
+    if (! specifier.has_value()) {
+        return Toolchain::NoMatchInIndex{};
+    }
+    const auto selected = Toolchain::selectIngot(index, *specifier, host);
+    return selected.has_value() ? std::nullopt : std::optional{ selected.error() };
+}
+
+/**
  * The ingot of @p specifier the toolchain index, fetched again, offers for
- * @p host. Reports why it offers none, calling the toolchain @p name.
+ * @p host. Reports why it offers none, calling the toolchain @p name and what
+ * scrap.toml names @p named.
  */
 std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnvironment& env,
                                                             const std::filesystem::path& scrapHome,
                                                             const Toolchain::InstallingHost& host,
                                                             const std::optional<std::filesystem::path>& bundle,
                                                             const Toolchain::ToolchainSpecifier& specifier,
-                                                            const std::string& name)
+                                                            const std::string& name,
+                                                            const std::string& named)
 {
     const auto index = indexToInstallFrom(env, scrapHome, host, bundle);
     if (! index.has_value()) {
@@ -89,7 +106,7 @@ std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnviron
     }
     auto selected = Toolchain::selectIngot(*index, specifier, host);
     if (! selected.has_value()) {
-        std::cerr << renderSelectionFault(name, selected.error());
+        std::cerr << renderFixedSelectionFault(name, selected.error(), named, barrierToNamed(*index, named, host));
         return std::unexpected(1);
     }
     return std::move(*selected);
@@ -105,7 +122,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
 {
     const auto scrapHome = requireScrapHome(env);
     const auto environment = Toolchain::hostEnvironment();
-    if (! fixed.toolchain.has_value() || ! scrapHome.has_value() || ! environment.has_value()) {
+    if (! named.has_value() || ! fixed.toolchain.has_value() || ! scrapHome.has_value() || ! environment.has_value()) {
         return std::nullopt;
     }
     RuntimeEnvironment choosing = env;
@@ -128,7 +145,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     }
 
     const auto bundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles());
-    const auto selected = ingotToInstall(env, *scrapHome, installingHostOfScrap(*environment), bundle, *specifier, name);
+    const auto selected = ingotToInstall(env, *scrapHome, installingHostOfScrap(*environment), bundle, *specifier, name, *named);
     if (! selected.has_value()) {
         return std::unexpected(selected.error());
     }

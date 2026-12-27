@@ -103,6 +103,12 @@ enum class ToolchainNamedIn : std::uint8_t {
 };
 
 /**
+ * @brief Report that no toolchain is built for the host scrap runs on, to a
+ *        command that does not choose what builds use.
+ */
+[[nodiscard]] std::string renderNoToolchainForHost();
+
+/**
  * @brief Report that no toolchain is built for the host scrap runs on, with
  *        how to choose the system's compiler where the toolchain was named
  *        (@p namedIn).

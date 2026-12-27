@@ -234,17 +234,22 @@ std::string renderNotTheLockedBuild(const std::string_view name, const std::stri
     return rendered;
 }
 
+std::string renderNoToolchainForHost()
+{
+    return "error: no toolchain is built for this host\n";
+}
+
 std::string renderNoToolchainForHost(const ToolchainNamedIn namedIn)
 {
-    const std::string_view error = "error: no toolchain is built for this host\n";
+    const std::string error = renderNoToolchainForHost();
     switch (namedIn) {
     case ToolchainNamedIn::CommandLine:
     case ToolchainNamedIn::GlobalDefault:
-        return std::string{ error } + "hint: run 'scrap toolchain select system' to use the compiler found on the system\n";
+        return error + "hint: run 'scrap toolchain select system' to use the compiler found on the system\n";
     case ToolchainNamedIn::Variable:
-        return std::string{ error } + "hint: set SCRAP_TOOLCHAIN to system, or unset it, to use the compiler found on the system\n";
+        return error + "hint: set SCRAP_TOOLCHAIN to system, or unset it, to use the compiler found on the system\n";
     case ToolchainNamedIn::Project:
-        return std::string{ error } + "hint: set name under [toolchain] in scrap.toml to \"system\" to use the compiler found on the system\n";
+        return error + "hint: set name under [toolchain] in scrap.toml to \"system\" to use the compiler found on the system\n";
     }
     // Every place is answered above, so a place added without a hint here
     // fails the build rather than being sent to another place's hint.

@@ -171,7 +171,7 @@ int ToolchainInfoCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderNoToolchainForHost(ToolchainNamedIn::CommandLine);
+        std::cerr << renderNoToolchainForHost();
         return 1;
     }
 
