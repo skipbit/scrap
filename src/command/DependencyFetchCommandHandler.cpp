@@ -10,6 +10,7 @@
 #include "project/ProjectLoader.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <expected>  // IWYU pragma: keep
 #include <iostream>
 #include <optional>
@@ -21,17 +22,22 @@ namespace scrap::Command {
 namespace {
 
 /**
- * The line that tells how many dependencies of @p lockfile are fetched ones,
- * now kept on this machine. It is empty when there are none and the command
- * has reported installing a toolchain (@p toolchainInstalled).
+ * How many dependencies of @p lockfile come from git or a URL.
  */
-std::string renderFetched(const Project::Lockfile& lockfile, const bool toolchainInstalled)
+std::ptrdiff_t countFetched(const Project::Lockfile& lockfile)
 {
-    const auto count = std::ranges::count_if(lockfile.dependencies, [](const Project::LockedDependency& dependency) {
+    return std::ranges::count_if(lockfile.dependencies, [](const Project::LockedDependency& dependency) {
         return ! std::holds_alternative<Project::LockedPath>(dependency.source);
     });
+}
+
+/**
+ * The line that tells @p count fetched dependencies are kept on this machine.
+ */
+std::string renderFetched(const std::ptrdiff_t count)
+{
     if (count == 0) {
-        return toolchainInstalled ? "" : "Nothing to fetch: the project has no dependency from git or a URL\n";
+        return "Nothing to fetch: the project has no dependency from git or a URL\n";
     }
     return std::to_string(count) + (count == 1 ? " dependency is" : " dependencies are") + " fetched and kept on this machine\n";
 }
@@ -65,7 +71,10 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (const auto written = writeLockfile(*project, *fixed, lockfile, options); ! written.has_value()) {
         return written.error();
     }
-    std::cerr << renderFetched(resolution->lockfile, installed->has_value());
+    const std::ptrdiff_t fetched = countFetched(resolution->lockfile);
+    if (fetched > 0 || ! installed->has_value()) {
+        std::cerr << renderFetched(fetched);
+    }
     return 0;
 }
 
