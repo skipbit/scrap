@@ -4,6 +4,7 @@
 #include "install/IngotInstaller.h"
 #include "toolchain/IngotSelection.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -18,10 +19,11 @@ namespace scrap::Command {
  * @brief Report why the index does not offer the toolchain scrap.lock fixes.
  *
  * @param name The toolchain, as <family>@<version>.
- * @param named The [toolchain] name of the project, which covers @p name.
+ * @param offered The name in scrap.toml, when the index offers a version it
+ *        covers.
  * @param fault What stops it being installed.
  */
-[[nodiscard]] std::string renderFixedSelectionFault(std::string_view name, std::string_view named, const Toolchain::IngotSelectionFault& fault);
+[[nodiscard]] std::string renderFixedSelectionFault(std::string_view name, const std::optional<std::string>& offered, const Toolchain::IngotSelectionFault& fault);
 
 /**
  * @brief Report why installing @p specifier failed.

@@ -66,7 +66,7 @@ TEST(ToolchainInstallDiagnosticTest, SaysSoWhenNoVersionCanTakeTheDisabledOnesPl
  */
 TEST(ToolchainInstallDiagnosticTest, TellsHowToMoveTheLockWhenTheFixedVersionIsNotOffered)
 {
-    const std::string hint = "hint: run 'scrap toolchain install gcc@14', then 'scrap update --toolchain' to move scrap.lock to the newest installed version\n";
+    const std::string hint = "hint: run 'scrap toolchain install gcc@14', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
 
     EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }),
               "error: no toolchain matches 'gcc@14.9.9', which scrap.lock fixes\n" + hint);
@@ -85,11 +85,11 @@ TEST(ToolchainInstallDiagnosticTest, AsksForANewerScrapWhenTheFixedVersionNeedsO
 }
 
 /**
- * A full version in scrap.toml covers no other, so there is none to move to.
+ * With nothing to install under the name in scrap.toml, that name has to change.
  */
-TEST(ToolchainInstallDiagnosticTest, AsksForAnotherNameWhenTheProjectNamesTheFixedVersionInFull)
+TEST(ToolchainInstallDiagnosticTest, AsksForAnotherNameWhenTheIndexOffersNoneTheProjectNames)
 {
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14.9.9", NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", std::nullopt, NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }),
               "error: no toolchain matches 'gcc@14.9.9', which scrap.lock fixes\nhint: name another version under [toolchain] in scrap.toml\n");
 }
 

@@ -4590,7 +4590,8 @@ TEST_F(CliE2ETest, TheHintMovesTheLockFromAVersionTheIndexDoesNotList)
     const std::string fixed = lockOf("gcc@15.2.0", DigestOfInstalled);
     const std::string moved = lockOf("gcc@15.3.0", "sha256:" + sha256Of(ingot));
     const std::string error = "error: no toolchain matches 'gcc@15.2.0', which scrap.lock fixes\n";
-    const std::string moveLock = "hint: run 'scrap toolchain install gcc@15', then 'scrap update --toolchain' to move scrap.lock to the newest installed version\n";
+    const std::string moveLock = "hint: run 'scrap toolchain install gcc@15', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
+    const std::string renameIt = "hint: name another version under [toolchain] in scrap.toml\n";
     writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
     writeFile("hello/src/main.cpp", MainSource);
     writeFile("hello/scrap.lock", fixed);
@@ -4606,9 +4607,11 @@ TEST_F(CliE2ETest, TheHintMovesTheLockFromAVersionTheIndexDoesNotList)
     EXPECT_EQ(built.exitCode, 0) << built.stderrText;
     EXPECT_EQ(readFile("hello/scrap.lock"), moved);
 
-    writeFile("hello/scrap.toml", manifestNaming("gcc@15.2.0"));
     writeFile("hello/scrap.lock", fixed);
-    EXPECT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).stderrText, error + "hint: name another version under [toolchain] in scrap.toml\n");
+    for (const std::string named : { "gcc@15.2", "gcc@15.2.0", "gcc@15.02.0" }) {
+        writeFile("hello/scrap.toml", manifestNaming(named));
+        EXPECT_EQ(runScrap({ "build" }, index, hello, BuildTimeout).stderrText, error + renameIt) << named;
+    }
     writeFile("hello/scrap.toml", manifestNaming("gcc@15.3.0"));
     auto renamed = runScrap({ "build" }, index, hello, BuildTimeout);
     EXPECT_EQ(renamed.exitCode, 0) << renamed.stderrText;

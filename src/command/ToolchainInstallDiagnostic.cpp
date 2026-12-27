@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -118,16 +119,16 @@ std::string hintToInstall([[maybe_unused]] const Toolchain::NeedsNewerScrap& fau
 }
 
 /**
- * How to move scrap.lock from the toolchain @p name to another one that
- * @p named, the name in scrap.toml, covers.
+ * How to move scrap.lock to a version the index offers: one that @p offered,
+ * the name in scrap.toml, covers, or one of another name when it is empty.
  */
-std::string hintToMoveLock(const std::string_view name, const std::string_view named)
+std::string hintToMoveLock(const std::optional<std::string>& offered)
 {
-    if (named == name) {
+    if (! offered.has_value()) {
         return "hint: name another version under [toolchain] in scrap.toml\n";
     }
-    return "hint: run 'scrap toolchain install " + printableText(named)
-           + "', then 'scrap update --toolchain' to move scrap.lock to the newest installed version\n";
+    return "hint: run 'scrap toolchain install " + printableText(*offered)
+           + "', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
 }
 
 std::string cannotInstall(const std::string_view specifier, const std::string_view reason, const std::string_view hint)
@@ -181,7 +182,7 @@ std::string renderSelectionFault(const std::string_view specifier, const Toolcha
     }, fault);
 }
 
-std::string renderFixedSelectionFault(const std::string_view name, const std::string_view named, const Toolchain::IngotSelectionFault& fault)
+std::string renderFixedSelectionFault(const std::string_view name, const std::optional<std::string>& offered, const Toolchain::IngotSelectionFault& fault)
 {
     const std::string error = std::visit([name](const auto& alternative) -> std::string {
         return fixedErrorLine(name, alternative);
@@ -189,7 +190,7 @@ std::string renderFixedSelectionFault(const std::string_view name, const std::st
     if (const auto* needsNewerScrap = std::get_if<Toolchain::NeedsNewerScrap>(&fault); needsNewerScrap != nullptr) {
         return error + hintToInstall(*needsNewerScrap);
     }
-    return error + hintToMoveLock(name, named);
+    return error + hintToMoveLock(offered);
 }
 
 std::string renderInstallFailure(const std::string_view specifier, const Install::IngotInstallFailure& failure)
