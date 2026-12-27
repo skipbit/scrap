@@ -73,16 +73,17 @@ std::expected<std::optional<Toolchain::ToolchainSpecifier>, Toolchain::UnusableI
 }
 
 /**
- * @p named, the name in scrap.toml, when @p index offers a version it covers
- * for @p host.
+ * What stops every version of @p index that @p named, the name in scrap.toml,
+ * covers being installed on @p host, or nothing when one can be.
  */
-std::optional<std::string> namedIfOffered(const Toolchain::ToolchainIndex& index, const std::string& named, const Toolchain::InstallingHost& host)
+std::optional<Toolchain::IngotSelectionFault> barrierToNamed(const Toolchain::ToolchainIndex& index, const std::string& named, const Toolchain::InstallingHost& host)
 {
     const auto specifier = Toolchain::parseToolchainSpecifier(named);
-    if (! specifier.has_value() || ! Toolchain::selectIngot(index, *specifier, host).has_value()) {
-        return std::nullopt;
+    if (! specifier.has_value()) {
+        return Toolchain::NoMatchInIndex{};
     }
-    return named;
+    const auto selected = Toolchain::selectIngot(index, *specifier, host);
+    return selected.has_value() ? std::nullopt : std::optional{ selected.error() };
 }
 
 /**
@@ -105,7 +106,7 @@ std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnviron
     }
     auto selected = Toolchain::selectIngot(*index, specifier, host);
     if (! selected.has_value()) {
-        std::cerr << renderFixedSelectionFault(name, namedIfOffered(*index, named, host), selected.error());
+        std::cerr << renderFixedSelectionFault(name, selected.error(), named, barrierToNamed(*index, named, host));
         return std::unexpected(1);
     }
     return std::move(*selected);

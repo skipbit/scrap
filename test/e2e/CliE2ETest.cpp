@@ -4619,6 +4619,23 @@ TEST_F(CliE2ETest, TheHintMovesTheLockFromAVersionTheIndexDoesNotList)
 }
 
 /**
+ * When what scrap.toml names needs a newer scrap, that is what the hint asks
+ * for.
+ */
+TEST_F(CliE2ETest, TheHintAsksForANewerScrapWhenWhatTheProjectNamesNeedsOne)
+{
+    const ToolchainServer server("gcc", { { .version = "15.3.0", .ingot = compilerIngot(), .extraToolchainKeys = "min_scrap_version = '99.0.0'\n" } });
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", lockOf("gcc@15.2.0", DigestOfInstalled));
+
+    auto built = runScrap({ "build" }, { server.indexVariable() }, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(built.exitCode, 1);
+    EXPECT_EQ(built.stderrText, "error: no toolchain matches 'gcc@15.2.0', which scrap.lock fixes\nhint: update scrap and run the command again\n");
+}
+
+/**
  * An index that lists another build than the one scrap.lock fixes installs
  * nothing.
  */

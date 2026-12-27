@@ -19,11 +19,12 @@ namespace scrap::Command {
  * @brief Report why the index does not offer the toolchain scrap.lock fixes.
  *
  * @param name The toolchain, as <family>@<version>.
- * @param offered The name in scrap.toml, when the index offers a version it
- *        covers.
  * @param fault What stops it being installed.
+ * @param named The name in scrap.toml.
+ * @param namedBarrier What stops every version @p named covers being
+ *        installed, or nothing when one can be.
  */
-[[nodiscard]] std::string renderFixedSelectionFault(std::string_view name, const std::optional<std::string>& offered, const Toolchain::IngotSelectionFault& fault);
+[[nodiscard]] std::string renderFixedSelectionFault(std::string_view name, const Toolchain::IngotSelectionFault& fault, std::string_view named, const std::optional<Toolchain::IngotSelectionFault>& namedBarrier);
 
 /**
  * @brief Report why installing @p specifier failed.

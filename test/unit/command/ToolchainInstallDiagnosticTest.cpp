@@ -68,19 +68,19 @@ TEST(ToolchainInstallDiagnosticTest, TellsHowToMoveTheLockWhenTheFixedVersionIsN
 {
     const std::string hint = "hint: run 'scrap toolchain install gcc@14', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
 
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }, "gcc@14", std::nullopt),
               "error: no toolchain matches 'gcc@14.9.9', which scrap.lock fixes\n" + hint);
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NoIngotForHost{ .environment = "linux-x86_64", .versions = { "16.2.0" } }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NoIngotForHost{ .environment = "linux-x86_64", .versions = { "16.2.0" } }, "gcc@14", std::nullopt),
               "error: 'gcc@14.9.9', which scrap.lock fixes, has no build for linux-x86_64\n" + hint);
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NoLongerOffered{ .family = "gcc", .alternative = "16.2.0" }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NoLongerOffered{ .family = "gcc", .alternative = "16.2.0" }, "gcc@14", std::nullopt),
               "error: 'gcc@14.9.9', which scrap.lock fixes, is no longer provided\n" + hint);
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NeedsNewerGlibc{ .required = "2.39", .host = "2.31" }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NeedsNewerGlibc{ .required = "2.39", .host = "2.31" }, "gcc@14", std::nullopt),
               "error: 'gcc@14.9.9', which scrap.lock fixes, needs glibc 2.39 or later; this host has 2.31\n" + hint);
 }
 
 TEST(ToolchainInstallDiagnosticTest, AsksForANewerScrapWhenTheFixedVersionNeedsOne)
 {
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", "gcc@14", NeedsNewerScrap{ .required = "0.9.0" }),
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NeedsNewerScrap{ .required = "0.9.0" }, "gcc@14", std::nullopt),
               "error: 'gcc@14.9.9', which scrap.lock fixes, needs scrap 0.9.0 or later\nhint: update scrap and run the command again\n");
 }
 
@@ -89,8 +89,19 @@ TEST(ToolchainInstallDiagnosticTest, AsksForANewerScrapWhenTheFixedVersionNeedsO
  */
 TEST(ToolchainInstallDiagnosticTest, AsksForAnotherNameWhenTheIndexOffersNoneTheProjectNames)
 {
-    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", std::nullopt, NoMatchInIndex{ .versions = { "16.2.0" }, .families = { "gcc" } }),
+    const NoMatchInIndex fault{ .versions = { "16.2.0" }, .families = { "gcc" } };
+
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", fault, "gcc@14", fault),
               "error: no toolchain matches 'gcc@14.9.9', which scrap.lock fixes\nhint: name another version under [toolchain] in scrap.toml\n");
+}
+
+/**
+ * The name in scrap.toml can stay when a newer scrap can install under it.
+ */
+TEST(ToolchainInstallDiagnosticTest, AsksForANewerScrapWhenWhatTheProjectNamesNeedsOne)
+{
+    EXPECT_EQ(renderFixedSelectionFault("gcc@14.9.9", NoMatchInIndex{ .versions = {}, .families = { "gcc" } }, "gcc@14", NeedsNewerScrap{ .required = "0.9.0" }),
+              "error: no toolchain matches 'gcc@14.9.9', which scrap.lock fixes\nhint: update scrap and run the command again\n");
 }
 
 TEST(ToolchainInstallDiagnosticTest, EscapesWhatTheUserTyped)

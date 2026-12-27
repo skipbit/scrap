@@ -22,6 +22,7 @@ namespace scrap::Command {
 namespace {
 
 constexpr std::size_t ExamplesShown = 3;
+constexpr std::string_view UpdateScrapHint = "hint: update scrap and run the command again\n";
 constexpr std::string_view OneFileSystemHint = "hint: keep everything below the toolchains directory on one file system\n";
 
 std::string firstFew(const std::vector<std::string>& names)
@@ -115,20 +116,24 @@ std::string hintToInstall([[maybe_unused]] const Toolchain::NeedsNewerGlibc& fau
 
 std::string hintToInstall([[maybe_unused]] const Toolchain::NeedsNewerScrap& fault)
 {
-    return "hint: update scrap and run the command again\n";
+    return std::string{ UpdateScrapHint };
 }
 
 /**
- * How to move scrap.lock to a version the index offers: one that @p offered,
- * the name in scrap.toml, covers, or one of another name when it is empty.
+ * How to move scrap.lock to a version that can be installed, when
+ * @p namedBarrier stops every one that @p named, the name in scrap.toml,
+ * covers, or nothing stops one of them.
  */
-std::string hintToMoveLock(const std::optional<std::string>& offered)
+std::string hintToMoveLock(const std::string_view named, const std::optional<Toolchain::IngotSelectionFault>& namedBarrier)
 {
-    if (! offered.has_value()) {
-        return "hint: name another version under [toolchain] in scrap.toml\n";
+    if (! namedBarrier.has_value()) {
+        return "hint: run 'scrap toolchain install " + printableText(named)
+               + "', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
     }
-    return "hint: run 'scrap toolchain install " + printableText(*offered)
-           + "', then 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names\n";
+    if (std::holds_alternative<Toolchain::NeedsNewerScrap>(*namedBarrier)) {
+        return std::string{ UpdateScrapHint };
+    }
+    return "hint: name another version under [toolchain] in scrap.toml\n";
 }
 
 std::string cannotInstall(const std::string_view specifier, const std::string_view reason, const std::string_view hint)
@@ -182,7 +187,7 @@ std::string renderSelectionFault(const std::string_view specifier, const Toolcha
     }, fault);
 }
 
-std::string renderFixedSelectionFault(const std::string_view name, const std::optional<std::string>& offered, const Toolchain::IngotSelectionFault& fault)
+std::string renderFixedSelectionFault(const std::string_view name, const Toolchain::IngotSelectionFault& fault, const std::string_view named, const std::optional<Toolchain::IngotSelectionFault>& namedBarrier)
 {
     const std::string error = std::visit([name](const auto& alternative) -> std::string {
         return fixedErrorLine(name, alternative);
@@ -190,7 +195,7 @@ std::string renderFixedSelectionFault(const std::string_view name, const std::op
     if (const auto* needsNewerScrap = std::get_if<Toolchain::NeedsNewerScrap>(&fault); needsNewerScrap != nullptr) {
         return error + hintToInstall(*needsNewerScrap);
     }
-    return error + hintToMoveLock(offered);
+    return error + hintToMoveLock(named, namedBarrier);
 }
 
 std::string renderInstallFailure(const std::string_view specifier, const Install::IngotInstallFailure& failure)
