@@ -182,6 +182,22 @@ TEST(DefaultHelpRendererTest, RenderGlobal_ShowsAnExternalNameAndDescriptionAsTe
 }
 
 /**
+ * Names are padded by the columns they take on screen, not by their bytes.
+ */
+TEST(DefaultHelpRendererTest, RenderGlobal_LinesUpNamesWithWideCharacters)
+{
+    const std::string ideographs = "\xE6\x97\xA5\xE6\x9C\xAC";
+    std::vector<HelpEntry> entries;
+    entries.push_back(makeHelpEntry(ideographs, CommandSource::External, "", "first"));
+    entries.push_back(makeHelpEntry("abcde", CommandSource::External, "", "second"));
+
+    const DefaultHelpRenderer renderer;
+    const std::string result = renderer.renderGlobal(entries);
+
+    EXPECT_NE(result.find("    " + ideographs + "     first\n    abcde    second\n"), std::string::npos) << result;
+}
+
+/**
  * A command's own help shows the words that name it and its description as
  * text.
  */

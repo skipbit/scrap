@@ -8,7 +8,7 @@
 # The archive is scrap-<version>-<os>-<arch>.tar.gz and holds one directory of
 # the same name with scrap, LICENSE, THIRD_PARTY_LICENSES and README.md. The
 # last but one gathers the licenses of the libraries built into the binary, from
-# the _deps directory of its build tree. The version is the git
+# the _deps directory of its build tree, and of the data in it, from licenses. The version is the git
 # description without its leading v: 0.3.0 on a release tag, 0.3.0-2-g<hash>
 # after it. The checksum file is in the format `sha256sum -c` reads.
 #
@@ -47,19 +47,20 @@ check_banner "$binary"
 
 deps="$(dirname "$binary")/../_deps"
 
-# Each line names a library and its license file below the _deps directory. The
-# libcurl and zlib of macOS come with the system, and Mbed TLS only serves the
-# libcurl built in on Linux.
+# Each line names a library, or data, and its license file. The libcurl and zlib
+# of macOS come with the system, and Mbed TLS only serves the libcurl built in
+# on Linux.
 third_party_licenses() {
-  echo "CLI11 cli11-src/LICENSE"
-  echo "toml++ tomlplusplus-src/LICENSE"
-  echo "liblzma xz-src/COPYING.0BSD"
+  echo "CLI11 $deps/cli11-src/LICENSE"
+  echo "toml++ $deps/tomlplusplus-src/LICENSE"
+  echo "liblzma $deps/xz-src/COPYING.0BSD"
+  echo "Unicode-data $root/licenses/Unicode.txt"
   case "$platform" in
     linux-*)
-      echo "libcurl curl-src/COPYING"
-      echo "Mbed-TLS mbedtls-src/LICENSE"
-      echo "TF-PSA-Crypto mbedtls-src/tf-psa-crypto/LICENSE"
-      echo "zlib zlib-src/LICENSE"
+      echo "libcurl $deps/curl-src/COPYING"
+      echo "Mbed-TLS $deps/mbedtls-src/LICENSE"
+      echo "TF-PSA-Crypto $deps/mbedtls-src/tf-psa-crypto/LICENSE"
+      echo "zlib $deps/zlib-src/LICENSE"
       ;;
   esac
 }
@@ -67,12 +68,12 @@ third_party_licenses() {
 write_third_party_licenses() {
   local library file
   while read -r library file; do
-    if [ ! -f "$deps/$file" ]; then
-      echo "error: no license file for $library at $deps/$file" >&2
+    if [ ! -f "$file" ]; then
+      echo "error: no license file for $library at $file" >&2
       exit 1
     fi
     printf '%s\n\n' "=== $library ==="
-    cat "$deps/$file"
+    cat "$file"
     printf '\n'
   done < <(third_party_licenses)
 }
