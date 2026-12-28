@@ -94,6 +94,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/StatusWarningTextTest.cpp
     unit/command/DisplayWidthTest.cpp
     unit/command/TextColumnsTest.cpp
+    unit/command/Utf8Test.cpp
     unit/command/ToolOutputTest.cpp
     unit/command/ToolTextTest.cpp
     unit/command/ToolchainUninstallTextTest.cpp

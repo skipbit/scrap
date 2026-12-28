@@ -30,6 +30,12 @@ TEST(DisplayWidthTest, CountsNoColumnForACharacterDrawnOverTheOneBefore)
     EXPECT_EQ(displayWidth("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB"), 2U);  // U+1112 U+1161 U+11AB, a syllable in three parts
 }
 
+TEST(DisplayWidthTest, CountsOneColumnForAByteOutsideAnySequence)
+{
+    EXPECT_EQ(displayWidth("\xFF"), 1U);
+    EXPECT_EQ(displayWidth("a\xE6\x97"), 3U);  // the first two of the three bytes of U+65E5
+}
+
 TEST(DisplayWidthTest, CountsTheEndsOfARangeAndNotWhatIsNextToIt)
 {
     EXPECT_EQ(displayWidth("\xCB\xBF"), 1U);      // U+02FF

@@ -70,19 +70,21 @@ std::string escapeText(const std::string_view text, const bool isOutput)
             continue;
         }
 
-        const std::size_t length = utf8SequenceLength(text, index);
-        if (length == 0) {
+        const auto character = utf8CharacterAt(text, index);
+        if (! character.has_value()) {
             appendEscaped(byte, result);
             ++index;
-        } else if (isEscapedCharacter(codePointOf(text.substr(index, length)))) {
-            for (std::size_t offset = 0; offset < length; ++offset) {
-                appendEscaped(static_cast<unsigned char>(text[index + offset]), result);
-            }
-            index += length;
-        } else {
-            result.append(text, index, length);
-            index += length;
+            continue;
         }
+        const std::string_view sequence = text.substr(index, character->length);
+        if (isEscapedCharacter(character->codePoint)) {
+            for (const char each : sequence) {
+                appendEscaped(static_cast<unsigned char>(each), result);
+            }
+        } else {
+            result += sequence;
+        }
+        index += sequence.size();
     }
     return result;
 }

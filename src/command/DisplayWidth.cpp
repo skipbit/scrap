@@ -34,14 +34,9 @@ std::size_t displayWidth(const std::string_view text)
     std::size_t width = 0;
     std::size_t index = 0;
     while (index < text.size()) {
-        const std::size_t length = utf8SequenceLength(text, index);
-        if (length == 0) {
-            ++width;
-            ++index;
-        } else {
-            width += widthOf(codePointOf(text.substr(index, length)));
-            index += length;
-        }
+        const auto character = utf8CharacterAt(text, index);
+        width += character.has_value() ? widthOf(character->codePoint) : 1;
+        index += character.has_value() ? character->length : 1;
     }
     return width;
 }

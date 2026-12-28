@@ -8,9 +8,10 @@
 # The archive is scrap-<version>-<os>-<arch>.tar.gz and holds one directory of
 # the same name with scrap, LICENSE, THIRD_PARTY_LICENSES and README.md. The
 # last but one gathers the licenses of the libraries built into the binary, from
-# the _deps directory of its build tree, and of the data in it, from licenses. The version is the git
-# description without its leading v: 0.3.0 on a release tag, 0.3.0-2-g<hash>
-# after it. The checksum file is in the format `sha256sum -c` reads.
+# the _deps directory of its build tree, and of the data in it, from licenses.
+# The version is the git description without its leading v: 0.3.0 on a release
+# tag, 0.3.0-2-g<hash> after it. The checksum file is in the format
+# `sha256sum -c` reads.
 #
 # Fails when the binary does not report the version the tree describes, and
 # checks the archive by unpacking it and asking the copy inside. Nothing is

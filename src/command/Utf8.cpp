@@ -1,11 +1,18 @@
 #include "command/Utf8.h"
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace scrap::Command {
 
-std::size_t utf8SequenceLength(std::string_view text, const std::size_t index)
+namespace {
+
+/**
+ * The length of the well-formed sequence of more than one byte starting at
+ * @p index, or 0 when the bytes there do not form one.
+ */
+std::size_t longSequenceLength(std::string_view text, const std::size_t index)
 {
     const auto lead = static_cast<unsigned char>(text[index]);
     std::size_t length = 0;
@@ -43,6 +50,9 @@ std::size_t utf8SequenceLength(std::string_view text, const std::size_t index)
     return length;
 }
 
+/**
+ * The code point @p sequence, a well-formed one of more than one byte, encodes.
+ */
 char32_t codePointOf(const std::string_view sequence)
 {
     char32_t codePoint = static_cast<unsigned char>(sequence.front()) & (0x7FU >> sequence.size());
@@ -50,6 +60,21 @@ char32_t codePointOf(const std::string_view sequence)
         codePoint = (codePoint << 6U) | (static_cast<unsigned char>(ch) & 0x3FU);
     }
     return codePoint;
+}
+
+}  // anonymous namespace
+
+std::optional<Utf8Character> utf8CharacterAt(const std::string_view text, const std::size_t index)
+{
+    const auto lead = static_cast<unsigned char>(text[index]);
+    if (lead < 0x80U) {
+        return Utf8Character{ .codePoint = lead, .length = 1 };
+    }
+    const std::size_t length = longSequenceLength(text, index);
+    if (length == 0) {
+        return std::nullopt;
+    }
+    return Utf8Character{ .codePoint = codePointOf(text.substr(index, length)), .length = length };
 }
 
 }  // namespace scrap::Command

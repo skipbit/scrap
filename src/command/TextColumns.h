@@ -10,7 +10,7 @@ namespace scrap::Command {
  *        apart from the next by two spaces, with no spaces ending a line.
  *
  * @param rows At least one row, each with as many cells as the first. A cell
- *        is text as printableText() makes it.
+ *        holds no character a terminal acts on.
  */
 [[nodiscard]] std::string layOutColumns(const std::vector<std::vector<std::string>>& rows);
 
