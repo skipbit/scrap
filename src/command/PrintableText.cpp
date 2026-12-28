@@ -1,5 +1,7 @@
 #include "command/PrintableText.h"
 
+#include "command/Utf8.h"
+
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -18,64 +20,6 @@ void appendEscaped(const unsigned char byte, std::string& text)
     text += "\\x";
     text += HexDigits[byte >> 4U];
     text += HexDigits[byte & 0x0FU];
-}
-
-/**
- * The length of the well-formed UTF-8 sequence starting at @p index, or 0 when
- * the bytes there do not form one.
- *
- * The ranges are those of the table of well-formed byte sequences in the
- * Unicode Standard, which rules out an encoding longer than it needs to be,
- * a surrogate and a value above U+10FFFF.
- */
-std::size_t utf8SequenceLength(std::string_view text, const std::size_t index)
-{
-    const auto lead = static_cast<unsigned char>(text[index]);
-    std::size_t length = 0;
-    unsigned char secondLowest = 0x80U;
-    unsigned char secondHighest = 0xBFU;
-    if ((lead >= 0xC2U) && (lead <= 0xDFU)) {
-        length = 2;
-    } else if ((lead >= 0xE0U) && (lead <= 0xEFU)) {
-        length = 3;
-        if (lead == 0xE0U) {
-            secondLowest = 0xA0U;
-        } else if (lead == 0xEDU) {
-            secondHighest = 0x9FU;
-        }
-    } else if ((lead >= 0xF0U) && (lead <= 0xF4U)) {
-        length = 4;
-        if (lead == 0xF0U) {
-            secondLowest = 0x90U;
-        } else if (lead == 0xF4U) {
-            secondHighest = 0x8FU;
-        }
-    }
-    if ((length == 0) || ((index + length) > text.size())) {
-        return 0;
-    }
-    const auto second = static_cast<unsigned char>(text[index + 1]);
-    if ((second < secondLowest) || (second > secondHighest)) {
-        return 0;
-    }
-    for (std::size_t offset = 2; offset < length; ++offset) {
-        if ((static_cast<unsigned char>(text[index + offset]) & 0xC0U) != 0x80U) {
-            return 0;
-        }
-    }
-    return length;
-}
-
-/**
- * The code point the well-formed sequence @p sequence encodes.
- */
-char32_t codePointOf(const std::string_view sequence)
-{
-    char32_t codePoint = static_cast<unsigned char>(sequence.front()) & (0x7FU >> sequence.size());
-    for (const char ch : sequence.substr(1)) {
-        codePoint = (codePoint << 6U) | (static_cast<unsigned char>(ch) & 0x3FU);
-    }
-    return codePoint;
 }
 
 /**
@@ -126,19 +70,21 @@ std::string escapeText(const std::string_view text, const bool isOutput)
             continue;
         }
 
-        const std::size_t length = utf8SequenceLength(text, index);
-        if (length == 0) {
+        const auto character = utf8CharacterAt(text, index);
+        if (! character.has_value()) {
             appendEscaped(byte, result);
             ++index;
-        } else if (isEscapedCharacter(codePointOf(text.substr(index, length)))) {
-            for (std::size_t offset = 0; offset < length; ++offset) {
-                appendEscaped(static_cast<unsigned char>(text[index + offset]), result);
-            }
-            index += length;
-        } else {
-            result.append(text, index, length);
-            index += length;
+            continue;
         }
+        const std::string_view sequence = text.substr(index, character->length);
+        if (isEscapedCharacter(character->codePoint)) {
+            for (const char each : sequence) {
+                appendEscaped(static_cast<unsigned char>(each), result);
+            }
+        } else {
+            result += sequence;
+        }
+        index += sequence.size();
     }
     return result;
 }

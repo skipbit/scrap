@@ -1,5 +1,7 @@
 #include "command/TextColumns.h"
 
+#include "command/DisplayWidth.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <string>
@@ -19,7 +21,7 @@ std::string layOutColumns(const std::vector<std::vector<std::string>>& rows)
     std::vector<std::size_t> widths(rows.front().size(), 0);
     for (const auto& row : rows) {
         for (std::size_t column = 0; column < row.size(); ++column) {
-            widths[column] = std::max(widths[column], row[column].size());
+            widths[column] = std::max(widths[column], displayWidth(row[column]));
         }
     }
     std::string text;
@@ -30,7 +32,7 @@ std::string layOutColumns(const std::vector<std::vector<std::string>>& rows)
                 line += ColumnGap;
             }
             line += row[column];
-            line.append(widths[column] - row[column].size(), ' ');
+            line.append(widths[column] - displayWidth(row[column]), ' ');
         }
         line.erase(line.find_last_not_of(' ') + 1);
         text += line + "\n";

@@ -2,6 +2,7 @@
 
 #include "command/CommandSource.h"
 #include "command/CommandSpec.h"
+#include "command/DisplayWidth.h"
 #include "command/HelpRenderer.h"
 #include "command/OptionSchema.h"
 #include "command/PrintableText.h"
@@ -42,14 +43,13 @@ ListingLine listingLine(const std::string_view name, const std::string_view desc
 }
 
 /**
- * The width the names of @p lines take, in bytes of the names as they are
- * shown, so that every name fits the column it is padded to.
+ * How many columns of a terminal the widest of the names of @p lines takes.
  */
 std::size_t columnWidth(std::span<const ListingLine> lines)
 {
     std::size_t width = 0;
     for (const auto& line : lines) {
-        width = std::max(width, line.name.size());
+        width = std::max(width, displayWidth(line.name));
     }
     return width;
 }
@@ -64,7 +64,7 @@ void appendCommandLine(std::ostringstream& out, const ListingLine& line, std::si
 {
     out << "    " << line.name;
     if (! line.description.empty()) {
-        auto padding = (width - line.name.size() + 4);
+        auto padding = (width - displayWidth(line.name) + 4);
         for (std::size_t i = 0; i < padding; ++i) {
             out << ' ';
         }

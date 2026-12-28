@@ -343,6 +343,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/SavedStatusWarning.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/RemoteListing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/RemoteListingText.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/DisplayWidth.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/TextColumns.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainDetails.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolchainDetailsText.cpp
@@ -374,6 +375,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ParsedOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ParserAdapter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/PrintableText.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/Utf8.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProgressLine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectArgument.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ProjectBuild.cpp
