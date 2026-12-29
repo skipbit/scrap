@@ -44,7 +44,7 @@ inline constexpr std::string_view ClangTidyName = "clang-tidy";
                                                                         const std::filesystem::path& databaseDirectory,
                                                                         const std::filesystem::path& file,
                                                                         const std::optional<std::string>& checks,
-                                                                        const std::vector<std::string>& variables = {});
+                                                                        const std::vector<std::string>& variables);
 
 /**
  * @brief Whether clang-tidy enables no check for @p file.

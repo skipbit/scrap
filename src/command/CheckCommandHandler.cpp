@@ -92,10 +92,8 @@ bool anyEnablesNoChecks(const Tool::ExternalTool& tool,
 std::vector<std::string> variablesFor(const RuntimeEnvironment& env, const ProjectCompiles& compiles)
 {
     const std::optional<Toolchain::HostEnvironment> host = Toolchain::hostEnvironment();
-    if (! compiles.systemCompilers || ! host.has_value()) {
-        return {};
-    }
-    return Toolchain::sdkVariables(host->platform, env.sdkRoot, Toolchain::askXcrunForSdkPath);
+    const std::string_view platform = host.has_value() ? host->platform : std::string_view{};
+    return Toolchain::sdkVariables(compiles.systemCompilers, platform, env.sdkRoot, Toolchain::askXcrunForSdkPath);
 }
 
 /**

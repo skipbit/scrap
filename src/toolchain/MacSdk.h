@@ -52,10 +52,17 @@ struct SdkNotFound { };
  * The compiler of the system finds the SDK itself, and a tool that reads its
  * commands does not. On darwin the tool is given SDKROOT with the path
  * @p query tells, unless @p sdkRoot names an SDK, which the tool inherits.
+ * The commands of any other compiler name the SDK with -isysroot, so the tool
+ * is given nothing.
  *
- * @return The variables, or none elsewhere or when @p query tells no SDK.
+ * @param findsSdkItself Whether the compiler finds the SDK without help.
+ * @param platform The platform of the host, as the index spells it.
+ * @param sdkRoot The SDK the environment names in SDKROOT, or empty.
+ * @param query Where to ask for the SDK.
+ * @return The variables, or none when the tool needs none or @p query tells no
+ *   SDK.
  */
-[[nodiscard]] std::vector<std::string> sdkVariables(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
+[[nodiscard]] std::vector<std::string> sdkVariables(bool findsSdkItself, std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
 
 /**
  * @brief The version the macOS SDK at @p sdk states of itself, as the

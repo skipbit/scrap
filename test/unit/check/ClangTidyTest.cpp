@@ -45,7 +45,7 @@ TEST(ClangTidyTest, AnalyzesAFileFromTheProjectRoot)
     const ExternalTool tool = recordingTool(temp, "echo 'src/a.cpp:1:1: warning: use nullptr'\necho '1 warning generated.' >&2\n");
     const std::filesystem::path root = temp.makeDirectory("project");
 
-    const auto analyzed = analyzeFile(tool, root, "build/debug", "src/a.cpp", std::nullopt);
+    const auto analyzed = analyzeFile(tool, root, "build/debug", "src/a.cpp", std::nullopt, {});
 
     ASSERT_TRUE(analyzed.has_value());
     EXPECT_EQ(*analyzed, "src/a.cpp:1:1: warning: use nullptr\n1 warning generated.\n");
@@ -74,7 +74,7 @@ TEST(ClangTidyTest, PutsTheChecksGivenInPlaceOfThoseOfTheConfiguration)
     const ExternalTool tool = recordingTool(temp);
     const std::filesystem::path root = temp.makeDirectory("project");
 
-    ASSERT_TRUE(analyzeFile(tool, root, "build/release", "src/a.cpp", "readability-*,-readability-magic-numbers").has_value());
+    ASSERT_TRUE(analyzeFile(tool, root, "build/release", "src/a.cpp", "readability-*,-readability-magic-numbers", {}).has_value());
 
     EXPECT_EQ(linesOf(root / "arguments"),
               (std::vector<std::string>{ "--quiet", "-p=build/release", "--checks=-*,readability-*,-readability-magic-numbers", "src/a.cpp" }));
@@ -90,10 +90,10 @@ TEST(ClangTidyTest, PassesAFileThatLooksLikeAnOptionAsAFile)
     const ExternalTool tool = recordingTool(temp);
     const std::filesystem::path root = temp.makeDirectory("project");
 
-    ASSERT_TRUE(analyzeFile(tool, root, "build/debug", "-x.cpp", std::nullopt).has_value());
+    ASSERT_TRUE(analyzeFile(tool, root, "build/debug", "-x.cpp", std::nullopt, {}).has_value());
     EXPECT_EQ(linesOf(root / "arguments").back(), "./-x.cpp");
 
-    ASSERT_TRUE(analyzeFile(tool, root, "build/debug", "@x.cpp", std::nullopt).has_value());
+    ASSERT_TRUE(analyzeFile(tool, root, "build/debug", "@x.cpp", std::nullopt, {}).has_value());
     EXPECT_EQ(linesOf(root / "arguments").back(), "./@x.cpp");
 }
 
@@ -107,7 +107,7 @@ TEST(ClangTidyTest, ReportsWhatAFailedAnalysisWrote)
     const ExternalTool failing = recordingTool(temp, "echo 'src/a.cpp:1:1: error: use nullptr'\necho '1 warning generated.' >&2\nexit 1\n");
     const std::filesystem::path root = temp.makeDirectory("project");
 
-    const auto analyzed = analyzeFile(failing, root, "build/debug", "src/a.cpp", std::nullopt);
+    const auto analyzed = analyzeFile(failing, root, "build/debug", "src/a.cpp", std::nullopt, {});
 
     ASSERT_FALSE(analyzed.has_value());
     ASSERT_TRUE(std::holds_alternative<ToolFailed>(analyzed.error()));
@@ -128,8 +128,8 @@ TEST(ClangTidyTest, ReportsAnAnalysisStoppedOrNotStarted)
     const ExternalTool missing{ .name = std::string{ ClangTidyName }, .program = temp.path() / "missing" / "clang-tidy", .version = "18.1.3" };
     const std::filesystem::path root = temp.makeDirectory("project");
 
-    const auto stopped = analyzeFile(killed, root, "build/debug", "src/a.cpp", std::nullopt);
-    const auto notStarted = analyzeFile(missing, root, "build/debug", "src/a.cpp", std::nullopt);
+    const auto stopped = analyzeFile(killed, root, "build/debug", "src/a.cpp", std::nullopt, {});
+    const auto notStarted = analyzeFile(missing, root, "build/debug", "src/a.cpp", std::nullopt, {});
 
     ASSERT_FALSE(stopped.has_value());
     ASSERT_TRUE(std::holds_alternative<ToolFailed>(stopped.error()));
