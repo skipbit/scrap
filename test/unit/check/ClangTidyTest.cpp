@@ -52,6 +52,18 @@ TEST(ClangTidyTest, AnalyzesAFileFromTheProjectRoot)
     EXPECT_EQ(linesOf(root / "arguments"), (std::vector<std::string>{ "--quiet", "-p=build/debug", "src/a.cpp" }));
 }
 
+TEST(ClangTidyTest, SetsTheVariablesGivenForTheAnalysis)
+{
+    const TempDirectory temp;
+    const ExternalTool tool = recordingTool(temp, "echo \"$SDKROOT\"\n");
+    const std::filesystem::path root = temp.makeDirectory("project");
+
+    const auto analyzed = analyzeFile(tool, root, "build/debug", "src/a.cpp", std::nullopt, { "SDKROOT=/the sdk" });
+
+    ASSERT_TRUE(analyzed.has_value());
+    EXPECT_EQ(*analyzed, "/the sdk\n");
+}
+
 /**
  * The checks given take the place of those of .clang-tidy, since --checks
  * alone would add to them.

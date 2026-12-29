@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace scrap::Check {
 
@@ -31,6 +32,8 @@ inline constexpr std::string_view ClangTidyName = "clang-tidy";
  *        A list given is not empty, since an empty one enables no check and
  *        clang-tidy refuses to run. The other settings of .clang-tidy stay in
  *        effect either way.
+ * @param variables Variables set for clang-tidy, each as NAME=value, such as
+ *        those of Toolchain::sdkVariables().
  * @return What clang-tidy wrote, both streams together, when it exited with
  *         0. Otherwise the failure, which holds what it wrote; an exit
  *         status other than 0 also comes from a diagnostic clang-tidy judged
@@ -40,7 +43,8 @@ inline constexpr std::string_view ClangTidyName = "clang-tidy";
                                                                         const std::filesystem::path& projectRoot,
                                                                         const std::filesystem::path& databaseDirectory,
                                                                         const std::filesystem::path& file,
-                                                                        const std::optional<std::string>& checks);
+                                                                        const std::optional<std::string>& checks,
+                                                                        const std::vector<std::string>& variables = {});
 
 /**
  * @brief Whether clang-tidy enables no check for @p file.

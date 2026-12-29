@@ -46,6 +46,18 @@ struct SdkNotFound { };
 [[nodiscard]] std::expected<std::vector<std::string>, SdkNotFound> sdkArguments(bool findsSdkItself, std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
 
 /**
+ * @brief The variables that tell a clang-based tool on @p platform where the
+ *        macOS SDK is, each as NAME=value.
+ *
+ * The compiler of the system finds the SDK itself, and a tool that reads its
+ * commands does not. On darwin the tool is given SDKROOT with the path
+ * @p query tells, unless @p sdkRoot names an SDK, which the tool inherits.
+ *
+ * @return The variables, or none elsewhere or when @p query tells no SDK.
+ */
+[[nodiscard]] std::vector<std::string> sdkVariables(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
+
+/**
  * @brief The version the macOS SDK at @p sdk states of itself, as the
  *        Version of its SDKSettings.json, such as 15.2.
  *

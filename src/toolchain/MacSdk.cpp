@@ -49,6 +49,18 @@ std::expected<std::vector<std::string>, SdkNotFound> sdkArguments(bool findsSdkI
     return std::vector<std::string>{ "-isysroot", sdk->string() };
 }
 
+std::vector<std::string> sdkVariables(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query)
+{
+    if ((platform != "darwin") || (! sdkRoot.empty())) {
+        return {};
+    }
+    const std::optional<std::filesystem::path> sdk = query();
+    if (! sdk.has_value()) {
+        return {};
+    }
+    return { "SDKROOT=" + sdk->string() };
+}
+
 std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk)
 {
     const auto text = File::readWholeFile(sdk / "SDKSettings.json");

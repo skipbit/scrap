@@ -185,7 +185,7 @@ The version of clang-format is remembered below `build/`. When it is not the one
 
 ### 🔍 Static Analysis
 
-`scrap check` analyzes the sources of a project with the `clang-tidy` found on `PATH`, and names the one it uses and its version before it starts. It covers the sources the targets compile. The commands `scrap build` would compile them with are written to `compile_commands.json` below `build/` and passed to clang-tidy, and nothing is compiled. A source that more than one target compiles is analyzed with the command of each. Files and directories named after the command narrow that down, as they do for `scrap format`, and a named header is left out with a warning.
+`scrap check` analyzes the sources of a project with the `clang-tidy` found on `PATH`, and names the one it uses and its version before it starts. It covers the sources the targets compile. The commands `scrap build` would compile them with are written to `compile_commands.json` below `build/` and passed to clang-tidy, and nothing is compiled. On macOS, clang-tidy uses the SDK that `xcrun` names, or the one `SDKROOT` names. A source that more than one target compiles is analyzed with the command of each. Files and directories named after the command narrow that down, as they do for `scrap format`, and a named header is left out with a warning.
 
 ```bash
 # Analyze the whole project
