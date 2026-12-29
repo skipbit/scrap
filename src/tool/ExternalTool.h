@@ -63,8 +63,13 @@ using ToolFailure = std::variant<ToolNotRun, ToolFailed>;
 /**
  * @brief Run @p arguments in @p directory and return everything it wrote,
  *        standard output and standard error together, when it succeeded.
+ *
+ * @param variables Variables set for the program, each as NAME=value, in
+ *        place of inherited ones.
  */
-[[nodiscard]] std::expected<std::string, ToolFailure> runTool(const std::vector<std::string>& arguments, const std::filesystem::path& directory);
+[[nodiscard]] std::expected<std::string, ToolFailure> runTool(const std::vector<std::string>& arguments,
+                                                              const std::filesystem::path& directory,
+                                                              const std::vector<std::string>& variables = {});
 
 /**
  * @brief Run @p arguments in @p directory and return what it wrote to

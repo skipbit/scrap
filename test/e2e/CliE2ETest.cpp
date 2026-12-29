@@ -6982,6 +6982,26 @@ TEST_F(CliE2ETest, NewProjectPassesCheckWithARealClangTidy)
 }
 
 /**
+ * A real clang-tidy finds the standard library the compiler of the system
+ * compiles against, so the source scrap new writes is analyzed as it is.
+ */
+TEST_F(CliE2ETest, CheckWithARealClangTidyFindsTheStandardLibrary)
+{
+    const auto directory = toolDirectory("clang-tidy");
+    if (! directory.has_value()) {
+        GTEST_SKIP() << "no clang-tidy on PATH";
+    }
+    std::filesystem::create_directories(_root / "work");
+    ASSERT_EQ(runScrap({ "new", "hello" }, {}, _root / "work").exitCode, 0);
+    ASSERT_NE(readFile("work/hello/src/main.cpp").find("#include <"), std::string::npos);
+
+    auto result = runScrap({ "check" }, { "PATH=" + directory->string() + ":/usr/bin:/bin", realCompiler() }, _root / "work" / "hello", RealToolTimeout);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+}
+
+/**
  * A real clang-tidy 22 or later enables no check in a project without a
  * configuration, and the check says how to enable some.
  */

@@ -24,15 +24,16 @@ constexpr std::string_view VersionWord = "version ";
 constexpr std::string_view UnknownVersion = "unknown";
 
 /**
- * Run @p arguments in @p directory, reading back what @p capture names, and
- * return what was read when it succeeded.
+ * Run @p arguments in @p directory with @p variables set, reading back what
+ * @p capture names, and return what was read when it succeeded.
  */
 std::expected<std::string, ToolFailure> runToSuccess(const std::vector<std::string>& arguments,
                                                      const std::filesystem::path& directory,
-                                                     Process::OutputCapture capture)
+                                                     Process::OutputCapture capture,
+                                                     const std::vector<std::string>& variables = {})
 {
     auto completion = Process::runProgram(arguments,
-                                          { .workingDirectory = directory, .capture = capture, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
+                                          { .workingDirectory = directory, .capture = capture, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = { .withheld = {}, .given = variables } });
     if (! completion.has_value()) {
         return std::unexpected(ToolNotRun{ .code = completion.error() });
     }
@@ -96,9 +97,11 @@ std::expected<ExternalTool, ToolFailure> describeTool(const std::string_view nam
     return ExternalTool{ .name = std::string{ name }, .program = Toolchain::absoluteProgramPath(program), .version = versionIn(*output) };
 }
 
-std::expected<std::string, ToolFailure> runTool(const std::vector<std::string>& arguments, const std::filesystem::path& directory)
+std::expected<std::string, ToolFailure> runTool(const std::vector<std::string>& arguments,
+                                                const std::filesystem::path& directory,
+                                                const std::vector<std::string>& variables)
 {
-    return runToSuccess(arguments, directory, Process::OutputCapture::Combined);
+    return runToSuccess(arguments, directory, Process::OutputCapture::Combined, variables);
 }
 
 std::expected<std::string, ToolFailure> standardOutputOf(const std::vector<std::string>& arguments, const std::filesystem::path& directory)

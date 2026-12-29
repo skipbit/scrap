@@ -84,6 +84,36 @@ TEST(MacSdkTest, ReportsAnSdkThatCannotBeFound)
     EXPECT_FALSE(sdkArguments(false, "darwin", "", answering(std::nullopt, asked)).has_value());
 }
 
+TEST(MacSdkTest, TellsAToolTheSdkOnDarwin)
+{
+    int asked = 0;
+
+    EXPECT_EQ(sdkVariables(true, "darwin", "", answering("/sdk", asked)), std::vector<std::string>{ "SDKROOT=/sdk" });
+    EXPECT_EQ(asked, 1);
+}
+
+/**
+ * A tool inherits the SDK the environment names, and needs none elsewhere or
+ * when the commands name it.
+ */
+TEST(MacSdkTest, AsksForNoSdkAToolHasOrDoesNotNeed)
+{
+    int asked = 0;
+
+    EXPECT_TRUE(sdkVariables(true, "darwin", "/named", answering("/sdk", asked)).empty());
+    EXPECT_TRUE(sdkVariables(true, "linux", "", answering("/sdk", asked)).empty());
+    EXPECT_TRUE(sdkVariables(false, "darwin", "", answering("/sdk", asked)).empty());
+    EXPECT_EQ(asked, 0);
+}
+
+TEST(MacSdkTest, TellsAToolNothingWhenNoSdkIsFound)
+{
+    int asked = 0;
+
+    EXPECT_TRUE(sdkVariables(true, "darwin", "", answering(std::nullopt, asked)).empty());
+    EXPECT_EQ(asked, 1);
+}
+
 /**
  * The version of an SDK is what its SDKSettings.json states; one without
  * the file, or without a Version string in it, has none to tell.

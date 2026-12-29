@@ -21,11 +21,15 @@
 #include "project/ProjectLoader.h"
 #include "project/SourceCollector.h"
 #include "tool/ExternalTool.h"
+#include "toolchain/HostEnvironment.h"
+#include "toolchain/MacSdk.h"
 
 #include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -82,10 +86,22 @@ bool anyEnablesNoChecks(const Tool::ExternalTool& tool,
 }
 
 /**
- * Analyze @p files of @p project with @p tool and the commands for
- * @p profile, @p parallelism at once, and return the exit code.
+ * The variables clang-tidy needs to find the standard library with the
+ * commands of @p compiles. Those of an installed toolchain name the SDK.
+ */
+std::vector<std::string> variablesFor(const RuntimeEnvironment& env, const ProjectCompiles& compiles)
+{
+    const std::optional<Toolchain::HostEnvironment> host = Toolchain::hostEnvironment();
+    const std::string_view platform = host.has_value() ? host->platform : std::string_view{};
+    return Toolchain::sdkVariables(compiles.systemCompilers, platform, env.sdkRoot, Toolchain::askXcrunForSdkPath);
+}
+
+/**
+ * Analyze @p files of @p project with @p tool, given @p variables, and the
+ * commands for @p profile, @p parallelism at once, and return the exit code.
  */
 int checkFiles(const Tool::ExternalTool& tool,
+               const std::vector<std::string>& variables,
                const Project::LoadedProject& project,
                const Compile::BuildProfile profile,
                const std::vector<std::filesystem::path>& files,
@@ -93,7 +109,7 @@ int checkFiles(const Tool::ExternalTool& tool,
 {
     const std::filesystem::path database{ Compile::buildDirectoryOf(profile) };
     const Check::FileAnalyzer analyze = [&](const std::filesystem::path& file) {
-        return Check::analyzeFile(tool, project.root, database, file, project.manifest.enabledChecks);
+        return Check::analyzeFile(tool, project.root, database, file, project.manifest.enabledChecks, variables);
     };
     StreamAnalysisReporter reporter{ std::cerr, standardErrorIsTerminal() };
     const auto failures = Check::analyzeFiles(files, analyze, reporter, parallelism);
@@ -148,7 +164,7 @@ int CheckCommandHandler::execute(const InvocationContext& ctx)
     if (const auto built = buildCmakeDependencies(*ctx.env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
         return built.error();
     }
-    return checkFiles(*tool, project, profile, files, parallelism);
+    return checkFiles(*tool, variablesFor(*ctx.env, *compiles), project, profile, files, parallelism);
 }
 
 }  // namespace scrap::Command

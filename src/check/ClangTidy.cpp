@@ -54,9 +54,10 @@ std::expected<std::string, Tool::ToolFailure> analyzeFile(const Tool::ExternalTo
                                                           const std::filesystem::path& projectRoot,
                                                           const std::filesystem::path& databaseDirectory,
                                                           const std::filesystem::path& file,
-                                                          const std::optional<std::string>& checks)
+                                                          const std::optional<std::string>& checks,
+                                                          const std::vector<std::string>& variables)
 {
-    return Tool::runTool(commandFor(tool, "--quiet", databaseDirectory, file, checks), projectRoot);
+    return Tool::runTool(commandFor(tool, "--quiet", databaseDirectory, file, checks), projectRoot, variables);
 }
 
 bool enablesNoChecks(const Tool::ExternalTool& tool,
