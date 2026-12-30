@@ -1,5 +1,6 @@
 #include "command/FixedToolchainInstall.h"
 
+#include "command/CompilerChoice.h"
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
 #include "command/IngotInstall.h"
@@ -17,6 +18,7 @@
 #include "project/Lockfile.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/IngotSelection.h"
+#include "toolchain/InstallRecord.h"
 #include "toolchain/InstalledToolchain.h"
 #include "toolchain/ScrapHomeLayout.h"
 #include "toolchain/ToolchainIndex.h"
@@ -37,15 +39,16 @@ namespace {
 /**
  * The version @p fixed holds, as a specifier of that version alone, when the
  * build is to use it and it is not installed in @p scrapHome for @p host, or
- * why the one installed cannot be used.
+ * the error and hint lines for one that is installed and is not the build
+ * @p fixed holds or cannot be used.
  */
-std::expected<std::optional<Toolchain::ToolchainSpecifier>, Toolchain::UnusableInstalled> fixedToInstall(const RuntimeEnvironment& env,
-                                                                                                         const std::optional<std::string>& named,
-                                                                                                         const Project::Lockfile& fixed,
-                                                                                                         const std::filesystem::path& scrapHome,
-                                                                                                         const Toolchain::HostEnvironment& host)
+std::expected<std::optional<Toolchain::ToolchainSpecifier>, std::string> fixedToInstall(const RuntimeEnvironment& env,
+                                                                                        const std::optional<std::string>& named,
+                                                                                        const Project::LockedToolchain& fixed,
+                                                                                        const std::filesystem::path& scrapHome,
+                                                                                        const Toolchain::HostEnvironment& host)
 {
-    const auto toolchain = namedAboveGlobalDefault(env, ProjectToolchain{ .named = named, .fixed = fixed.toolchain });
+    const auto toolchain = namedAboveGlobalDefault(env, ProjectToolchain{ .named = named, .fixed = fixed });
     if (! toolchain.has_value()) {
         return std::nullopt;
     }
@@ -64,12 +67,17 @@ std::expected<std::optional<Toolchain::ToolchainSpecifier>, Toolchain::UnusableI
     const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, specifier->family, version->text(), host.directoryName());
     const auto record = Toolchain::usableInstallRecord(directory);
     if (! record.has_value()) {
-        return std::unexpected(record.error());
+        return std::unexpected(renderUnusableInstalled(fixed.name, record.error()));
     }
-    if (record->has_value()) {
-        return std::nullopt;
+    const std::optional<Toolchain::InstallRecord>& installed = *record;
+    if (! installed.has_value()) {
+        return *specifier;
     }
-    return *specifier;
+    const ToolchainInUse inPlace{ .name = { .family = specifier->family, .version = *version }, .integrity = installed->ingotIntegrity };
+    if (auto difference = whyNotTheFixedBuild(env, fixed, inPlace); difference.has_value()) {
+        return std::unexpected(std::move(*difference));
+    }
+    return std::nullopt;
 }
 
 /**
@@ -130,9 +138,9 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
         choosing.requestedToolchain.clear();
     }
     const std::string& name = fixed.toolchain->name;
-    const auto toInstall = fixedToInstall(choosing, named, fixed, *scrapHome, *environment);
+    const auto toInstall = fixedToInstall(choosing, named, *fixed.toolchain, *scrapHome, *environment);
     if (! toInstall.has_value()) {
-        std::cerr << renderUnusableInstalled(name, toInstall.error());
+        std::cerr << toInstall.error();
         return std::unexpected(1);
     }
     const std::optional<Toolchain::ToolchainSpecifier>& specifier = *toInstall;

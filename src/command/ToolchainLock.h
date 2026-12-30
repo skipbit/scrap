@@ -74,6 +74,19 @@ using DigestsByHost = std::map<std::string, std::string>;
                                                                                                   const ChosenCompiler& chosen);
 
 /**
+ * @brief Why the toolchain @p installed cannot be taken for the build
+ *        @p fixed, which names it, fixes for this host.
+ *
+ * @param env The environment of the command.
+ * @param fixed The toolchain scrap.lock holds.
+ * @param installed The installed toolchain.
+ * @return The error and hint lines for one whose digest is not recorded, or
+ *         is not the one fixed; nothing when it is that build, or @p fixed
+ *         holds no digest for this host.
+ */
+[[nodiscard]] std::optional<std::string> whyNotTheFixedBuild(const RuntimeEnvironment& env, const Project::LockedToolchain& fixed, const ToolchainInUse& installed);
+
+/**
  * @brief The toolchain scrap.lock is to hold once the project moves on to the
  *        newest installed version @p named, its [toolchain] name, names.
  *

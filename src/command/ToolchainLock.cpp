@@ -173,6 +173,12 @@ std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToL
     return lockedInstalled(env, isFixed ? &*fixed : nullptr, *chosen.toolchain);
 }
 
+std::optional<std::string> whyNotTheFixedBuild(const RuntimeEnvironment& env, const Project::LockedToolchain& fixed, const ToolchainInUse& installed)
+{
+    auto locked = lockedInstalled(env, &fixed, installed);
+    return locked.has_value() ? std::nullopt : std::optional{ std::move(locked.error()) };
+}
+
 std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const RuntimeEnvironment& env,
                                                                            const std::string& named,
                                                                            const std::optional<Project::LockedToolchain>& fixed)
