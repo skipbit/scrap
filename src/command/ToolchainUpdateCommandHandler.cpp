@@ -1,5 +1,6 @@
 #include "command/ToolchainUpdateCommandHandler.h"
 
+#include "command/Diagnostic.h"
 #include "command/IndexUpdateReport.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/InvocationContext.h"
@@ -27,12 +28,12 @@ int ToolchainUpdateCommandHandler::execute(const InvocationContext& ctx)
     const RuntimeEnvironment& env = *ctx.env;
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        std::cerr << scrapHome.error();
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderNoToolchainForHost();
+        std::cerr << renderAsError(describeNoToolchainForHost());
         return 1;
     }
 

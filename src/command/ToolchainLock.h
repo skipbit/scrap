@@ -1,8 +1,11 @@
 #pragma once
 
 #include "command/CompilerChoice.h"
+#include "command/Diagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "project/Lockfile.h"
+#include "toolchain/HostEnvironment.h"
+#include "toolchain/InstalledToolchain.h"
 
 #include <expected>
 #include <map>
@@ -34,15 +37,9 @@ using DigestsByHost = std::map<std::string, std::string>;
 [[nodiscard]] Project::LockedToolchain firstLock(std::string name, DigestsByHost indexDigests, const std::string& hostName, const std::string& installedDigest);
 
 /**
- * @brief @p fixed as scrap.lock goes on to fix it with the installed build,
- *        which only gains the digest for @p hostName when it has none.
- *
- * @return The toolchain, or the digest @p fixed holds for @p hostName when it
- *         is not @p installedDigest.
+ * @brief @p toolchain with @p digest as the one of the host @p hostName.
  */
-[[nodiscard]] std::expected<Project::LockedToolchain, std::string> keptLock(const Project::LockedToolchain& fixed,
-                                                                            const std::string& hostName,
-                                                                            const std::string& installedDigest);
+[[nodiscard]] Project::LockedToolchain withDigest(Project::LockedToolchain toolchain, const std::string& hostName, const std::string& digest);
 
 /**
  * @brief @p newest, as firstLock() makes it, with the digests @p fixed holds
@@ -66,12 +63,37 @@ using DigestsByHost = std::map<std::string, std::string>;
  * @param env The environment of the command.
  * @param fixed The toolchain scrap.lock holds, if any.
  * @param chosen The compiler the build uses.
- * @return The toolchain, or the error and hint lines for an installed
- *         toolchain whose digest is not recorded, or is not the one fixed.
+ * @return The toolchain, or what to report of an installed toolchain whose
+ *         digest is not recorded, or is not the one fixed.
  */
-[[nodiscard]] std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToLock(const RuntimeEnvironment& env,
-                                                                                                  const std::optional<Project::LockedToolchain>& fixed,
-                                                                                                  const ChosenCompiler& chosen);
+[[nodiscard]] std::expected<std::optional<Project::LockedToolchain>, Diagnostic> toolchainToLock(const RuntimeEnvironment& env,
+                                                                                                 const std::optional<Project::LockedToolchain>& fixed,
+                                                                                                 const ChosenCompiler& chosen);
+
+/**
+ * @brief The digest the record of the install of @p toolchain holds, or what
+ *        to report of one that records none.
+ */
+[[nodiscard]] std::expected<std::string, Diagnostic> recordedDigest(const ToolchainInUse& toolchain);
+
+/**
+ * @brief Why the installed build of the toolchain @p name, whose digest is
+ *        @p digest, cannot be taken for the one @p fixed fixes for @p host.
+ *
+ * @param env The environment of the command.
+ * @param host The host the toolchain is installed for.
+ * @param fixed The toolchain scrap.lock holds.
+ * @param name The installed toolchain.
+ * @param digest The digest of the installed build.
+ * @return What to report of a build that is another than the one fixed;
+ *         nothing when it is that build, or @p fixed holds no digest for
+ *         @p host.
+ */
+[[nodiscard]] std::optional<Diagnostic> whyNotTheFixedBuild(const RuntimeEnvironment& env,
+                                                            const Toolchain::HostEnvironment& host,
+                                                            const Project::LockedToolchain& fixed,
+                                                            const Toolchain::InstalledName& name,
+                                                            const std::string& digest);
 
 /**
  * @brief The toolchain scrap.lock is to hold once the project moves on to the
@@ -85,11 +107,11 @@ using DigestsByHost = std::map<std::string, std::string>;
  * @param env The environment of the command.
  * @param named The [toolchain] name.
  * @param fixed The toolchain scrap.lock holds, if any.
- * @return The toolchain, or the error and hint lines for one that is not
- *         installed or records no digest.
+ * @return The toolchain, or what to report of one that is not installed or
+ *         records no digest.
  */
-[[nodiscard]] std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const RuntimeEnvironment& env,
-                                                                                         const std::string& named,
-                                                                                         const std::optional<Project::LockedToolchain>& fixed);
+[[nodiscard]] std::expected<Project::LockedToolchain, Diagnostic> newestToolchainToLock(const RuntimeEnvironment& env,
+                                                                                        const std::string& named,
+                                                                                        const std::optional<Project::LockedToolchain>& fixed);
 
 }  // namespace scrap::Command

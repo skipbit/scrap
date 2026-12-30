@@ -1,6 +1,7 @@
 #include "command/ToolchainLock.h"
 
 #include "command/CompilerChoice.h"
+#include "command/Diagnostic.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ScrapHome.h"
@@ -70,34 +71,15 @@ DigestsByHost digestsInSavedIndex(const RuntimeEnvironment& env, const Toolchain
 }
 
 /**
- * @p toolchain, which @p fixed fixes when there is one, as scrap.lock is to
- * hold it.
+ * The toolchain @p name, installed for @p host with the digest @p digest, as
+ * scrap.lock first fixes it.
  */
-std::expected<Project::LockedToolchain, std::string> lockedInstalled(const RuntimeEnvironment& env,
-                                                                     const Project::LockedToolchain* fixed,
-                                                                     const ToolchainInUse& toolchain)
+Project::LockedToolchain firstLockOfInstalled(const RuntimeEnvironment& env,
+                                              const Toolchain::HostEnvironment& host,
+                                              const Toolchain::InstalledName& name,
+                                              const std::string& digest)
 {
-    const std::string name = toolchain.name.text();
-    const auto host = Toolchain::hostEnvironment();
-    if (! host.has_value()) {
-        return std::unexpected(renderNoToolchainForHost(ToolchainNamedIn::Project));
-    }
-    const auto installed = toolchain.integrity.and_then(integrityDigest);
-    if (! installed.has_value()) {
-        return std::unexpected(renderNoDigestRecorded(name));
-    }
-    const std::string hostName = host->directoryName();
-    if (fixed == nullptr) {
-        return firstLock(name, digestsInSavedIndex(env, *host, toolchain.name), hostName, *installed);
-    }
-    const auto kept = keptLock(*fixed, hostName, *installed);
-    if (! kept.has_value()) {
-        const DigestsByHost listed = digestsInSavedIndex(env, *host, toolchain.name);
-        const auto inIndex = listed.find(hostName);
-        const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == kept.error());
-        return std::unexpected(renderNotTheLockedBuild(name, *installed, kept.error(), canBeInstalled));
-    }
-    return *kept;
+    return firstLock(name.text(), digestsInSavedIndex(env, host, name), host.directoryName(), digest);
 }
 
 }  // anonymous namespace
@@ -128,15 +110,10 @@ Project::LockedToolchain firstLock(std::string name, DigestsByHost indexDigests,
     return Project::LockedToolchain{ .name = std::move(name), .digests = std::move(indexDigests) };
 }
 
-std::expected<Project::LockedToolchain, std::string> keptLock(const Project::LockedToolchain& fixed, const std::string& hostName, const std::string& installedDigest)
+Project::LockedToolchain withDigest(Project::LockedToolchain toolchain, const std::string& hostName, const std::string& digest)
 {
-    const auto held = digestForHost(fixed, hostName);
-    if (held.has_value() && (*held != installedDigest)) {
-        return std::unexpected(*held);
-    }
-    Project::LockedToolchain kept = fixed;
-    kept.digests.emplace(hostName, installedDigest);
-    return kept;
+    toolchain.digests.insert_or_assign(hostName, digest);
+    return toolchain;
 }
 
 Project::LockedToolchain movedLock(Project::LockedToolchain newest, const Project::LockedToolchain& fixed, const std::string& hostName)
@@ -149,9 +126,9 @@ Project::LockedToolchain movedLock(Project::LockedToolchain newest, const Projec
     return newest;
 }
 
-std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToLock(const RuntimeEnvironment& env,
-                                                                                    const std::optional<Project::LockedToolchain>& fixed,
-                                                                                    const ChosenCompiler& chosen)
+std::expected<std::optional<Project::LockedToolchain>, Diagnostic> toolchainToLock(const RuntimeEnvironment& env,
+                                                                                   const std::optional<Project::LockedToolchain>& fixed,
+                                                                                   const ChosenCompiler& chosen)
 {
     if (! chosen.source.has_value()) {
         return std::nullopt;
@@ -169,17 +146,57 @@ std::expected<std::optional<Project::LockedToolchain>, std::string> toolchainToL
     if (! chosen.toolchain.has_value()) {
         return lockedSystem();
     }
-    const bool isFixed = (*chosen.source == ChoiceSource::FixedProject) && fixed.has_value();
-    return lockedInstalled(env, isFixed ? &*fixed : nullptr, *chosen.toolchain);
+    const auto host = Toolchain::hostEnvironment();
+    if (! host.has_value()) {
+        return std::unexpected(describeNoToolchainForHost(ToolchainNamedIn::Project));
+    }
+    const auto digest = recordedDigest(*chosen.toolchain);
+    if (! digest.has_value()) {
+        return std::unexpected(digest.error());
+    }
+    const Toolchain::InstalledName& name = chosen.toolchain->name;
+    if ((*chosen.source != ChoiceSource::FixedProject) || ! fixed.has_value()) {
+        return firstLockOfInstalled(env, *host, name, *digest);
+    }
+    if (auto difference = whyNotTheFixedBuild(env, *host, *fixed, name, *digest); difference.has_value()) {
+        return std::unexpected(std::move(*difference));
+    }
+    return withDigest(*fixed, host->directoryName(), *digest);
 }
 
-std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const RuntimeEnvironment& env,
-                                                                           const std::string& named,
-                                                                           const std::optional<Project::LockedToolchain>& fixed)
+std::expected<std::string, Diagnostic> recordedDigest(const ToolchainInUse& toolchain)
+{
+    auto digest = toolchain.integrity.and_then(integrityDigest);
+    if (! digest.has_value()) {
+        return std::unexpected(describeNoDigestRecorded(toolchain.name.text()));
+    }
+    return std::move(*digest);
+}
+
+std::optional<Diagnostic> whyNotTheFixedBuild(const RuntimeEnvironment& env,
+                                              const Toolchain::HostEnvironment& host,
+                                              const Project::LockedToolchain& fixed,
+                                              const Toolchain::InstalledName& name,
+                                              const std::string& digest)
+{
+    const std::string hostName = host.directoryName();
+    const auto held = digestForHost(fixed, hostName);
+    if (! held.has_value() || (*held == digest)) {
+        return std::nullopt;
+    }
+    const DigestsByHost listed = digestsInSavedIndex(env, host, name);
+    const auto inIndex = listed.find(hostName);
+    const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == *held);
+    return describeNotTheLockedBuild(name.text(), digest, *held, canBeInstalled);
+}
+
+std::expected<Project::LockedToolchain, Diagnostic> newestToolchainToLock(const RuntimeEnvironment& env,
+                                                                          const std::string& named,
+                                                                          const std::optional<Project::LockedToolchain>& fixed)
 {
     const auto choice = Toolchain::parseToolchainChoice(named);
     if (! choice.has_value()) {
-        return std::unexpected(renderNotASpecifier(named, choice.error()));
+        return std::unexpected(describeNotASpecifier(named, choice.error()));
     }
     const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice);
     if (specifier == nullptr) {
@@ -189,16 +206,24 @@ std::expected<Project::LockedToolchain, std::string> newestToolchainToLock(const
     if (! scrapHome.has_value()) {
         return std::unexpected(scrapHome.error());
     }
+    const auto host = Toolchain::hostEnvironment();
+    if (! host.has_value()) {
+        return std::unexpected(describeNoToolchainForHost(ToolchainNamedIn::Project));
+    }
     const auto newest = Toolchain::findInstalledToolchainForHost(*scrapHome, *specifier);
     if (! newest.has_value()) {
-        return std::unexpected(renderInstalledToolchainFault(named, ToolchainNamedIn::Project, newest.error()));
+        return std::unexpected(describeInstalledToolchainFault(named, ToolchainNamedIn::Project, newest.error()));
     }
-    const auto locked = lockedInstalled(env, nullptr, ToolchainInUse{ .name = { .family = newest->family, .version = newest->version }, .integrity = newest->ingotIntegrity });
-    const auto host = Toolchain::hostEnvironment();
-    if (! locked.has_value() || ! fixed.has_value() || ! host.has_value()) {
+    const Toolchain::InstalledName name{ .family = newest->family, .version = newest->version };
+    const auto digest = recordedDigest(ToolchainInUse{ .name = name, .integrity = newest->ingotIntegrity });
+    if (! digest.has_value()) {
+        return std::unexpected(digest.error());
+    }
+    Project::LockedToolchain locked = firstLockOfInstalled(env, *host, name, *digest);
+    if (! fixed.has_value()) {
         return locked;
     }
-    return movedLock(*locked, *fixed, host->directoryName());
+    return movedLock(std::move(locked), *fixed, host->directoryName());
 }
 
 }  // namespace scrap::Command

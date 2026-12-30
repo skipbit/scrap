@@ -4,6 +4,7 @@
 #include "command/DependencyDiagnostic.h"
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/Diagnostic.h"
 #include "command/FixedToolchainInstall.h"
 #include "command/ProjectDependencies.h"
 #include "command/ProjectDiagnostic.h"
@@ -298,7 +299,7 @@ std::expected<ProjectCompiles, int> planProjectCompiles(const RuntimeEnvironment
     }
     auto toolchain = toolchainToLock(env, fixed->toolchain, *compiler);
     if (! toolchain.has_value()) {
-        std::cerr << toolchain.error();
+        std::cerr << renderAsError(toolchain.error());
         return std::unexpected(1);
     }
     std::cerr << compiler->announcement;

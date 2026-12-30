@@ -92,6 +92,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/RemoteListingTest.cpp
     unit/command/RemoteListingTextTest.cpp
     unit/command/StatusWarningTextTest.cpp
+    unit/command/DiagnosticTest.cpp
     unit/command/DisplayWidthTest.cpp
     unit/command/TextColumnsTest.cpp
     unit/command/Utf8Test.cpp

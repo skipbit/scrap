@@ -1,5 +1,6 @@
 #include "command/ToolchainListingFacts.h"
 
+#include "command/Diagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolchainDiagnostic.h"
 #include "command/ToolchainListing.h"
@@ -62,11 +63,11 @@ std::optional<NamedHere> readNamedHere(const RuntimeEnvironment& env, const std:
 
 }  // anonymous namespace
 
-std::expected<ListingFacts, std::string> readListingFacts(const RuntimeEnvironment& env, const std::filesystem::path& scrapHome)
+std::expected<ListingFacts, Diagnostic> readListingFacts(const RuntimeEnvironment& env, const std::filesystem::path& scrapHome)
 {
     auto installed = installedForHost(scrapHome);
     if (! installed.has_value()) {
-        return std::unexpected(renderCannotListToolchains(installed.error()));
+        return std::unexpected(describeCannotListToolchains(installed.error()));
     }
     auto systemCompiler = Toolchain::detectSystemCompiler(env.preferredCompiler, env.systemSearchPaths);
     if ((! systemCompiler.has_value()) && (! systemCompiler.error().requested.empty())) {

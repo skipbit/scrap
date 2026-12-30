@@ -1,5 +1,6 @@
 #pragma once
 
+#include "command/Diagnostic.h"
 #include "toolchain/GlobalConfigFile.h"
 #include "toolchain/InstalledToolchain.h"
 
@@ -14,12 +15,12 @@ namespace scrap::Command {
  * @brief Report @p text, given on the command line, as no specifier, for
  *        @p reason.
  */
-[[nodiscard]] std::string renderNotASpecifier(std::string_view text, std::string_view reason);
+[[nodiscard]] Diagnostic describeNotASpecifier(std::string_view text, std::string_view reason);
 
 /**
  * @brief Report @p text, given to install, as no specifier, for @p reason.
  */
-[[nodiscard]] std::string renderNotInstallable(std::string_view text, std::string_view reason);
+[[nodiscard]] Diagnostic describeNotInstallable(std::string_view text, std::string_view reason);
 
 /**
  * @brief Report SCRAP_TOOLCHAIN, holding @p value, as no specifier, for
@@ -31,7 +32,7 @@ namespace scrap::Command {
  * @brief Report that no toolchain @p specifier names is installed, with the
  *        command that installs it.
  */
-[[nodiscard]] std::string renderNotInstalled(std::string_view specifier);
+[[nodiscard]] Diagnostic describeNotInstalled(std::string_view specifier);
 
 /**
  * @brief Report that the installed toolchain @p specifier names cannot be
@@ -39,7 +40,7 @@ namespace scrap::Command {
  *        it again, or a hint to check permissions when looking at a path it
  *        needs was refused.
  */
-[[nodiscard]] std::string renderUnusableInstalled(std::string_view specifier, const Toolchain::UnusableInstalled& fault);
+[[nodiscard]] Diagnostic describeUnusableInstalled(std::string_view specifier, const Toolchain::UnusableInstalled& fault);
 
 /**
  * @brief Warn that an installed toolchain cannot be used, for the reason
@@ -61,7 +62,7 @@ namespace scrap::Command {
  * @brief Report that the installed toolchain @p name records no digest for
  *        scrap.lock to fix.
  */
-[[nodiscard]] std::string renderNoDigestRecorded(std::string_view name);
+[[nodiscard]] Diagnostic describeNoDigestRecorded(std::string_view name);
 
 /**
  * @brief Report that the installed toolchain @p name is another build than
@@ -73,7 +74,7 @@ namespace scrap::Command {
  * @param canBeInstalled Whether the saved copy of the index lists the one
  *                       scrap.lock fixes.
  */
-[[nodiscard]] std::string renderNotTheLockedBuild(std::string_view name, std::string_view installed, std::string_view locked, bool canBeInstalled);
+[[nodiscard]] Diagnostic describeNotTheLockedBuild(std::string_view name, std::string_view installed, std::string_view locked, bool canBeInstalled);
 
 /**
  * @brief Report that the toolchain @p name scrap.lock fixes is not installed,
@@ -106,19 +107,19 @@ enum class ToolchainNamedIn : std::uint8_t {
  * @brief Report that no toolchain is built for the host scrap runs on, to a
  *        command that does not choose what builds use.
  */
-[[nodiscard]] std::string renderNoToolchainForHost();
+[[nodiscard]] Diagnostic describeNoToolchainForHost();
 
 /**
  * @brief Report that no toolchain is built for the host scrap runs on, with
  *        how to choose the system's compiler where the toolchain was named
  *        (@p namedIn).
  */
-[[nodiscard]] std::string renderNoToolchainForHost(ToolchainNamedIn namedIn);
+[[nodiscard]] Diagnostic describeNoToolchainForHost(ToolchainNamedIn namedIn);
 
 /**
  * @brief Report that there is no directory to keep toolchains in.
  */
-[[nodiscard]] std::string renderNoScrapHome();
+[[nodiscard]] Diagnostic describeNoScrapHome();
 
 /**
  * @brief Report why the global default toolchain in @p file cannot be read
@@ -130,12 +131,12 @@ enum class ToolchainNamedIn : std::uint8_t {
  * @brief Report why no installed toolchain can be used for @p specifier,
  *        as the user wrote it where @p namedIn says.
  */
-[[nodiscard]] std::string renderInstalledToolchainFault(std::string_view specifier, ToolchainNamedIn namedIn, const Toolchain::InstalledToolchainFault& fault);
+[[nodiscard]] Diagnostic describeInstalledToolchainFault(std::string_view specifier, ToolchainNamedIn namedIn, const Toolchain::InstalledToolchainFault& fault);
 
 /**
  * @brief Report a directory of installed toolchains that cannot be listed.
  */
-[[nodiscard]] std::string renderCannotListToolchains(const Toolchain::CannotListToolchains& fault);
+[[nodiscard]] Diagnostic describeCannotListToolchains(const Toolchain::CannotListToolchains& fault);
 
 /**
  * @brief Report that the global default @p name is unselected, so no

@@ -4803,6 +4803,35 @@ TEST_F(CliE2ETest, FetchStopsWhenTheFixedToolchainCannotBeUsed)
 }
 
 /**
+ * A fetch stops, whatever SCRAP_TOOLCHAIN says, when the installed toolchain
+ * is not known to be the build scrap.lock fixes, with the error of the build
+ * it is run for.
+ */
+TEST_F(CliE2ETest, FetchStopsWhenTheInstalledToolchainIsNotTheFixedBuild)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    const std::string other = lockOf("gcc@15.2.0", "sha256:" + std::string(64, 'a'));
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", other);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto built = runScrap({ "build", "--offline" }, {}, hello, BuildTimeout);
+    auto fetched = runScrap({ "fetch" }, { "SCRAP_TOOLCHAIN=system" }, hello);
+    EXPECT_EQ(fetched.exitCode, 1);
+    EXPECT_TRUE(fetched.stderrText.starts_with("error: the installed toolchain 'gcc@15.2.0' is not the build scrap.lock fixes\n")) << fetched.stderrText;
+    EXPECT_EQ(fetched.stderrText, built.stderrText);
+    EXPECT_EQ(readFile("hello/scrap.lock"), other);
+
+    installToolchain("gcc", "15.2.0");
+    auto builtUnrecorded = runScrap({ "build", "--offline" }, {}, hello, BuildTimeout);
+    auto unrecorded = runScrap({ "fetch" }, {}, hello);
+    EXPECT_EQ(unrecorded.exitCode, 1);
+    EXPECT_TRUE(unrecorded.stderrText.starts_with("error: the installed toolchain 'gcc@15.2.0' has no digest recorded for scrap.lock to fix\n")) << unrecorded.stderrText;
+    EXPECT_EQ(unrecorded.stderrText, builtUnrecorded.stderrText);
+}
+
+/**
  * A fetch that installs the fixed toolchain adds the digest of this host that
  * scrap.lock lacks, so a locked build follows it.
  */
@@ -8407,7 +8436,7 @@ TEST_F(CliE2ETest, AddsADependencyOfAnotherAtItsCommit)
 TEST_F(CliE2ETest, KeepsTheLockedToolchainWhenDependenciesChange)
 {
     installWorkingToolchain("gcc", "15.2.0");
-    const std::string toolchain = "version = 1\n\n[toolchain]\nname = 'gcc@15.2.0'\n\n[toolchain.digest]\nlinux-x86_64 = 'sha256:" + std::string(64, 'a') + "'\n";
+    const std::string toolchain = lockOf("gcc@15.2.0", DigestOfInstalled);
     writeFile("local/scrap.toml", LocalManifest);
     writeFile("app/scrap.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[toolchain]\nname = \"gcc@15\"\n");
     writeFile("app/scrap.lock", toolchain);

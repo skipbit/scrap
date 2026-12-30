@@ -1,5 +1,6 @@
 #include "command/ToolchainUnselectCommandHandler.h"
 
+#include "command/Diagnostic.h"
 #include "command/InvocationContext.h"
 #include "command/ScrapHome.h"
 #include "command/ToolchainDiagnostic.h"
@@ -17,7 +18,7 @@ int ToolchainUnselectCommandHandler::execute(const InvocationContext& ctx)
 {
     const auto scrapHome = requireScrapHome(*ctx.env);
     if (! scrapHome.has_value()) {
-        std::cerr << scrapHome.error();
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const std::filesystem::path file = Toolchain::globalConfigFile(*scrapHome);
