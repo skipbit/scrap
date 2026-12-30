@@ -88,7 +88,11 @@ std::expected<FixedBuild, Diagnostic> lookForFixedBuild(const RuntimeEnvironment
     if (! installed.has_value()) {
         return FixedBuild::Missing;
     }
-    if (auto difference = whyNotTheFixedBuild(env, fixed, ToolchainInUse{ .name = name, .integrity = installed->ingotIntegrity }); difference.has_value()) {
+    const auto digest = recordedDigest(ToolchainInUse{ .name = name, .integrity = installed->ingotIntegrity });
+    if (! digest.has_value()) {
+        return std::unexpected(digest.error());
+    }
+    if (auto difference = whyNotTheFixedBuild(env, host, fixed, name, *digest); difference.has_value()) {
         return std::unexpected(std::move(*difference));
     }
     return FixedBuild::InPlace;
@@ -176,13 +180,15 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     }
     const std::string integrity = Toolchain::integrityOf(selected->ingot);
     const std::string listed = integrityDigest(integrity).value_or(integrity);
-    const auto kept = keptLock(*fixed.toolchain, environment->directoryName(), listed);
-    if (! kept.has_value()) {
-        std::cerr << renderIndexNotTheLockedBuild(name, listed, kept.error());
+    const std::string hostName = environment->directoryName();
+    const auto held = digestForHost(*fixed.toolchain, hostName);
+    if (held.has_value() && (*held != listed)) {
+        std::cerr << renderIndexNotTheLockedBuild(name, listed, *held);
         return std::unexpected(1);
     }
+    Project::LockedToolchain kept = withDigest(*fixed.toolchain, hostName, listed);
     Project::Lockfile after = fixed;
-    after.toolchain = *kept;
+    after.toolchain = kept;
     if (const auto checked = checkLocked(fixed, after, options); ! checked.has_value()) {
         return std::unexpected(checked.error());
     }
@@ -190,7 +196,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     if (! installIngotReporting(*scrapHome, *selected, *environment, bundle, Install::ToolchainInPlace::KeptWhenUsable, name, printableText(name))) {
         return std::unexpected(1);
     }
-    return *kept;
+    return kept;
 }
 
 }  // namespace scrap::Command

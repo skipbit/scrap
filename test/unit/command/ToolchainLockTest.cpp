@@ -1,8 +1,13 @@
 #include "command/ToolchainLock.h"
 
 #include "command/CompilerChoice.h"
+#include "command/Diagnostic.h"
 #include "command/RuntimeEnvironment.h"
+#include "command/ToolchainDiagnostic.h"
 #include "project/Lockfile.h"
+#include "toolchain/HostEnvironment.h"
+#include "toolchain/InstalledToolchain.h"
+#include "toolchain/ToolchainVersion.h"
 
 #include <gtest/gtest.h>
 
@@ -12,10 +17,19 @@
 
 using namespace scrap::Command;
 using scrap::Project::LockedToolchain;
+using scrap::Toolchain::HostEnvironment;
+using scrap::Toolchain::InstalledName;
+using scrap::Toolchain::ToolchainVersion;
 
 namespace {
 
 const std::string Host = "linux-x86_64";
+const HostEnvironment LinuxHost{ .platform = "linux", .arch = "x86_64" };
+
+InstalledName installedGcc()
+{
+    return InstalledName{ .family = "gcc", .version = ToolchainVersion::parse("15.2.0").value() };
+}
 
 /**
  * What toolchainToLock() makes of a build whose compiler came from @p source,
@@ -83,41 +97,82 @@ TEST(ToolchainLockTest, FirstLockWithNoIndexFixesTheInstalledDigestAlone)
  * A toolchain with no digest for this host gains the installed one, and its
  * other digests stay.
  */
-TEST(ToolchainLockTest, KeptLockAddsTheDigestOfAHostItLacks)
+TEST(ToolchainLockTest, WithDigestAddsTheDigestOfAHostItLacks)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { "darwin-aarch64", "sha256:mac" } } };
 
-    const auto kept = keptLock(fixed, Host, "sha256:installed");
+    const LockedToolchain kept = withDigest(fixed, Host, "sha256:installed");
 
-    ASSERT_TRUE(kept.has_value());
-    EXPECT_EQ(kept->name, "gcc@15.2.0");
-    EXPECT_EQ(kept->digests, (DigestsByHost{ { "darwin-aarch64", "sha256:mac" }, { Host, "sha256:installed" } }));
+    EXPECT_EQ(kept.name, "gcc@15.2.0");
+    EXPECT_EQ(kept.digests, (DigestsByHost{ { "darwin-aarch64", "sha256:mac" }, { Host, "sha256:installed" } }));
 }
 
 /**
- * The installed build that is the one fixed leaves the toolchain as it is.
+ * The digest the toolchain already holds for the host leaves it as it is.
  */
-TEST(ToolchainLockTest, KeptLockLeavesTheSameBuildAsItIs)
+TEST(ToolchainLockTest, WithDigestLeavesTheSameBuildAsItIs)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
 
-    const auto kept = keptLock(fixed, Host, "sha256:a");
-
-    ASSERT_TRUE(kept.has_value());
-    EXPECT_EQ(*kept, fixed);
+    EXPECT_EQ(withDigest(fixed, Host, "sha256:a"), fixed);
 }
 
 /**
- * Another build than the one fixed is an error that carries the digest fixed.
+ * The digest of an install is the one its record holds, also when it holds the
+ * SHA-256 alone.
  */
-TEST(ToolchainLockTest, KeptLockReturnsTheFixedDigestForAnotherBuild)
+TEST(ToolchainLockTest, RecordedDigestReadsTheRecordOfTheInstall)
+{
+    const std::string hex(64, 'a');
+
+    const auto digest = recordedDigest(ToolchainInUse{ .name = installedGcc(), .integrity = hex });
+
+    ASSERT_TRUE(digest.has_value());
+    EXPECT_EQ(*digest, "sha256:" + hex);
+}
+
+/**
+ * An install whose record holds no digest is reported.
+ */
+TEST(ToolchainLockTest, RecordedDigestReportsAnInstallWithoutOne)
+{
+    const auto digest = recordedDigest(ToolchainInUse{ .name = installedGcc(), .integrity = std::nullopt });
+
+    ASSERT_FALSE(digest.has_value());
+    EXPECT_EQ(renderDiagnostic(digest.error()), renderDiagnostic(describeNoDigestRecorded("gcc@15.2.0")));
+}
+
+/**
+ * The installed build that is the one fixed is taken.
+ */
+TEST(ToolchainLockTest, TakesTheBuildThatIsFixed)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
 
-    const auto kept = keptLock(fixed, Host, "sha256:b");
+    EXPECT_FALSE(whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a").has_value());
+}
 
-    ASSERT_FALSE(kept.has_value());
-    EXPECT_EQ(kept.error(), "sha256:a");
+/**
+ * Any build is taken when no digest is fixed for this host.
+ */
+TEST(ToolchainLockTest, TakesAnyBuildWhenTheHostHasNoDigest)
+{
+    const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { "darwin-aarch64", "sha256:mac" } } };
+
+    EXPECT_FALSE(whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a").has_value());
+}
+
+/**
+ * Another build than the one fixed is reported with both digests.
+ */
+TEST(ToolchainLockTest, ReportsAnotherBuildThanTheOneFixed)
+{
+    const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
+
+    const auto difference = whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:b");
+
+    ASSERT_TRUE(difference.has_value());
+    EXPECT_EQ(renderDiagnostic(*difference), renderDiagnostic(describeNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a", false)));
 }
 
 /**
