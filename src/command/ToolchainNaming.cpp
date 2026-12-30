@@ -1,6 +1,7 @@
 #include "command/ToolchainNaming.h"
 
 #include "command/DependencyDiagnostic.h"
+#include "command/Diagnostic.h"
 #include "command/ProjectDiagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolchainDiagnostic.h"
@@ -39,7 +40,7 @@ std::expected<NamedToolchain, std::string> parseNamed(std::string text, const Ch
         case ChoiceSource::Project:
         case ChoiceSource::FixedProject:
         case ChoiceSource::GlobalDefault:
-            return std::unexpected(renderNotASpecifier(text, choice.error()));
+            return std::unexpected(renderDiagnostic(describeNotASpecifier(text, choice.error())));
         }
         std::unreachable();
     }

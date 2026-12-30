@@ -1,5 +1,6 @@
 #include "command/ToolchainSelectCommandHandler.h"
 
+#include "command/Diagnostic.h"
 #include "command/InvocationContext.h"
 #include "command/SavedStatusWarning.h"
 #include "command/ScrapHome.h"
@@ -26,13 +27,13 @@ namespace {
  * What to keep as the global default for @p specifier: the newest
  * installed toolchain it names.
  */
-std::expected<Toolchain::InstalledToolchain, std::string> installedChoice(const std::filesystem::path& scrapHome,
-                                                                          const std::string& text,
-                                                                          const Toolchain::ToolchainSpecifier& specifier)
+std::expected<Toolchain::InstalledToolchain, Diagnostic> installedChoice(const std::filesystem::path& scrapHome,
+                                                                         const std::string& text,
+                                                                         const Toolchain::ToolchainSpecifier& specifier)
 {
     auto installed = Toolchain::findInstalledToolchainForHost(scrapHome, specifier);
     if (! installed.has_value()) {
-        return std::unexpected(renderInstalledToolchainFault(text, ToolchainNamedIn::CommandLine, installed.error()));
+        return std::unexpected(describeInstalledToolchainFault(text, ToolchainNamedIn::CommandLine, installed.error()));
     }
     return std::move(*installed);
 }
@@ -45,13 +46,13 @@ int ToolchainSelectCommandHandler::execute(const InvocationContext& ctx)
     const std::string text = ctx.options.positional.empty() ? std::string{} : ctx.options.positional.front();
     const auto choice = Toolchain::parseToolchainChoice(text);
     if (! choice.has_value()) {
-        std::cerr << renderNotASpecifier(text, choice.error());
+        std::cerr << renderDiagnostic(describeNotASpecifier(text, choice.error()));
         return 1;
     }
 
     const auto scrapHome = requireScrapHome(*ctx.env);
     if (! scrapHome.has_value()) {
-        std::cerr << scrapHome.error();
+        std::cerr << renderDiagnostic(scrapHome.error());
         return 1;
     }
 
@@ -59,7 +60,7 @@ int ToolchainSelectCommandHandler::execute(const InvocationContext& ctx)
     if (const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice)) {
         auto installed = installedChoice(*scrapHome, text, *specifier);
         if (! installed.has_value()) {
-            std::cerr << installed.error();
+            std::cerr << renderDiagnostic(installed.error());
             return 1;
         }
         toolchain = std::move(*installed);

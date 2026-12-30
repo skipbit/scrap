@@ -3,6 +3,7 @@
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
 #include "command/DependencyUpdateText.h"
+#include "command/Diagnostic.h"
 #include "command/ExitCode.h"
 #include "command/InvocationContext.h"
 #include "command/ParsedOptions.h"
@@ -38,7 +39,7 @@ int updateToolchain(const RuntimeEnvironment& env, const Project::LoadedProject&
     }
     auto newest = newestToolchainToLock(env, *named, before.toolchain);
     if (! newest.has_value()) {
-        std::cerr << newest.error();
+        std::cerr << renderDiagnostic(newest.error());
         return 1;
     }
     Project::Lockfile after = before;

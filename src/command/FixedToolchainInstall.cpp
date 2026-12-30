@@ -3,6 +3,7 @@
 #include "command/CompilerChoice.h"
 #include "command/DependencyOptions.h"
 #include "command/DependencyResolution.h"
+#include "command/Diagnostic.h"
 #include "command/IngotInstall.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/PrintableText.h"
@@ -39,14 +40,14 @@ namespace {
 /**
  * The version @p fixed holds, as a specifier of that version alone, when the
  * build is to use it and it is not installed in @p scrapHome for @p host, or
- * the error and hint lines for one that is installed and is not the build
- * @p fixed holds or cannot be used.
+ * what to report of one that is installed and is not the build @p fixed holds
+ * or cannot be used.
  */
-std::expected<std::optional<Toolchain::ToolchainSpecifier>, std::string> fixedToInstall(const RuntimeEnvironment& env,
-                                                                                        const std::optional<std::string>& named,
-                                                                                        const Project::LockedToolchain& fixed,
-                                                                                        const std::filesystem::path& scrapHome,
-                                                                                        const Toolchain::HostEnvironment& host)
+std::expected<std::optional<Toolchain::ToolchainSpecifier>, Diagnostic> fixedToInstall(const RuntimeEnvironment& env,
+                                                                                       const std::optional<std::string>& named,
+                                                                                       const Project::LockedToolchain& fixed,
+                                                                                       const std::filesystem::path& scrapHome,
+                                                                                       const Toolchain::HostEnvironment& host)
 {
     const auto toolchain = namedAboveGlobalDefault(env, ProjectToolchain{ .named = named, .fixed = fixed });
     if (! toolchain.has_value()) {
@@ -67,7 +68,7 @@ std::expected<std::optional<Toolchain::ToolchainSpecifier>, std::string> fixedTo
     const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, specifier->family, version->text(), host.directoryName());
     const auto record = Toolchain::usableInstallRecord(directory);
     if (! record.has_value()) {
-        return std::unexpected(renderUnusableInstalled(fixed.name, record.error()));
+        return std::unexpected(describeUnusableInstalled(fixed.name, record.error()));
     }
     const std::optional<Toolchain::InstallRecord>& installed = *record;
     if (! installed.has_value()) {
@@ -140,7 +141,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     const std::string& name = fixed.toolchain->name;
     const auto toInstall = fixedToInstall(choosing, named, *fixed.toolchain, *scrapHome, *environment);
     if (! toInstall.has_value()) {
-        std::cerr << toInstall.error();
+        std::cerr << renderDiagnostic(toInstall.error());
         return std::unexpected(1);
     }
     const std::optional<Toolchain::ToolchainSpecifier>& specifier = *toInstall;

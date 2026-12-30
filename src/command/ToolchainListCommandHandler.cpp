@@ -1,5 +1,6 @@
 #include "command/ToolchainListCommandHandler.h"
 
+#include "command/Diagnostic.h"
 #include "command/InstallingHostOfScrap.h"
 #include "command/InvocationContext.h"
 #include "command/ParsedOptions.h"
@@ -39,7 +40,7 @@ void warnOfUnchecked(const std::filesystem::path& scrapHome, const Toolchain::Ho
     for (const Toolchain::InstalledName& each : installed) {
         const auto directory = Toolchain::toolchainDirectory(scrapHome, each.family, each.version.text(), environment.directoryName());
         if (const auto fault = Toolchain::whyRecordCannotBeChecked(directory); fault.has_value()) {
-            std::cerr << asWarning(renderUnusableInstalled(each.text(), *fault));
+            std::cerr << renderAsWarning(describeUnusableInstalled(each.text(), *fault));
         }
     }
 }
@@ -48,7 +49,7 @@ int listInstalled(const RuntimeEnvironment& env, const std::filesystem::path& sc
 {
     auto facts = readListingFacts(env, scrapHome);
     if (! facts.has_value()) {
-        std::cerr << facts.error();
+        std::cerr << renderDiagnostic(facts.error());
         return 1;
     }
     const ToolchainListing listing = listToolchains(*facts);
@@ -76,7 +77,7 @@ int listRemote(const RuntimeEnvironment& env, const std::filesystem::path& scrap
 {
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderNoToolchainForHost();
+        std::cerr << renderDiagnostic(describeNoToolchainForHost());
         return 1;
     }
     const Toolchain::InstallingHost host = installingHostOfScrap(*environment);
@@ -92,7 +93,7 @@ int listRemote(const RuntimeEnvironment& env, const std::filesystem::path& scrap
     }
     const auto installed = Toolchain::listInstalledToolchains(scrapHome, *environment);
     if (! installed.has_value()) {
-        std::cerr << renderCannotListToolchains(installed.error());
+        std::cerr << renderDiagnostic(describeCannotListToolchains(installed.error()));
         return 1;
     }
     const auto listed = listRemoteToolchains(copy->index, *installed, host);
@@ -123,7 +124,7 @@ int ToolchainListCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        std::cerr << scrapHome.error();
+        std::cerr << renderDiagnostic(scrapHome.error());
         return 1;
     }
     return remote ? listRemote(env, *scrapHome, all) : listInstalled(env, *scrapHome);

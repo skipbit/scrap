@@ -1,5 +1,6 @@
 #include "command/ToolchainDiagnostic.h"
 
+#include "command/Diagnostic.h"
 #include "toolchain/GlobalConfigFile.h"
 #include "toolchain/InstalledToolchain.h"
 
@@ -47,7 +48,7 @@ TEST(ToolchainDiagnosticTest, RendersAnIndexThatListsAnotherBuild)
  */
 TEST(ToolchainDiagnosticTest, RendersNoScrapHome)
 {
-    EXPECT_EQ(renderNoScrapHome(),
+    EXPECT_EQ(renderDiagnostic(describeNoScrapHome()),
               "error: cannot tell where to keep toolchains: SCRAP_HOME and HOME are both unset\n"
               "hint: set SCRAP_HOME to the directory to keep them in, and run the command again\n");
 }
@@ -94,17 +95,17 @@ TEST(ToolchainDiagnosticTest, RendersAConfigFileThatCannotBeWritten)
  */
 TEST(ToolchainDiagnosticTest, RendersWhyNoInstalledToolchainCanBeUsed)
 {
-    EXPECT_EQ(renderInstalledToolchainFault("gcc@15", ToolchainNamedIn::Variable, NoToolchainForHost{}), renderNoToolchainForHost(ToolchainNamedIn::Variable));
-    EXPECT_EQ(renderInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, UnusableInstalled{ .reason = "its record is broken", .inaccessible = false }),
+    EXPECT_EQ(renderDiagnostic(describeInstalledToolchainFault("gcc@15", ToolchainNamedIn::Variable, NoToolchainForHost{})), renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::Variable)));
+    EXPECT_EQ(renderDiagnostic(describeInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, UnusableInstalled{ .reason = "its record is broken", .inaccessible = false })),
               "error: cannot use the installed toolchain: its record is broken\n"
               "hint: run 'scrap toolchain install --force gcc@15'\n");
-    EXPECT_EQ(renderInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, UnusableInstalled{ .reason = "its compiler cannot be checked", .inaccessible = true }),
+    EXPECT_EQ(renderDiagnostic(describeInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, UnusableInstalled{ .reason = "its compiler cannot be checked", .inaccessible = true })),
               "error: cannot use the installed toolchain: its compiler cannot be checked\n" + PermissionLine);
-    EXPECT_EQ(renderInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, NotInstalled{}),
+    EXPECT_EQ(renderDiagnostic(describeInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, NotInstalled{})),
               "error: toolchain 'gcc@15' is not installed\n"
               "hint: run 'scrap toolchain install gcc@15'\n");
     const std::error_code denied = std::make_error_code(std::errc::permission_denied);
-    EXPECT_EQ(renderInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, CannotListToolchains{ .directory = "/home/me/.scrap/toolchains/gcc", .code = denied }),
+    EXPECT_EQ(renderDiagnostic(describeInstalledToolchainFault("gcc@15", ToolchainNamedIn::CommandLine, CannotListToolchains{ .directory = "/home/me/.scrap/toolchains/gcc", .code = denied })),
               "error: cannot list '/home/me/.scrap/toolchains/gcc': " + denied.message() + "\n" + PermissionLine);
 }
 
@@ -207,12 +208,12 @@ TEST(ToolchainDiagnosticTest, RendersAHostWithoutToolchainsByWhereTheToolchainWa
 {
     const std::string error = "error: no toolchain is built for this host\n";
     const std::string selectSystem = "hint: run 'scrap toolchain select system' to use the compiler found on the system\n";
-    EXPECT_EQ(renderNoToolchainForHost(), error);
-    EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::CommandLine), error + selectSystem);
-    EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::GlobalDefault), error + selectSystem);
-    EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::Variable),
+    EXPECT_EQ(renderDiagnostic(describeNoToolchainForHost()), error);
+    EXPECT_EQ(renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::CommandLine)), error + selectSystem);
+    EXPECT_EQ(renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::GlobalDefault)), error + selectSystem);
+    EXPECT_EQ(renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::Variable)),
               error + "hint: set SCRAP_TOOLCHAIN to system, or unset it, to use the compiler found on the system\n");
-    EXPECT_EQ(renderNoToolchainForHost(ToolchainNamedIn::Project),
+    EXPECT_EQ(renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::Project)),
               error + "hint: set name under [toolchain] in scrap.toml to \"system\" to use the compiler found on the system\n");
 }
 
@@ -228,9 +229,9 @@ TEST(ToolchainDiagnosticTest, CutsALongValueThatIsNoSpecifier)
     EXPECT_EQ(renderToolchainVariableNotASpecifier(cut, "its family is too long"),
               "error: SCRAP_TOOLCHAIN holds '" + kept + "...', which is not a toolchain specifier: its family is too long\n"
                                                         "hint: set it to <family>[@<version>], such as 'gcc@15', or to system, or unset it\n");
-    EXPECT_EQ(renderNotASpecifier(cut, "its family is too long"),
+    EXPECT_EQ(renderDiagnostic(describeNotASpecifier(cut, "its family is too long")),
               "error: '" + kept + "...' is not a toolchain specifier: its family is too long\n"
                                   "hint: write it as <family>[@<version>], such as 'gcc@15', or as system\n");
-    EXPECT_EQ(renderNotASpecifier(kept, "its family is too long").substr(0, 72), "error: '" + kept);
-    EXPECT_EQ(renderNotASpecifier("gcc@\xef\xbc\x91", "its version is not numbers joined by dots").substr(0, 16), "error: 'gcc@\xef\xbc\x91'");
+    EXPECT_EQ(renderDiagnostic(describeNotASpecifier(kept, "its family is too long")).substr(0, 72), "error: '" + kept);
+    EXPECT_EQ(renderDiagnostic(describeNotASpecifier("gcc@\xef\xbc\x91", "its version is not numbers joined by dots")).substr(0, 16), "error: 'gcc@\xef\xbc\x91'");
 }

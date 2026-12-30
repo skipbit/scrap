@@ -1,11 +1,11 @@
 #pragma once
 
+#include "command/Diagnostic.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/ToolchainListing.h"
 
 #include <expected>
 #include <filesystem>
-#include <string>
 
 namespace scrap::Command {
 
@@ -17,9 +17,9 @@ namespace scrap::Command {
  * the rest is read. On a host no toolchain is built for, none is
  * installed.
  *
- * @return The facts, or the error lines when the installed toolchains
+ * @return The facts, or what to report when the installed toolchains
  *         below @p scrapHome cannot be listed.
  */
-[[nodiscard]] std::expected<ListingFacts, std::string> readListingFacts(const RuntimeEnvironment& env, const std::filesystem::path& scrapHome);
+[[nodiscard]] std::expected<ListingFacts, Diagnostic> readListingFacts(const RuntimeEnvironment& env, const std::filesystem::path& scrapHome);
 
 }  // namespace scrap::Command
