@@ -10,10 +10,10 @@ using namespace scrap::Command;
  */
 TEST(DiagnosticTest, RendersEachTextOnALineOfItsOwn)
 {
-    const Diagnostic diagnostic{ .error = "it failed", .notes = { "one", "two" }, .hints = { "try this", "or that" } };
+    const Diagnostic diagnostic{ .message = "it failed", .notes = { "one", "two" }, .hints = { "try this", "or that" } };
 
-    EXPECT_EQ(renderDiagnostic(diagnostic), "error: it failed\nnote: one\nnote: two\nhint: try this\nhint: or that\n");
-    EXPECT_EQ(renderDiagnostic(Diagnostic{ .error = "it failed", .notes = {}, .hints = {} }), "error: it failed\n");
+    EXPECT_EQ(renderAsError(diagnostic), "error: it failed\nnote: one\nnote: two\nhint: try this\nhint: or that\n");
+    EXPECT_EQ(renderAsError(Diagnostic{ .message = "it failed", .notes = {}, .hints = {} }), "error: it failed\n");
 }
 
 /**
@@ -22,5 +22,5 @@ TEST(DiagnosticTest, RendersEachTextOnALineOfItsOwn)
  */
 TEST(DiagnosticTest, RendersAWarning)
 {
-    EXPECT_EQ(renderAsWarning(Diagnostic{ .error = "it says error: no", .notes = {}, .hints = { "try this" } }), "warning: it says error: no\nhint: try this\n");
+    EXPECT_EQ(renderAsWarning(Diagnostic{ .message = "it says error: no", .notes = {}, .hints = { "try this" } }), "warning: it says error: no\nhint: try this\n");
 }

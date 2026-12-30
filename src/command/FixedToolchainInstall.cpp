@@ -161,7 +161,7 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     }
     const auto found = lookForFixedBuild(env, *fixed.toolchain, *toolchain, *scrapHome, *environment);
     if (! found.has_value()) {
-        std::cerr << renderDiagnostic(found.error());
+        std::cerr << renderAsError(found.error());
         return std::unexpected(1);
     }
     if (*found == FixedBuild::InPlace) {

@@ -26,12 +26,12 @@ constexpr std::string_view SpecifierShape = "<family>[@<version>], such as 'gcc@
  */
 Diagnostic notASpecifier(std::string_view text, std::string_view reason, std::string_view ending)
 {
-    std::string error = "'" + printableTypedEcho(text) + "' is not a toolchain specifier: ";
-    error += reason;
+    std::string message = "'" + printableTypedEcho(text) + "' is not a toolchain specifier: ";
+    message += reason;
     std::string hint = "write it as ";
     hint += SpecifierShape;
     hint += ending;
-    return { .error = std::move(error), .notes = {}, .hints = { std::move(hint) } };
+    return { .message = std::move(message), .notes = {}, .hints = { std::move(hint) } };
 }
 
 /**
@@ -122,7 +122,7 @@ std::string renderNoLanguageCompilerWithInstalled(const std::string_view languag
  */
 Diagnostic unusableInstalled(const Toolchain::UnusableInstalled& fault)
 {
-    Diagnostic diagnostic{ .error = "cannot use the installed toolchain: " + printableText(fault.reason), .notes = {}, .hints = {} };
+    Diagnostic diagnostic{ .message = "cannot use the installed toolchain: " + printableText(fault.reason), .notes = {}, .hints = {} };
     if (fault.inaccessible) {
         diagnostic.hints.emplace_back(PermissionAdvice);
     }
@@ -153,7 +153,7 @@ std::string_view howToUseTheSystemCompiler(const ToolchainNamedIn namedIn)
 
 Diagnostic describeCannotListToolchains(const Toolchain::CannotListToolchains& fault)
 {
-    return { .error = "cannot list '" + printablePath(fault.directory) + "': " + fault.code.message(), .notes = {}, .hints = { std::string{ PermissionAdvice } } };
+    return { .message = "cannot list '" + printablePath(fault.directory) + "': " + fault.code.message(), .notes = {}, .hints = { std::string{ PermissionAdvice } } };
 }
 
 Diagnostic describeNotASpecifier(std::string_view text, std::string_view reason)
@@ -179,7 +179,7 @@ std::string renderToolchainVariableNotASpecifier(std::string_view value, std::st
 Diagnostic describeNotInstalled(std::string_view specifier)
 {
     const std::string shown = printableText(specifier);
-    return { .error = "toolchain '" + shown + "' is not installed", .notes = {}, .hints = { "run 'scrap toolchain install " + shown + "'" } };
+    return { .message = "toolchain '" + shown + "' is not installed", .notes = {}, .hints = { "run 'scrap toolchain install " + shown + "'" } };
 }
 
 Diagnostic describeUnusableInstalled(std::string_view specifier, const Toolchain::UnusableInstalled& fault)
@@ -208,7 +208,7 @@ std::string renderNoCCompilerRecorded(std::string_view specifier, std::string_vi
 Diagnostic describeNoDigestRecorded(const std::string_view name)
 {
     const std::string shown = printableText(name);
-    return { .error = "the installed toolchain '" + shown + "' has no digest recorded for scrap.lock to fix",
+    return { .message = "the installed toolchain '" + shown + "' has no digest recorded for scrap.lock to fix",
              .notes = {},
              .hints = { "run 'scrap toolchain install --force " + shown + "' to install it again" } };
 }
@@ -235,14 +235,14 @@ Diagnostic describeNotTheLockedBuild(const std::string_view name, const std::str
     const std::string shown = printableText(name);
     std::string hint = canBeInstalled ? "run 'scrap toolchain install --force " + shown + "' to install the one scrap.lock fixes"
                                       : "run 'scrap update --toolchain' to move scrap.lock to the newest installed version scrap.toml names, or 'scrap toolchain update' first if scrap.lock is newer than the saved index";
-    return { .error = "the installed toolchain '" + shown + "' is not the build scrap.lock fixes",
+    return { .message = "the installed toolchain '" + shown + "' is not the build scrap.lock fixes",
              .notes = { "scrap.lock fixes " + printableText(locked), printableText(installed) + " is installed" },
              .hints = { std::move(hint) } };
 }
 
 Diagnostic describeNoToolchainForHost()
 {
-    return { .error = "no toolchain is built for this host", .notes = {}, .hints = {} };
+    return { .message = "no toolchain is built for this host", .notes = {}, .hints = {} };
 }
 
 Diagnostic describeNoToolchainForHost(const ToolchainNamedIn namedIn)
@@ -261,7 +261,7 @@ Diagnostic describeInstalledToolchainFault(const std::string_view specifier, con
 
 Diagnostic describeNoScrapHome()
 {
-    return { .error = "cannot tell where to keep toolchains: SCRAP_HOME and HOME are both unset",
+    return { .message = "cannot tell where to keep toolchains: SCRAP_HOME and HOME are both unset",
              .notes = {},
              .hints = { "set SCRAP_HOME to the directory to keep them in, and run the command again" } };
 }

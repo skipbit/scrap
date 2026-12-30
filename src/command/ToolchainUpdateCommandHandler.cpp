@@ -28,12 +28,12 @@ int ToolchainUpdateCommandHandler::execute(const InvocationContext& ctx)
     const RuntimeEnvironment& env = *ctx.env;
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        std::cerr << renderDiagnostic(scrapHome.error());
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderDiagnostic(describeNoToolchainForHost());
+        std::cerr << renderAsError(describeNoToolchainForHost());
         return 1;
     }
 

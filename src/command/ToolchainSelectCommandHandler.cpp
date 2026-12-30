@@ -46,13 +46,13 @@ int ToolchainSelectCommandHandler::execute(const InvocationContext& ctx)
     const std::string text = ctx.options.positional.empty() ? std::string{} : ctx.options.positional.front();
     const auto choice = Toolchain::parseToolchainChoice(text);
     if (! choice.has_value()) {
-        std::cerr << renderDiagnostic(describeNotASpecifier(text, choice.error()));
+        std::cerr << renderAsError(describeNotASpecifier(text, choice.error()));
         return 1;
     }
 
     const auto scrapHome = requireScrapHome(*ctx.env);
     if (! scrapHome.has_value()) {
-        std::cerr << renderDiagnostic(scrapHome.error());
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
 
@@ -60,7 +60,7 @@ int ToolchainSelectCommandHandler::execute(const InvocationContext& ctx)
     if (const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice)) {
         auto installed = installedChoice(*scrapHome, text, *specifier);
         if (! installed.has_value()) {
-            std::cerr << renderDiagnostic(installed.error());
+            std::cerr << renderAsError(installed.error());
             return 1;
         }
         toolchain = std::move(*installed);

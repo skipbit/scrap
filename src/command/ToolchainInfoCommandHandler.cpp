@@ -78,7 +78,7 @@ int tellSystem(const RuntimeEnvironment& env, const std::filesystem::path& scrap
     }
     auto selection = selectionHere(env, scrapHome, "system");
     if (! selection.has_value()) {
-        std::cerr << renderDiagnostic(selection.error());
+        std::cerr << renderAsError(selection.error());
         return 1;
     }
     std::cout << renderToolchainDetails(SystemDetails{ .compiler = std::move(*compiler), .selection = *selection });
@@ -89,17 +89,17 @@ int tellInstalled(const RuntimeEnvironment& env, const std::filesystem::path& sc
 {
     auto record = Toolchain::usableInstallRecord(installed.directory);
     if (! record.has_value()) {
-        std::cerr << renderDiagnostic(describeUnusableInstalled(text, record.error()));
+        std::cerr << renderAsError(describeUnusableInstalled(text, record.error()));
         return 1;
     }
     std::optional<Toolchain::InstallRecord>& held = *record;
     if (! held.has_value()) {
-        std::cerr << renderDiagnostic(describeNotInstalled(text));
+        std::cerr << renderAsError(describeNotInstalled(text));
         return 1;
     }
     auto selection = selectionHere(env, scrapHome, installed.name());
     if (! selection.has_value()) {
-        std::cerr << renderDiagnostic(selection.error());
+        std::cerr << renderAsError(selection.error());
         return 1;
     }
     const InstalledDetails details{ .name = installed.name(), .directory = installed.directory, .record = std::move(*held), .selection = *selection };
@@ -137,7 +137,7 @@ int tellIndexed(const RuntimeEnvironment& env,
     }
     const auto facts = readListingFacts(env, scrapHome);
     if (! facts.has_value()) {
-        std::cerr << renderDiagnostic(facts.error());
+        std::cerr << renderAsError(facts.error());
         return 1;
     }
     const std::string name = found->toolchain.text();
@@ -158,12 +158,12 @@ int ToolchainInfoCommandHandler::execute(const InvocationContext& ctx)
     const std::string text = ctx.options.positional.empty() ? std::string{} : ctx.options.positional.front();
     const auto choice = Toolchain::parseToolchainChoice(text);
     if (! choice.has_value()) {
-        std::cerr << renderDiagnostic(describeNotASpecifier(text, choice.error()));
+        std::cerr << renderAsError(describeNotASpecifier(text, choice.error()));
         return 1;
     }
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        std::cerr << renderDiagnostic(scrapHome.error());
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice);
@@ -172,13 +172,13 @@ int ToolchainInfoCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderDiagnostic(describeNoToolchainForHost());
+        std::cerr << renderAsError(describeNoToolchainForHost());
         return 1;
     }
 
     const auto installed = Toolchain::findInstalledToolchain(*scrapHome, *environment, *specifier);
     if (! installed.has_value()) {
-        std::cerr << renderDiagnostic(describeInstalledToolchainFault(text, ToolchainNamedIn::CommandLine, installed.error()));
+        std::cerr << renderAsError(describeInstalledToolchainFault(text, ToolchainNamedIn::CommandLine, installed.error()));
         return 1;
     }
     if (const std::optional<Toolchain::InstalledToolchain>& found = *installed; found.has_value()) {

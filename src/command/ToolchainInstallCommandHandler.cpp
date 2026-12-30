@@ -171,7 +171,7 @@ bool bringIn(const std::filesystem::path& scrapHome,
     if (! replace) {
         auto read = Toolchain::usableInstallRecord(directory);
         if (! read.has_value()) {
-            std::cerr << renderDiagnostic(describeUnusableInstalled(text, read.error()));
+            std::cerr << renderAsError(describeUnusableInstalled(text, read.error()));
             return false;
         }
         installed = std::move(*read);
@@ -192,13 +192,13 @@ int ToolchainInstallCommandHandler::execute(const InvocationContext& ctx)
     const std::string text = ctx.options.positional.empty() ? std::string{} : ctx.options.positional.front();
     const auto specifier = specifierToInstall(text);
     if (! specifier.has_value()) {
-        std::cerr << renderDiagnostic(specifier.error());
+        std::cerr << renderAsError(specifier.error());
         return 1;
     }
 
     const auto scrapHome = requireScrapHome(*ctx.env);
     if (! scrapHome.has_value()) {
-        std::cerr << renderDiagnostic(scrapHome.error());
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const std::filesystem::path configFile = Toolchain::globalConfigFile(*scrapHome);
@@ -209,7 +209,7 @@ int ToolchainInstallCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto environment = Toolchain::hostEnvironment();
     if (! environment.has_value()) {
-        std::cerr << renderDiagnostic(describeNoToolchainForHost(ToolchainNamedIn::CommandLine));
+        std::cerr << renderAsError(describeNoToolchainForHost(ToolchainNamedIn::CommandLine));
         return 1;
     }
 

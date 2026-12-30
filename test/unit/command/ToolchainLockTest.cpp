@@ -139,7 +139,7 @@ TEST(ToolchainLockTest, RecordedDigestReportsAnInstallWithoutOne)
     const auto digest = recordedDigest(ToolchainInUse{ .name = installedGcc(), .integrity = std::nullopt });
 
     ASSERT_FALSE(digest.has_value());
-    EXPECT_EQ(renderDiagnostic(digest.error()), renderDiagnostic(describeNoDigestRecorded("gcc@15.2.0")));
+    EXPECT_EQ(renderAsError(digest.error()), renderAsError(describeNoDigestRecorded("gcc@15.2.0")));
 }
 
 /**
@@ -172,7 +172,7 @@ TEST(ToolchainLockTest, ReportsAnotherBuildThanTheOneFixed)
     const auto difference = whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:b");
 
     ASSERT_TRUE(difference.has_value());
-    EXPECT_EQ(renderDiagnostic(*difference), renderDiagnostic(describeNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a", false)));
+    EXPECT_EQ(renderAsError(*difference), renderAsError(describeNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a", false)));
 }
 
 /**

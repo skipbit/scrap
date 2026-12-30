@@ -24,7 +24,7 @@ std::string line(const std::string_view word, const std::string_view text)
  */
 std::string render(const std::string_view severity, const Diagnostic& diagnostic)
 {
-    std::string rendered = line(severity, diagnostic.error);
+    std::string rendered = line(severity, diagnostic.message);
     for (const std::string& note : diagnostic.notes) {
         rendered += line("note", note);
     }
@@ -36,7 +36,7 @@ std::string render(const std::string_view severity, const Diagnostic& diagnostic
 
 }  // anonymous namespace
 
-std::string renderDiagnostic(const Diagnostic& diagnostic)
+std::string renderAsError(const Diagnostic& diagnostic)
 {
     return render("error", diagnostic);
 }

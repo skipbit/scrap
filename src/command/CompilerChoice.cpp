@@ -175,18 +175,18 @@ std::expected<ChosenCompiler, std::string> installedCompiler(const RuntimeEnviro
 {
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        return std::unexpected(renderDiagnostic(scrapHome.error()));
+        return std::unexpected(renderAsError(scrapHome.error()));
     }
     auto found = Toolchain::findInstalledToolchainForHost(*scrapHome, specifier);
     if (! found.has_value()) {
-        return std::unexpected(renderDiagnostic(describeInstalledToolchainFault(named.text, namedIn(named.source), found.error())));
+        return std::unexpected(renderAsError(describeInstalledToolchainFault(named.text, namedIn(named.source), found.error())));
     }
     std::optional<std::filesystem::path> cCompiler;
     if (cSources == CSources::Present) {
         auto usable = Toolchain::usableCCompiler(*found);
         if (! usable.has_value()) {
             const Toolchain::UnusableCCompiler& unusable = usable.error();
-            return std::unexpected(unusable.named ? renderDiagnostic(describeUnusableInstalled(found->name(), Toolchain::UnusableInstalled{ .reason = unusable.reason, .inaccessible = unusable.inaccessible })) : renderNoCCompilerRecorded(found->name(), unusable.reason));
+            return std::unexpected(unusable.named ? renderAsError(describeUnusableInstalled(found->name(), Toolchain::UnusableInstalled{ .reason = unusable.reason, .inaccessible = unusable.inaccessible })) : renderNoCCompilerRecorded(found->name(), unusable.reason));
         }
         cCompiler = std::move(*usable);
     }

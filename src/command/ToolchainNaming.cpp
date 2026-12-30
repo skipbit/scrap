@@ -40,7 +40,7 @@ std::expected<NamedToolchain, std::string> parseNamed(std::string text, const Ch
         case ChoiceSource::Project:
         case ChoiceSource::FixedProject:
         case ChoiceSource::GlobalDefault:
-            return std::unexpected(renderDiagnostic(describeNotASpecifier(text, choice.error())));
+            return std::unexpected(renderAsError(describeNotASpecifier(text, choice.error())));
         }
         std::unreachable();
     }

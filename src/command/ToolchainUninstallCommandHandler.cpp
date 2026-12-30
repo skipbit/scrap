@@ -86,7 +86,7 @@ std::expected<ToUninstall, std::string> oneToUninstall(const std::filesystem::pa
 {
     auto installed = Toolchain::listInstalledToolchains(scrapHome, host);
     if (! installed.has_value()) {
-        return std::unexpected(renderDiagnostic(describeCannotListToolchains(installed.error())));
+        return std::unexpected(renderAsError(describeCannotListToolchains(installed.error())));
     }
     const auto named = Toolchain::namedBy(*installed, specifier);
     if (named.empty()) {
@@ -141,7 +141,7 @@ int ToolchainUninstallCommandHandler::execute(const InvocationContext& ctx)
     const std::string text = ctx.options.positional.empty() ? std::string{} : ctx.options.positional.front();
     const auto choice = Toolchain::parseToolchainChoice(text);
     if (! choice.has_value()) {
-        std::cerr << renderDiagnostic(describeNotASpecifier(text, choice.error()));
+        std::cerr << renderAsError(describeNotASpecifier(text, choice.error()));
         return 1;
     }
     const auto* specifier = std::get_if<Toolchain::ToolchainSpecifier>(&*choice);
@@ -151,12 +151,12 @@ int ToolchainUninstallCommandHandler::execute(const InvocationContext& ctx)
     }
     const auto scrapHome = requireScrapHome(env);
     if (! scrapHome.has_value()) {
-        std::cerr << renderDiagnostic(scrapHome.error());
+        std::cerr << renderAsError(scrapHome.error());
         return 1;
     }
     const auto host = Toolchain::hostEnvironment();
     if (! host.has_value()) {
-        std::cerr << renderDiagnostic(describeNoToolchainForHost());
+        std::cerr << renderAsError(describeNoToolchainForHost());
         return 1;
     }
     const auto globalDefault = namedGlobalDefault(env);
