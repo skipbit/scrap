@@ -26,6 +26,8 @@
 #include "toolchain/ToolchainSpecifier.h"
 #include "toolchain/ToolchainVersion.h"
 
+#include <cstdint>
+#include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -38,16 +40,10 @@ namespace scrap::Command {
 namespace {
 
 /**
- * The version @p fixed holds, as a specifier of that version alone, when the
- * build is to use it and it is not installed in @p scrapHome for @p host, or
- * what to report of one that is installed and is not the build @p fixed holds
- * or cannot be used.
+ * The toolchain @p fixed holds, when the build is to use it: @p named names
+ * it, and the environment names no other.
  */
-std::expected<std::optional<Toolchain::ToolchainSpecifier>, Diagnostic> fixedToInstall(const RuntimeEnvironment& env,
-                                                                                       const std::optional<std::string>& named,
-                                                                                       const Project::LockedToolchain& fixed,
-                                                                                       const std::filesystem::path& scrapHome,
-                                                                                       const Toolchain::HostEnvironment& host)
+std::optional<Toolchain::InstalledName> fixedInUse(const RuntimeEnvironment& env, const std::string& named, const Project::LockedToolchain& fixed)
 {
     const auto toolchain = namedAboveGlobalDefault(env, ProjectToolchain{ .named = named, .fixed = fixed });
     if (! toolchain.has_value()) {
@@ -61,24 +57,41 @@ std::expected<std::optional<Toolchain::ToolchainSpecifier>, Diagnostic> fixedToI
     if (specifier == nullptr) {
         return std::nullopt;
     }
-    const std::optional<Toolchain::ToolchainVersion>& version = specifier->version;
-    if (! version.has_value()) {
-        return std::nullopt;
-    }
-    const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, specifier->family, version->text(), host.directoryName());
+    return specifier->version.transform([specifier](const Toolchain::ToolchainVersion& version) {
+        return Toolchain::InstalledName{ .family = specifier->family, .version = version };
+    });
+}
+
+/// Whether the build scrap.lock fixes is installed.
+enum class FixedBuild : std::uint8_t {
+    Missing,  ///< No build of the version is installed.
+    InPlace   ///< It is installed and can be used.
+};
+
+/**
+ * Whether the build @p fixed holds of the toolchain @p name is installed in
+ * @p scrapHome for @p host, or what to report of one that is installed and is
+ * another build or cannot be used.
+ */
+std::expected<FixedBuild, Diagnostic> lookForFixedBuild(const RuntimeEnvironment& env,
+                                                        const Project::LockedToolchain& fixed,
+                                                        const Toolchain::InstalledName& name,
+                                                        const std::filesystem::path& scrapHome,
+                                                        const Toolchain::HostEnvironment& host)
+{
+    const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, name.family, name.version.text(), host.directoryName());
     const auto record = Toolchain::usableInstallRecord(directory);
     if (! record.has_value()) {
         return std::unexpected(describeUnusableInstalled(fixed.name, record.error()));
     }
     const std::optional<Toolchain::InstallRecord>& installed = *record;
     if (! installed.has_value()) {
-        return *specifier;
+        return FixedBuild::Missing;
     }
-    const ToolchainInUse inPlace{ .name = { .family = specifier->family, .version = *version }, .integrity = installed->ingotIntegrity };
-    if (auto difference = whyNotTheFixedBuild(env, fixed, inPlace); difference.has_value()) {
+    if (auto difference = whyNotTheFixedBuild(env, fixed, ToolchainInUse{ .name = name, .integrity = installed->ingotIntegrity }); difference.has_value()) {
         return std::unexpected(std::move(*difference));
     }
-    return std::nullopt;
+    return FixedBuild::InPlace;
 }
 
 /**
@@ -96,15 +109,15 @@ std::optional<Toolchain::IngotSelectionFault> barrierToNamed(const Toolchain::To
 }
 
 /**
- * The ingot of @p specifier the toolchain index, fetched again, offers for
- * @p host. Reports why it offers none, calling the toolchain @p name and what
- * scrap.toml names @p named.
+ * The ingot of exactly @p toolchain the toolchain index, fetched again, offers
+ * for @p host. Reports why it offers none, calling the toolchain @p name and
+ * what scrap.toml names @p named.
  */
 std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnvironment& env,
                                                             const std::filesystem::path& scrapHome,
                                                             const Toolchain::InstallingHost& host,
                                                             const std::optional<std::filesystem::path>& bundle,
-                                                            const Toolchain::ToolchainSpecifier& specifier,
+                                                            const Toolchain::InstalledName& toolchain,
                                                             const std::string& name,
                                                             const std::string& named)
 {
@@ -113,7 +126,7 @@ std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnviron
         std::cerr << index.error();
         return std::unexpected(1);
     }
-    auto selected = Toolchain::selectIngot(*index, specifier, host);
+    auto selected = Toolchain::selectIngot(*index, Toolchain::ToolchainSpecifier{ .family = toolchain.family, .version = toolchain.version, .exact = true }, host);
     if (! selected.has_value()) {
         std::cerr << renderFixedSelectionFault(name, selected.error(), named, barrierToNamed(*index, named, host));
         return std::unexpected(1);
@@ -138,23 +151,26 @@ std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchai
     if (variable == ToolchainVariable::PassedOver) {
         choosing.requestedToolchain.clear();
     }
-    const std::string& name = fixed.toolchain->name;
-    const auto toInstall = fixedToInstall(choosing, named, *fixed.toolchain, *scrapHome, *environment);
-    if (! toInstall.has_value()) {
-        std::cerr << renderDiagnostic(toInstall.error());
-        return std::unexpected(1);
-    }
-    const std::optional<Toolchain::ToolchainSpecifier>& specifier = *toInstall;
-    if (! specifier.has_value()) {
+    const auto toolchain = fixedInUse(choosing, *named, *fixed.toolchain);
+    if (! toolchain.has_value()) {
         return std::nullopt;
     }
+    const auto found = lookForFixedBuild(env, *fixed.toolchain, *toolchain, *scrapHome, *environment);
+    if (! found.has_value()) {
+        std::cerr << renderDiagnostic(found.error());
+        return std::unexpected(1);
+    }
+    if (*found == FixedBuild::InPlace) {
+        return std::nullopt;
+    }
+    const std::string& name = fixed.toolchain->name;
     if (options.offline) {
         std::cerr << renderFixedNeedsNetwork(name);
         return std::unexpected(1);
     }
 
     const auto bundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles());
-    const auto selected = ingotToInstall(env, *scrapHome, installingHostOfScrap(*environment), bundle, *specifier, name, *named);
+    const auto selected = ingotToInstall(env, *scrapHome, installingHostOfScrap(*environment), bundle, *toolchain, name, *named);
     if (! selected.has_value()) {
         return std::unexpected(selected.error());
     }
