@@ -207,8 +207,7 @@ int recordActions(posix_spawn_file_actions_t& actions,
  * signals take their default action in it even though the caller ignores
  * them.
  *
- * @param groupId The group to start in, 0 for a new one the child leads, or
- *        none for the caller's.
+ * @param groupId The group to start in, or none for the caller's.
  * @param defaults The signals to reset in the child, or null to reset none.
  * @return 0, or the error of the first attribute that could not be recorded.
  */
@@ -545,16 +544,19 @@ public:
 
     /**
      * Kill the program, with everything in its group when it has one of its
-     * own. The program is not yet waited for, so its id cannot have been
+     * own. A program that left that group is killed too, with the group it
+     * leads. The program is not yet waited for, so its id cannot have been
      * reused.
      */
     void stop() const
     {
+        // NOLINTBEGIN(misc-include-cleaner) - killpg(), kill() and SIGKILL are provided by <signal.h>
         if (_group != nullptr) {
             _group->stop();
-        } else {
-            ::kill(_id, SIGKILL);  // NOLINT(misc-include-cleaner) - kill() and SIGKILL are provided by <signal.h>
+            ::killpg(_id, SIGKILL);
         }
+        ::kill(_id, SIGKILL);
+        // NOLINTEND(misc-include-cleaner)
     }
 
 private:
@@ -580,6 +582,28 @@ int recordLeaderStreams(posix_spawn_file_actions_t& actions, int lifeline)
 }
 
 /**
+ * Describe to posix_spawn a group's leader: it leads a new group, and every
+ * signal is blocked in it, so one a program sends to the whole group does not
+ * end the leader before this process ends.
+ *
+ * @return 0, or the error of the first attribute that could not be recorded.
+ */
+int recordLeaderAttributes(posix_spawnattr_t& attributes)
+{
+    // NOLINTNEXTLINE(hicpp-signed-bitwise) - POSIX spawn flag API
+    if (const int result = ::posix_spawnattr_setflags(&attributes, static_cast<short>(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK)); result != 0) {
+        return result;
+    }
+    if (const int result = ::posix_spawnattr_setpgroup(&attributes, 0); result != 0) {
+        return result;
+    }
+    sigset_t blocked;  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
+    // Darwin defines sigfillset() as a macro, so it takes no "::".
+    sigfillset(&blocked);  // NOLINT(misc-include-cleaner) - sigfillset() is provided by <signal.h>
+    return ::posix_spawnattr_setsigmask(&attributes, &blocked);
+}
+
+/**
  * Start a group with only its leader in it.
  */
 std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
@@ -596,9 +620,7 @@ std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
         [&](posix_spawn_file_actions_t& actions) {
         return recordLeaderStreams(actions, readEnd.get());
     },
-        [](posix_spawnattr_t& attributes) {
-        return recordAttributes(attributes, 0, nullptr);
-    });
+        recordLeaderAttributes);
     if (! leader.has_value()) {
         return std::unexpected(leader.error());
     }

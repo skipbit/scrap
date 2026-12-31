@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -61,6 +62,22 @@ RunOptions stoppedSoon(const std::filesystem::path& directory)
 RunOptions atTheTerminal()
 {
     return { .workingDirectory = {}, .capture = OutputCapture::Terminal, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} };
+}
+
+/**
+ * How a copy of this process that exits with what @p work returns ended, as
+ * waitpid reports it.
+ */
+int endOfACopyThatDoes(const std::function<int()>& work)
+{
+    const pid_t copy = ::fork();
+    if (copy == 0) {
+        ::_exit(work());
+    }
+    int status = 0;
+    EXPECT_GT(copy, 0);
+    EXPECT_EQ(::waitpid(copy, &status, 0), copy);
+    return status;
 }
 
 /**
@@ -470,21 +487,80 @@ TEST(SubprocessTest, StopsAProgramWhoseCallerIsStopped)
         RunOptions options = stoppedSoon(temp.path());
         options.timeout = std::nullopt;
 
-        const pid_t caller = ::fork();
-        ASSERT_GE(caller, 0);
-        if (caller == 0) {
+        const int status = endOfACopyThatDoes([&] {
             ::signal(signal, SIG_DFL);
-            const auto unfinished = runProgram(shell("(read line < never) & kill -" + std::to_string(signal) + " $PPID; read line < never"), options);
-            ::_exit(unfinished.has_value() ? 0 : 1);
-        }
+            return runProgram(shell("(read line < never) & kill -" + std::to_string(signal) + " $PPID; read line < never"), options).has_value() ? 0 : 1;
+        });
         held.releaseWriteEnd();
-        int status = 0;
-        ASSERT_EQ(::waitpid(caller, &status, 0), caller);
 
         ASSERT_TRUE(WIFSIGNALED(status));
         EXPECT_EQ(WTERMSIG(status), signal);
         EXPECT_TRUE(held.comesToItsEnd());
     }
+}
+
+/**
+ * A program that signals its whole group and ignores the signal itself is
+ * still stopped when its caller ends.
+ */
+TEST(SubprocessTest, StopsAProgramThatSignalledItsGroupWhenItsCallerIsStopped)
+{
+    for (const int signal : { SIGINT, SIGTERM, SIGHUP }) {
+        SCOPED_TRACE(signal);
+        const TempDirectory temp;
+        makeFifoNobodyWrites(temp.path());
+        HeldPipe held;
+        RunOptions options = stoppedSoon(temp.path());
+        options.timeout = std::nullopt;
+        const std::string number = std::to_string(signal);
+
+        const int status = endOfACopyThatDoes([&] {
+            return runProgram(shell("trap '' " + number + "; kill -" + number + " 0; kill -KILL $PPID; read line < never"), options).has_value() ? 0 : 1;
+        });
+        held.releaseWriteEnd();
+
+        ASSERT_TRUE(WIFSIGNALED(status));
+        EXPECT_EQ(WTERMSIG(status), SIGKILL);
+        EXPECT_TRUE(held.comesToItsEnd());
+    }
+}
+
+/**
+ * A program that moves to another process group is stopped when its time runs
+ * out, with what it started there.
+ */
+TEST(SubprocessTest, StopsAProgramThatLeftItsGroupWhenItsTimeRunsOut)
+{
+    const TempDirectory temp;
+    makeFifoNobodyWrites(temp.path());
+    HeldPipe held;
+
+    const auto completion = runProgram({ SCRAP_TEST_LEAVE_GROUP, "/bin/sh", "-c", "(read line < never) & read line < never" }, stoppedSoon(temp.path()));
+    held.releaseWriteEnd();
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_TRUE(completion->timedOut);
+    EXPECT_TRUE(held.comesToItsEnd());
+}
+
+/**
+ * A program in a group of its own runs to its end when the caller was started
+ * with its standard input closed. It takes a moment to answer, so a group that
+ * is stopped too early is seen.
+ */
+TEST(SubprocessTest, RunsAProgramInAGroupOfItsOwnForACallerWithoutInput)
+{
+    RunOptions options = stoppedSoon({});
+    options.timeout = std::chrono::seconds{ 30 };
+
+    const int status = endOfACopyThatDoes([&] {
+        ::close(STDIN_FILENO);
+        const auto completion = runProgram(shell("sleep 0.3; echo answer"), options);
+        return completion.has_value() && (completion->output == "answer\n") ? 0 : 1;
+    });
+
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
 }
 
 /**
