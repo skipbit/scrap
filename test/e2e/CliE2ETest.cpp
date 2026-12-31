@@ -936,6 +936,28 @@ esac)");
 }
 
 /**
+ * An external command that does not answer is stopped when a signal ends
+ * scrap. The command sends the signal itself, so scrap is sure to be
+ * waiting for it, and opens the FIFO first, which closes once it is gone.
+ */
+TEST_F(CliE2ETest, LeavesNoExternalCommandRunningWhenASignalEndsIt)
+{
+    ASSERT_EQ(::mkfifo((_root / "held").c_str(), 0600), 0) << std::strerror(errno);
+    const int held = ::open((_root / "held").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(held, 0) << std::strerror(errno);
+    makeDummy("scrap-hung", "exec 3> '" + (_root / "held").string() + "'\necho started >&3\nkill -TERM $PPID\nexec sleep 30");
+
+    const auto result = runScrap({ "--help" }, {}, _root);
+
+    EXPECT_FALSE(result.exitedNormally);
+    EXPECT_EQ(result.signal, SIGTERM);
+    std::array<char, 8> started{};
+    EXPECT_EQ(::read(held, started.data(), started.size()), 8);
+    EXPECT_TRUE(comesToRead(held, 0)) << "the external command still runs";
+    ::close(held);
+}
+
+/**
  * An external command whose name holds a dot is taken as the command it
  * names, as one without a dot is, also where a nested command has the parts
  * as names.

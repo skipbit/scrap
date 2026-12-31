@@ -15,6 +15,8 @@
 #include <fstream>
 #include <poll.h>
 #include <string>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
 #include <vector>
@@ -441,6 +443,71 @@ TEST(SubprocessTest, StopsWhatAProgramLeftHoldingItsOutput)
     char byte = 0;
     EXPECT_EQ(::read(ends[0], &byte, 1), 0);
     ::close(ends[0]);
+}
+
+/**
+ * A program in a group of its own that ends in time is reported by its own
+ * exit, and what it left running is stopped.
+ */
+TEST(SubprocessTest, StopsWhatAProgramLeftRunning)
+{
+    const TempDirectory temp;
+    makeFifoNobodyWrites(temp.path());
+    int ends[2] = { -1, -1 };
+    ASSERT_EQ(::pipe(ends), 0);
+    RunOptions options = stoppedSoon(temp.path());
+    options.timeout = std::chrono::seconds{ 30 };
+
+    const auto completion = runProgram(shell("(read line < never) > /dev/null & exit 3"), options);
+    ::close(ends[1]);
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_FALSE(completion->timedOut);
+    EXPECT_EQ(completion->exitCode, 3);
+    // The bound only keeps a failure from hanging the test.
+    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
+    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
+    char byte = 0;
+    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
+    ::close(ends[0]);
+}
+
+/**
+ * A program in a group of its own is stopped with what it started when a
+ * signal ends the caller, one the caller cannot catch included. The program
+ * sends the signal itself, so the caller is sure to be waiting for it.
+ */
+TEST(SubprocessTest, StopsAProgramWhoseCallerIsStopped)
+{
+    for (const int signal : { SIGINT, SIGTERM, SIGHUP, SIGKILL }) {
+        SCOPED_TRACE(signal);
+        const TempDirectory temp;
+        makeFifoNobodyWrites(temp.path());
+        int ends[2] = { -1, -1 };
+        ASSERT_EQ(::pipe(ends), 0);
+        RunOptions options = stoppedSoon(temp.path());
+        options.timeout = std::nullopt;
+
+        const pid_t caller = ::fork();
+        ASSERT_GE(caller, 0);
+        if (caller == 0) {
+            ::signal(signal, SIG_DFL);
+            const auto unfinished = runProgram(shell("(read line < never) & kill -" + std::to_string(signal) + " $PPID; read line < never"), options);
+            ::_exit(unfinished.has_value() ? 0 : 1);
+        }
+        ::close(ends[1]);
+        int status = 0;
+        ASSERT_EQ(::waitpid(caller, &status, 0), caller);
+
+        ASSERT_TRUE(WIFSIGNALED(status));
+        EXPECT_EQ(WTERMSIG(status), signal);
+        // The bound only keeps a failure from hanging the test.
+        pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
+        ASSERT_EQ(::poll(&ready, 1, 10000), 1);
+        char byte = 0;
+        EXPECT_EQ(::read(ends[0], &byte, 1), 0);
+        ::close(ends[0]);
+    }
 }
 
 /**

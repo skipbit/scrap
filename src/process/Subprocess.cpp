@@ -11,8 +11,10 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <poll.h>
@@ -29,6 +31,7 @@
 #include <system_error>
 #include <tuple>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -199,13 +202,15 @@ int recordActions(posix_spawn_file_actions_t& actions,
  * signals take their default action in it even though the caller ignores
  * them.
  *
+ * @param groupId The group to start in, 0 for a new one the child leads, or
+ *        none for the caller's.
  * @param defaults The signals to reset in the child, or null to reset none.
  * @return 0, or the error of the first attribute that could not be recorded.
  */
-int recordAttributes(posix_spawnattr_t& attributes, ProcessGroup group, const sigset_t* defaults)  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
+int recordAttributes(posix_spawnattr_t& attributes, std::optional<pid_t> groupId, const sigset_t* defaults)  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
 {
     short flags = 0;
-    if (group == ProcessGroup::Own) {
+    if (groupId.has_value()) {
         flags = static_cast<short>(flags | POSIX_SPAWN_SETPGROUP);  // NOLINT(hicpp-signed-bitwise) - POSIX spawn flag API
     }
     if (defaults != nullptr) {
@@ -214,9 +219,8 @@ int recordAttributes(posix_spawnattr_t& attributes, ProcessGroup group, const si
     if (const int result = ::posix_spawnattr_setflags(&attributes, flags); result != 0) {
         return result;
     }
-    if (group == ProcessGroup::Own) {
-        // A group id of 0 makes the child the leader of a new group.
-        if (const int result = ::posix_spawnattr_setpgroup(&attributes, 0); result != 0) {
+    if (groupId.has_value()) {
+        if (const int result = ::posix_spawnattr_setpgroup(&attributes, *groupId); result != 0) {
             return result;
         }
     }
@@ -415,18 +419,17 @@ std::vector<char*> pointersTo(const std::vector<std::string>& strings)
 }
 
 /**
- * Start the program @p arguments name, with its output sent to @p writeEnd
- * and @p defaults reset to their default action, when given.
+ * Start the program @p arguments name with the environment @p variables, set
+ * up as the two functions record it.
  *
  * @return The child's process id, or the error that kept it from starting.
  */
-std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string>& arguments,  // NOLINT(misc-include-cleaner) - pid_t is provided by <sys/types.h>
-                                                   int writeEnd,
-                                                   const RunOptions& options,
-                                                   const sigset_t* defaults)  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
+std::expected<pid_t, std::error_code> spawn(const std::vector<std::string>& arguments,  // NOLINT(misc-include-cleaner) - pid_t is provided by <sys/types.h>
+                                            const std::vector<std::string>& variables,
+                                            const std::function<int(posix_spawn_file_actions_t&)>& recordActionsIn,
+                                            const std::function<int(posix_spawnattr_t&)>& recordAttributesIn)
 {
     const std::vector<char*> argv = pointersTo(arguments);
-    const std::vector<std::string> variables = environmentWith(options.environment);
     const std::vector<char*> environment = pointersTo(variables);
 
     posix_spawn_file_actions_t actions;
@@ -439,9 +442,9 @@ std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string
         return std::unexpected(std::error_code{ result, std::generic_category() });
     }
     pid_t child = -1;
-    int result = recordActions(actions, writeEnd, options.capture, options.workingDirectory);
+    int result = recordActionsIn(actions);
     if (result == 0) {
-        result = recordAttributes(attributes, options.group, defaults);
+        result = recordAttributesIn(attributes);
     }
     if (result == 0) {
         result = ::posix_spawn(&child, argv.front(), &actions, &attributes, argv.data(), environment.data());
@@ -469,19 +472,131 @@ pid_t waitUntilEnded(pid_t child, int& status)
 }
 
 /**
- * Kill @p child, with its process group when @p group is its own.
+ * A process group nothing is left running in once it goes, or once this
+ * process ends, however it ends.
  *
- * The child is not yet waited for, so its group id cannot have been reused.
+ * The group is led by a shell that waits on a pipe this process holds the
+ * other end of. The system closes the pipe when this process ends, and the
+ * leader then kills the group.
  */
-void stopProgram(pid_t child, ProcessGroup group)
-{
-    // NOLINTBEGIN(misc-include-cleaner) - killpg(), kill() and SIGKILL are provided by <signal.h>
-    if (group == ProcessGroup::Own) {
-        ::killpg(child, SIGKILL);
-    } else {
-        ::kill(child, SIGKILL);
+class ProgramGroup {
+public:
+    ProgramGroup(pid_t leader, int lifeline)
+        : _leader(leader)
+        , _lifeline(lifeline)
+    {
     }
-    // NOLINTEND(misc-include-cleaner)
+
+    ProgramGroup(const ProgramGroup&) = delete;
+    ProgramGroup& operator=(const ProgramGroup&) = delete;
+    ProgramGroup(ProgramGroup&&) = delete;
+    ProgramGroup& operator=(ProgramGroup&&) = delete;
+
+    ~ProgramGroup()
+    {
+        stop();
+        int status = 0;
+        waitUntilEnded(_leader, status);
+    }
+
+    [[nodiscard]] pid_t id() const
+    {
+        return _leader;
+    }
+
+    /**
+     * Kill every process in the group. The leader is not waited for while
+     * the group lives, so its id cannot have been reused.
+     */
+    void stop() const
+    {
+        ::killpg(_leader, SIGKILL);  // NOLINT(misc-include-cleaner) - killpg() and SIGKILL are provided by <signal.h>
+    }
+
+private:
+    pid_t _leader;
+    OwnedDescriptor _lifeline;
+};
+
+/**
+ * Describe to posix_spawn the streams of a group's leader, which reads
+ * @p lifeline and writes nowhere.
+ *
+ * @return 0, or the error of the first action that could not be recorded.
+ */
+int recordLeaderStreams(posix_spawn_file_actions_t& actions, int lifeline)
+{
+    if (const int result = ::posix_spawn_file_actions_adddup2(&actions, lifeline, STDIN_FILENO); result != 0) {
+        return result;
+    }
+    if (const int result = ::posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0); result != 0) {
+        return result;
+    }
+    return ::posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+}
+
+/**
+ * Start a group with only its leader in it.
+ */
+std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
+{
+    std::array<int, 2> lifeline{ -1, -1 };
+    if (const std::error_code failed = openPipe(lifeline)) {
+        return std::unexpected(failed);
+    }
+    const OwnedDescriptor readEnd{ lifeline[0] };
+    const auto leader = spawn(
+        { "/bin/sh", "-c", "read -r line; kill -KILL 0" },
+        {},
+        [&](posix_spawn_file_actions_t& actions) {
+        return recordLeaderStreams(actions, readEnd.get());
+    },
+        [](posix_spawnattr_t& attributes) {
+        return recordAttributes(attributes, 0, nullptr);
+    });
+    if (! leader.has_value()) {
+        ::close(lifeline[1]);
+        return std::unexpected(leader.error());
+    }
+    return std::make_unique<ProgramGroup>(*leader, lifeline[1]);
+}
+
+/**
+ * Start the program @p arguments name in @p group, or in the caller's when
+ * null, with its output sent to @p writeEnd and @p defaults reset to their
+ * default action, when given.
+ *
+ * @return The child's process id, or the error that kept it from starting.
+ */
+std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string>& arguments,
+                                                   int writeEnd,
+                                                   const RunOptions& options,
+                                                   const ProgramGroup* group,
+                                                   const sigset_t* defaults)  // NOLINT(misc-include-cleaner) - sigset_t is provided by <signal.h>
+{
+    return spawn(
+        arguments,
+        environmentWith(options.environment),
+        [&](posix_spawn_file_actions_t& actions) {
+        return recordActions(actions, writeEnd, options.capture, options.workingDirectory);
+    },
+        [&](posix_spawnattr_t& attributes) {
+        return recordAttributes(attributes, group != nullptr ? std::optional{ group->id() } : std::nullopt, defaults);
+    });
+}
+
+/**
+ * Kill @p child, with everything in @p group when it runs in one.
+ *
+ * The child is not yet waited for, so its id cannot have been reused.
+ */
+void stopProgram(pid_t child, const ProgramGroup* group)
+{
+    if (group != nullptr) {
+        group->stop();
+    } else {
+        ::kill(child, SIGKILL);  // NOLINT(misc-include-cleaner) - kill() and SIGKILL are provided by <signal.h>
+    }
 }
 
 /**
@@ -491,7 +606,7 @@ void stopProgram(pid_t child, ProcessGroup group)
  *
  * @return What waitpid returned: the child's id once it has been waited for.
  */
-pid_t waitUntilDeadline(pid_t child, Clock::time_point deadline, ProcessGroup group, int& status, bool& timedOut)
+pid_t waitUntilDeadline(pid_t child, Clock::time_point deadline, const ProgramGroup* group, int& status, bool& timedOut)
 {
     while (true) {
         // NOLINTNEXTLINE(misc-include-cleaner) - WNOHANG is provided by <sys/wait.h>
@@ -517,7 +632,7 @@ pid_t waitUntilDeadline(pid_t child, Clock::time_point deadline, ProcessGroup gr
  * With a @p deadline, a child still running when it passes is killed. A
  * child stopped for its time is reported as such alone, however it ended.
  */
-std::expected<void, std::error_code> waitFor(pid_t child, std::optional<Clock::time_point> deadline, ProcessGroup group, Completion& completion)
+std::expected<void, std::error_code> waitFor(pid_t child, std::optional<Clock::time_point> deadline, const ProgramGroup* group, Completion& completion)
 {
     int status = 0;
     const pid_t waited = deadline.has_value() ? waitUntilDeadline(child, *deadline, group, status, completion.timedOut)
@@ -556,9 +671,10 @@ std::expected<std::optional<std::ofstream>, std::error_code> openLog(const RunOp
 
 /**
  * Read what the started @p child writes to @p readEnd, adding it to @p log
- * when given, and wait for the child to end, as @p options say.
+ * when given, and wait for the child to end, as @p options say. The child
+ * runs in @p group, or in the caller's when null.
  */
-std::expected<Completion, std::error_code> followToItsEnd(pid_t child, OwnedDescriptor& readEnd, const RunOptions& options, std::ofstream* log)
+std::expected<Completion, std::error_code> followToItsEnd(pid_t child, const ProgramGroup* group, OwnedDescriptor& readEnd, const RunOptions& options, std::ofstream* log)
 {
     std::optional<Clock::time_point> deadline;
     if (options.timeout.has_value()) {
@@ -571,9 +687,9 @@ std::expected<Completion, std::error_code> followToItsEnd(pid_t child, OwnedDesc
 
     // Output still open at the deadline means the child, or something it
     // started, is still running even when the child itself has exited. The
-    // child is not yet waited for, so its group id cannot have been reused.
+    // child is not yet waited for, so its id cannot have been reused.
     if (read.has_value() && (*read == ReadStop::Deadline)) {
-        stopProgram(child, options.group);
+        stopProgram(child, group);
         completion.timedOut = true;
         deadline.reset();
     }
@@ -581,7 +697,7 @@ std::expected<Completion, std::error_code> followToItsEnd(pid_t child, OwnedDesc
     // The child is waited for whichever way the read ended, so no program is
     // left behind, and a read that stopped early is reported rather than
     // passed off as everything the program wrote.
-    const auto waited = waitFor(child, deadline, options.group, completion);
+    const auto waited = waitFor(child, deadline, group, completion);
     if (! read.has_value()) {
         return std::unexpected(read.error());
     }
@@ -612,6 +728,15 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
 #if defined(__APPLE__)
     std::unique_lock starting{ startingPrograms() };
 #endif
+    std::unique_ptr<const ProgramGroup> group;
+    if (options.group == ProcessGroup::Own) {
+        auto started = startGroup();
+        if (! started.has_value()) {
+            return std::unexpected(started.error());
+        }
+        group = std::move(*started);
+    }
+
     std::array<int, 2> pipeEnds{ -1, -1 };
     if (const std::error_code failed = openPipe(pipeEnds)) {
         return std::unexpected(failed);
@@ -632,7 +757,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         defaults = ignored->defaultsForTheProgram();
     }
 
-    const auto child = startProgram(arguments, writeEnd.get(), options, defaults.has_value() ? &*defaults : nullptr);
+    const auto child = startProgram(arguments, writeEnd.get(), options, group.get(), defaults.has_value() ? &*defaults : nullptr);
 #if defined(__APPLE__)
     starting.unlock();
 #endif
@@ -646,7 +771,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         options.onStarted();
     }
 
-    return followToItsEnd(*child, readEnd, options, log->has_value() ? &**log : nullptr);
+    return followToItsEnd(*child, group.get(), readEnd, options, log->has_value() ? &**log : nullptr);
 }
 
 }  // namespace scrap::Process
