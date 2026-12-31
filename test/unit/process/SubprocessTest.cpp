@@ -1,6 +1,7 @@
 #include "process/Subprocess.h"
 
 #include "support/Fifo.h"
+#include "support/HeldPipe.h"
 #include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 
@@ -13,13 +14,16 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <poll.h>
+#include <functional>
 #include <string>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
 #include <vector>
 
 using namespace scrap::Process;
+using scrap::TestSupport::HeldPipe;
 using scrap::TestSupport::makeFifoNobodyWrites;
 using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
@@ -58,6 +62,22 @@ RunOptions stoppedSoon(const std::filesystem::path& directory)
 RunOptions atTheTerminal()
 {
     return { .workingDirectory = {}, .capture = OutputCapture::Terminal, .group = ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} };
+}
+
+/**
+ * How a copy of this process that exits with what @p work returns ended, as
+ * waitpid reports it.
+ */
+int endOfACopyThatDoes(const std::function<int()>& work)
+{
+    const pid_t copy = ::fork();
+    if (copy == 0) {
+        ::_exit(work());
+    }
+    int status = 0;
+    EXPECT_GT(copy, 0);
+    EXPECT_EQ(::waitpid(copy, &status, 0), copy);
+    return status;
 }
 
 /**
@@ -400,20 +420,14 @@ TEST(SubprocessTest, StopsWhatAProgramStartedWithIt)
 {
     const TempDirectory temp;
     makeFifoNobodyWrites(temp.path());
-    int ends[2] = { -1, -1 };
-    ASSERT_EQ(::pipe(ends), 0);
+    HeldPipe held;
 
     const auto completion = runProgram(shell("(read line < never) & read line < never"), stoppedSoon(temp.path()));
-    ::close(ends[1]);
+    held.releaseWriteEnd();
 
     ASSERT_TRUE(completion.has_value());
     EXPECT_TRUE(completion->timedOut);
-    // The bound only keeps a failure from hanging the test.
-    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-    char byte = 0;
-    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-    ::close(ends[0]);
+    EXPECT_TRUE(held.comesToItsEnd());
 }
 
 /**
@@ -425,22 +439,146 @@ TEST(SubprocessTest, StopsWhatAProgramLeftHoldingItsOutput)
 {
     const TempDirectory temp;
     makeFifoNobodyWrites(temp.path());
-    int ends[2] = { -1, -1 };
-    ASSERT_EQ(::pipe(ends), 0);
+    HeldPipe held;
 
     const auto completion = runProgram(shell("(read line < never) & exit 0"), stoppedSoon(temp.path()));
-    ::close(ends[1]);
+    held.releaseWriteEnd();
 
     ASSERT_TRUE(completion.has_value());
     EXPECT_TRUE(completion->timedOut);
     EXPECT_FALSE(completion->exitCode.has_value());
     EXPECT_FALSE(completion->signal.has_value());
-    // The bound only keeps a failure from hanging the test.
-    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-    char byte = 0;
-    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-    ::close(ends[0]);
+    EXPECT_TRUE(held.comesToItsEnd());
+}
+
+/**
+ * A program in a group of its own that ends in time is reported by its own
+ * exit, and what it left running is stopped.
+ */
+TEST(SubprocessTest, StopsWhatAProgramLeftRunning)
+{
+    const TempDirectory temp;
+    makeFifoNobodyWrites(temp.path());
+    HeldPipe held;
+    RunOptions options = stoppedSoon(temp.path());
+    options.timeout = std::chrono::seconds{ 30 };
+
+    const auto completion = runProgram(shell("(read line < never) > /dev/null & exit 3"), options);
+    held.releaseWriteEnd();
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_FALSE(completion->timedOut);
+    EXPECT_EQ(completion->exitCode, 3);
+    EXPECT_TRUE(held.comesToItsEnd());
+}
+
+/**
+ * A program in a group of its own is stopped with what it started when a
+ * signal ends the caller, one the caller cannot catch included. The program
+ * sends the signal itself, so the caller is sure to be waiting for it.
+ */
+TEST(SubprocessTest, StopsAProgramWhoseCallerIsStopped)
+{
+    for (const int signal : { SIGINT, SIGTERM, SIGHUP, SIGKILL }) {
+        SCOPED_TRACE(signal);
+        const TempDirectory temp;
+        makeFifoNobodyWrites(temp.path());
+        HeldPipe held;
+        RunOptions options = stoppedSoon(temp.path());
+        options.timeout = std::nullopt;
+
+        const int status = endOfACopyThatDoes([&] {
+            ::signal(signal, SIG_DFL);
+            return runProgram(shell("(read line < never) & kill -" + std::to_string(signal) + " $PPID; read line < never"), options).has_value() ? 0 : 1;
+        });
+        held.releaseWriteEnd();
+
+        ASSERT_TRUE(WIFSIGNALED(status));
+        EXPECT_EQ(WTERMSIG(status), signal);
+        EXPECT_TRUE(held.comesToItsEnd());
+    }
+}
+
+/**
+ * A program that signals its whole group and ignores the signal itself is
+ * still stopped when its caller ends.
+ */
+TEST(SubprocessTest, StopsAProgramThatSignalledItsGroupWhenItsCallerIsStopped)
+{
+    for (const int signal : { SIGINT, SIGTERM, SIGHUP }) {
+        SCOPED_TRACE(signal);
+        const TempDirectory temp;
+        makeFifoNobodyWrites(temp.path());
+        HeldPipe held;
+        RunOptions options = stoppedSoon(temp.path());
+        options.timeout = std::nullopt;
+        const std::string number = std::to_string(signal);
+
+        const int status = endOfACopyThatDoes([&] {
+            return runProgram(shell("trap '' " + number + "; kill -" + number + " 0; kill -KILL $PPID; read line < never"), options).has_value() ? 0 : 1;
+        });
+        held.releaseWriteEnd();
+
+        ASSERT_TRUE(WIFSIGNALED(status));
+        EXPECT_EQ(WTERMSIG(status), SIGKILL);
+        EXPECT_TRUE(held.comesToItsEnd());
+    }
+}
+
+/**
+ * A program that moves to another process group is stopped when its time runs
+ * out, with what it started there.
+ */
+TEST(SubprocessTest, StopsAProgramThatLeftItsGroupWhenItsTimeRunsOut)
+{
+    const TempDirectory temp;
+    makeFifoNobodyWrites(temp.path());
+    HeldPipe held;
+
+    const auto completion = runProgram({ SCRAP_TEST_LEAVE_GROUP, "/bin/sh", "-c", "(read line < never) & read line < never" }, stoppedSoon(temp.path()));
+    held.releaseWriteEnd();
+
+    ASSERT_TRUE(completion.has_value());
+    EXPECT_TRUE(completion->timedOut);
+    EXPECT_TRUE(held.comesToItsEnd());
+}
+
+/**
+ * A program in a group of its own runs to its end when the caller was started
+ * with its standard input closed. It takes a moment to answer, so a group that
+ * is stopped too early is seen.
+ */
+TEST(SubprocessTest, RunsAProgramInAGroupOfItsOwnForACallerWithoutInput)
+{
+    RunOptions options = stoppedSoon({});
+    options.timeout = std::chrono::seconds{ 30 };
+
+    const int status = endOfACopyThatDoes([&] {
+        ::close(STDIN_FILENO);
+        const auto completion = runProgram(shell("sleep 0.3; echo answer"), options);
+        return completion.has_value() && (completion->output == "answer\n") ? 0 : 1;
+    });
+
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+/**
+ * What a program writes is read back when the caller was started with its
+ * standard streams closed.
+ */
+TEST(SubprocessTest, ReadsTheOutputOfAProgramForACallerWithoutStreams)
+{
+    const int status = endOfACopyThatDoes([] {
+        ::close(STDIN_FILENO);
+        ::close(STDOUT_FILENO);
+        ::close(STDERR_FILENO);
+        const auto completion = runProgram(shell("echo out; echo err >&2"), reading(OutputCapture::Combined));
+        return completion.has_value() && (completion->output == "out\nerr\n") ? 0 : 1;
+    });
+
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
 }
 
 /**

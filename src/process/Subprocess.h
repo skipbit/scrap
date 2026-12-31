@@ -27,7 +27,7 @@ enum class OutputCapture : std::uint8_t {
  */
 enum class ProcessGroup : std::uint8_t {
     Caller,  ///< The caller's, so an interrupt from the terminal reaches it as well.
-    Own      ///< One of its own, so it can be stopped with everything it started.
+    Own      ///< One of its own, in which nothing outlives the run or the caller.
 };
 
 /**
@@ -91,8 +91,14 @@ struct Completion {
  *
  * When a timeout is given and it passes while the program is still running,
  * or while its output is still open, the program is killed, together with its
- * process group when it has one of its own. Output past the limit is not
- * read, so a program that keeps writing sees its output closed.
+ * process group when it has one of its own, and with the group it leads when
+ * it has moved to another. Output past the limit is not read, so a program
+ * that keeps writing sees its output closed.
+ *
+ * In a group of its own, everything the program started is killed once the
+ * run is over, and the program with it as soon as the caller ends, even when
+ * a signal kills the caller. What has moved to another process group by then
+ * is not reached.
  *
  * @param arguments The command line; the first is the path of the program.
  * @param options How the program is run.

@@ -10,6 +10,7 @@ add_library(scrap_test_support STATIC
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
     support/GitTestRepository.cpp
+    support/HeldPipe.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
     support/ScopedVariable.cpp
@@ -108,12 +109,21 @@ scrap_add_unit_test(command SOURCES
     PROPERTIES TIMEOUT 60
 )
 
+# A program the process tests run to leave the process group it starts in; no
+# command every system has does that.
+add_executable(scrap_test_leave_group support/LeaveGroup.cpp)
+scrap_apply_compile_settings(scrap_test_leave_group WARNINGS_AS_ERRORS)
+
 # The process tests wait on events in the same way.
 scrap_add_unit_test(process SOURCES
     unit/process/ExecutableFileTest.cpp
     unit/process/SubprocessTest.cpp
     PROPERTIES TIMEOUT 60
 )
+target_compile_definitions(scrap_gtest_process PRIVATE
+    SCRAP_TEST_LEAVE_GROUP="$<TARGET_FILE:scrap_test_leave_group>"
+)
+add_dependencies(scrap_gtest_process scrap_test_leave_group)
 
 scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/CommandArgumentTest.cpp
