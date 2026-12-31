@@ -82,7 +82,12 @@ public:
 
     OwnedDescriptor(const OwnedDescriptor&) = delete;
     OwnedDescriptor& operator=(const OwnedDescriptor&) = delete;
-    OwnedDescriptor(OwnedDescriptor&&) = delete;
+
+    OwnedDescriptor(OwnedDescriptor&& other) noexcept
+        : _descriptor(std::exchange(other._descriptor, -1))
+    {
+    }
+
     OwnedDescriptor& operator=(OwnedDescriptor&&) = delete;
 
     ~OwnedDescriptor()
@@ -481,9 +486,9 @@ pid_t waitUntilEnded(pid_t child, int& status)
  */
 class ProgramGroup {
 public:
-    ProgramGroup(pid_t leader, int lifeline)
+    ProgramGroup(pid_t leader, OwnedDescriptor lifeline)
         : _leader(leader)
-        , _lifeline(lifeline)
+        , _lifeline(std::move(lifeline))
     {
     }
 
@@ -519,6 +524,45 @@ private:
 };
 
 /**
+ * A program that has started, in a group of its own or in the caller's.
+ */
+class StartedProgram {
+public:
+    /**
+     * @param group The group the program runs in, or null when it runs in the
+     *        caller's.
+     */
+    StartedProgram(pid_t id, const ProgramGroup* group)
+        : _id(id)
+        , _group(group)
+    {
+    }
+
+    [[nodiscard]] pid_t id() const
+    {
+        return _id;
+    }
+
+    /**
+     * Kill the program, with everything in its group when it has one of its
+     * own. The program is not yet waited for, so its id cannot have been
+     * reused.
+     */
+    void stop() const
+    {
+        if (_group != nullptr) {
+            _group->stop();
+        } else {
+            ::kill(_id, SIGKILL);  // NOLINT(misc-include-cleaner) - kill() and SIGKILL are provided by <signal.h>
+        }
+    }
+
+private:
+    pid_t _id;
+    const ProgramGroup* _group;
+};
+
+/**
  * Describe to posix_spawn the streams of a group's leader, which reads
  * @p lifeline and writes nowhere.
  *
@@ -545,6 +589,7 @@ std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
         return std::unexpected(failed);
     }
     const OwnedDescriptor readEnd{ lifeline[0] };
+    OwnedDescriptor writeEnd{ lifeline[1] };
     const auto leader = spawn(
         { "/bin/sh", "-c", "read -r line; kill -KILL 0" },
         {},
@@ -555,10 +600,9 @@ std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
         return recordAttributes(attributes, 0, nullptr);
     });
     if (! leader.has_value()) {
-        ::close(lifeline[1]);
         return std::unexpected(leader.error());
     }
-    return std::make_unique<ProgramGroup>(*leader, lifeline[1]);
+    return std::make_unique<ProgramGroup>(*leader, std::move(writeEnd));
 }
 
 /**
@@ -586,31 +630,17 @@ std::expected<pid_t, std::error_code> startProgram(const std::vector<std::string
 }
 
 /**
- * Kill @p child, with everything in @p group when it runs in one.
+ * Wait for @p program to end until @p deadline passes, then kill it and wait
+ * for that. Closed output alone does not mean it has exited, so one that
+ * exits soon after closing it is still waited for until the deadline.
  *
- * The child is not yet waited for, so its id cannot have been reused.
+ * @return What waitpid returned: the program's id once it has been waited for.
  */
-void stopProgram(pid_t child, const ProgramGroup* group)
-{
-    if (group != nullptr) {
-        group->stop();
-    } else {
-        ::kill(child, SIGKILL);  // NOLINT(misc-include-cleaner) - kill() and SIGKILL are provided by <signal.h>
-    }
-}
-
-/**
- * Wait for @p child to end until @p deadline passes, then kill it and wait
- * for that. Closed output alone does not mean the child has exited, so one
- * that exits soon after closing it is still waited for until the deadline.
- *
- * @return What waitpid returned: the child's id once it has been waited for.
- */
-pid_t waitUntilDeadline(pid_t child, Clock::time_point deadline, const ProgramGroup* group, int& status, bool& timedOut)
+pid_t waitUntilDeadline(const StartedProgram& program, Clock::time_point deadline, int& status, bool& timedOut)
 {
     while (true) {
         // NOLINTNEXTLINE(misc-include-cleaner) - WNOHANG is provided by <sys/wait.h>
-        const pid_t waited = ::waitpid(child, &status, WNOHANG);
+        const pid_t waited = ::waitpid(program.id(), &status, WNOHANG);
         if ((waited < 0) && (errno == EINTR)) {
             continue;
         }
@@ -618,26 +648,26 @@ pid_t waitUntilDeadline(pid_t child, Clock::time_point deadline, const ProgramGr
             return waited;
         }
         if (Clock::now() >= deadline) {
-            stopProgram(child, group);
+            program.stop();
             timedOut = true;
-            return waitUntilEnded(child, status);
+            return waitUntilEnded(program.id(), status);
         }
         ::poll(nullptr, 0, ReapPollIntervalMs);
     }
 }
 
 /**
- * Wait for @p child to end and record in @p completion how it did.
+ * Wait for @p program to end and record in @p completion how it did.
  *
- * With a @p deadline, a child still running when it passes is killed. A
- * child stopped for its time is reported as such alone, however it ended.
+ * With a @p deadline, a program still running when it passes is killed. A
+ * program stopped for its time is reported as such alone, however it ended.
  */
-std::expected<void, std::error_code> waitFor(pid_t child, std::optional<Clock::time_point> deadline, const ProgramGroup* group, Completion& completion)
+std::expected<void, std::error_code> waitFor(const StartedProgram& program, std::optional<Clock::time_point> deadline, Completion& completion)
 {
     int status = 0;
-    const pid_t waited = deadline.has_value() ? waitUntilDeadline(child, *deadline, group, status, completion.timedOut)
-                                              : waitUntilEnded(child, status);
-    if (waited != child) {
+    const pid_t waited = deadline.has_value() ? waitUntilDeadline(program, *deadline, status, completion.timedOut)
+                                              : waitUntilEnded(program.id(), status);
+    if (waited != program.id()) {
         return std::unexpected(lastError());
     }
     if (completion.timedOut) {
@@ -670,11 +700,10 @@ std::expected<std::optional<std::ofstream>, std::error_code> openLog(const RunOp
 }
 
 /**
- * Read what the started @p child writes to @p readEnd, adding it to @p log
- * when given, and wait for the child to end, as @p options say. The child
- * runs in @p group, or in the caller's when null.
+ * Read what @p program writes to @p readEnd, adding it to @p log when given,
+ * and wait for it to end, as @p options say.
  */
-std::expected<Completion, std::error_code> followToItsEnd(pid_t child, const ProgramGroup* group, OwnedDescriptor& readEnd, const RunOptions& options, std::ofstream* log)
+std::expected<Completion, std::error_code> followToItsEnd(const StartedProgram& program, OwnedDescriptor& readEnd, const RunOptions& options, std::ofstream* log)
 {
     std::optional<Clock::time_point> deadline;
     if (options.timeout.has_value()) {
@@ -686,10 +715,9 @@ std::expected<Completion, std::error_code> followToItsEnd(pid_t child, const Pro
     readEnd.close();
 
     // Output still open at the deadline means the child, or something it
-    // started, is still running even when the child itself has exited. The
-    // child is not yet waited for, so its id cannot have been reused.
+    // started, is still running even when the child itself has exited.
     if (read.has_value() && (*read == ReadStop::Deadline)) {
-        stopProgram(child, group);
+        program.stop();
         completion.timedOut = true;
         deadline.reset();
     }
@@ -697,7 +725,7 @@ std::expected<Completion, std::error_code> followToItsEnd(pid_t child, const Pro
     // The child is waited for whichever way the read ended, so no program is
     // left behind, and a read that stopped early is reported rather than
     // passed off as everything the program wrote.
-    const auto waited = waitFor(child, deadline, group, completion);
+    const auto waited = waitFor(program, deadline, completion);
     if (! read.has_value()) {
         return std::unexpected(read.error());
     }
@@ -771,7 +799,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         options.onStarted();
     }
 
-    return followToItsEnd(*child, group.get(), readEnd, options, log->has_value() ? &**log : nullptr);
+    return followToItsEnd(StartedProgram{ *child, group.get() }, readEnd, options, log->has_value() ? &**log : nullptr);
 }
 
 }  // namespace scrap::Process

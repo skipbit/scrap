@@ -1,6 +1,7 @@
 #include "process/Subprocess.h"
 
 #include "support/Fifo.h"
+#include "support/HeldPipe.h"
 #include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 
@@ -13,7 +14,6 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <poll.h>
 #include <string>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -22,6 +22,7 @@
 #include <vector>
 
 using namespace scrap::Process;
+using scrap::TestSupport::HeldPipe;
 using scrap::TestSupport::makeFifoNobodyWrites;
 using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
@@ -402,20 +403,14 @@ TEST(SubprocessTest, StopsWhatAProgramStartedWithIt)
 {
     const TempDirectory temp;
     makeFifoNobodyWrites(temp.path());
-    int ends[2] = { -1, -1 };
-    ASSERT_EQ(::pipe(ends), 0);
+    HeldPipe held;
 
     const auto completion = runProgram(shell("(read line < never) & read line < never"), stoppedSoon(temp.path()));
-    ::close(ends[1]);
+    held.releaseWriteEnd();
 
     ASSERT_TRUE(completion.has_value());
     EXPECT_TRUE(completion->timedOut);
-    // The bound only keeps a failure from hanging the test.
-    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-    char byte = 0;
-    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-    ::close(ends[0]);
+    EXPECT_TRUE(held.comesToItsEnd());
 }
 
 /**
@@ -427,22 +422,16 @@ TEST(SubprocessTest, StopsWhatAProgramLeftHoldingItsOutput)
 {
     const TempDirectory temp;
     makeFifoNobodyWrites(temp.path());
-    int ends[2] = { -1, -1 };
-    ASSERT_EQ(::pipe(ends), 0);
+    HeldPipe held;
 
     const auto completion = runProgram(shell("(read line < never) & exit 0"), stoppedSoon(temp.path()));
-    ::close(ends[1]);
+    held.releaseWriteEnd();
 
     ASSERT_TRUE(completion.has_value());
     EXPECT_TRUE(completion->timedOut);
     EXPECT_FALSE(completion->exitCode.has_value());
     EXPECT_FALSE(completion->signal.has_value());
-    // The bound only keeps a failure from hanging the test.
-    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-    char byte = 0;
-    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-    ::close(ends[0]);
+    EXPECT_TRUE(held.comesToItsEnd());
 }
 
 /**
@@ -453,23 +442,17 @@ TEST(SubprocessTest, StopsWhatAProgramLeftRunning)
 {
     const TempDirectory temp;
     makeFifoNobodyWrites(temp.path());
-    int ends[2] = { -1, -1 };
-    ASSERT_EQ(::pipe(ends), 0);
+    HeldPipe held;
     RunOptions options = stoppedSoon(temp.path());
     options.timeout = std::chrono::seconds{ 30 };
 
     const auto completion = runProgram(shell("(read line < never) > /dev/null & exit 3"), options);
-    ::close(ends[1]);
+    held.releaseWriteEnd();
 
     ASSERT_TRUE(completion.has_value());
     EXPECT_FALSE(completion->timedOut);
     EXPECT_EQ(completion->exitCode, 3);
-    // The bound only keeps a failure from hanging the test.
-    pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-    ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-    char byte = 0;
-    EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-    ::close(ends[0]);
+    EXPECT_TRUE(held.comesToItsEnd());
 }
 
 /**
@@ -483,8 +466,7 @@ TEST(SubprocessTest, StopsAProgramWhoseCallerIsStopped)
         SCOPED_TRACE(signal);
         const TempDirectory temp;
         makeFifoNobodyWrites(temp.path());
-        int ends[2] = { -1, -1 };
-        ASSERT_EQ(::pipe(ends), 0);
+        HeldPipe held;
         RunOptions options = stoppedSoon(temp.path());
         options.timeout = std::nullopt;
 
@@ -495,18 +477,13 @@ TEST(SubprocessTest, StopsAProgramWhoseCallerIsStopped)
             const auto unfinished = runProgram(shell("(read line < never) & kill -" + std::to_string(signal) + " $PPID; read line < never"), options);
             ::_exit(unfinished.has_value() ? 0 : 1);
         }
-        ::close(ends[1]);
+        held.releaseWriteEnd();
         int status = 0;
         ASSERT_EQ(::waitpid(caller, &status, 0), caller);
 
         ASSERT_TRUE(WIFSIGNALED(status));
         EXPECT_EQ(WTERMSIG(status), signal);
-        // The bound only keeps a failure from hanging the test.
-        pollfd ready{ .fd = ends[0], .events = POLLIN, .revents = 0 };
-        ASSERT_EQ(::poll(&ready, 1, 10000), 1);
-        char byte = 0;
-        EXPECT_EQ(::read(ends[0], &byte, 1), 0);
-        ::close(ends[0]);
+        EXPECT_TRUE(held.comesToItsEnd());
     }
 }
 

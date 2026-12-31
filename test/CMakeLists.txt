@@ -10,6 +10,7 @@ add_library(scrap_test_support STATIC
     support/FakeOciRegistry.cpp
     support/Fifo.cpp
     support/GitTestRepository.cpp
+    support/HeldPipe.cpp
     support/HttpTestServer.cpp
     support/RecordingScript.cpp
     support/ScopedVariable.cpp
