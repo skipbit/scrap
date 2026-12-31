@@ -3,28 +3,46 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <vector>
 
 using namespace scrap::Command;
 
 namespace {
 
 /**
- * Mock ExternalMetadataProvider that derives metadata from the filename.
+ * Describer that describes a command by its filename and records what it was
+ * asked about.
  */
-class MockMetadataProvider : public ExternalMetadataProvider {
+class RecordingDescriber : public ExternalCommandDescriber {
 public:
-    /**
-     * Return metadata with name derived from executable filename.
-     */
-    std::expected<ExternalCommandMetadata, std::string> fetch(const std::filesystem::path& executable) override
+    explicit RecordingDescriber(std::vector<std::filesystem::path>& asked)
+        : _asked(&asked)
     {
-        ExternalCommandMetadata meta;
-        meta.name = executable.filename().string().substr(6);  // strip "scrap-"
-        meta.description = "Mock description for " + meta.name;
-        return meta;
+    }
+
+    std::expected<std::string, std::string> describe(const std::filesystem::path& executable) override
+    {
+        _asked->push_back(executable);
+        return "Describes " + executable.filename().string();
+    }
+
+private:
+    std::vector<std::filesystem::path>* _asked;
+};
+
+/**
+ * Describer that gets no description from any command.
+ */
+class FailingDescriber : public ExternalCommandDescriber {
+public:
+    std::expected<std::string, std::string> describe([[maybe_unused]] const std::filesystem::path& executable) override
+    {
+        return std::unexpected("no description");
     }
 };
 
@@ -88,6 +106,7 @@ protected:
     }
 
     std::filesystem::path _tempDir;
+    std::vector<std::filesystem::path> _asked;  ///< The commands asked for a description.
 };
 
 /**
@@ -98,8 +117,7 @@ TEST_F(ExternalCommandResolverTest, FindsScrapPrefixedExecutables)
     createExecutable("scrap-lint");
     createExecutable("scrap-fmt");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir };
@@ -118,8 +136,7 @@ TEST_F(ExternalCommandResolverTest, SkipsNonScrapFiles)
     createExecutable("scrap-lint");
     createExecutable("other-tool");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir };
@@ -136,8 +153,7 @@ TEST_F(ExternalCommandResolverTest, SkipsNonExecutables)
 {
     createNonExecutable("scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir };
@@ -151,8 +167,7 @@ TEST_F(ExternalCommandResolverTest, SkipsNonExecutables)
  */
 TEST_F(ExternalCommandResolverTest, NoDirectoryReturnsEmpty)
 {
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     auto entries = resolver.resolve(env);
@@ -171,8 +186,7 @@ TEST_F(ExternalCommandResolverTest, ScansScrapHomeBinBeforePath)
     createExecutable("path/scrap-lint");
     createExecutable("home/bin/scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.scrapHome = _tempDir / "home";
@@ -193,8 +207,7 @@ TEST_F(ExternalCommandResolverTest, ScansScrapHomeBinOnceWhenPathListsIt)
     std::filesystem::create_directories(_tempDir / "home" / "bin");
     createExecutable("home/bin/scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.scrapHome = _tempDir / "home";
@@ -212,8 +225,7 @@ TEST_F(ExternalCommandResolverTest, ScansADirectoryPathListsTwiceOnce)
 {
     createExecutable("scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir, _tempDir / "" };
@@ -234,8 +246,7 @@ TEST_F(ExternalCommandResolverTest, ScansNoBinBesidePathWhenScrapHomeIsUnset)
     const std::filesystem::path previous = std::filesystem::current_path();
     std::filesystem::current_path(_tempDir);
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     auto entries = resolver.resolve(env);
@@ -254,8 +265,7 @@ TEST_F(ExternalCommandResolverTest, PassesOverScrapHomeWithoutBin)
     std::filesystem::create_directories(_tempDir / "path");
     createExecutable("path/scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.scrapHome = _tempDir / "home";
@@ -273,8 +283,7 @@ TEST_F(ExternalCommandResolverTest, EntriesHaveExternalSource)
 {
     createExecutable("scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir };
@@ -291,8 +300,7 @@ TEST_F(ExternalCommandResolverTest, EntriesKeepWhereTheyWereFound)
 {
     createExecutable("scrap-lint");
 
-    auto provider = std::make_unique<MockMetadataProvider>();
-    ExternalCommandResolver resolver(std::move(provider));
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
     env.systemSearchPaths = { _tempDir };
@@ -300,4 +308,43 @@ TEST_F(ExternalCommandResolverTest, EntriesKeepWhereTheyWereFound)
 
     ASSERT_EQ(entries.size(), 1);
     EXPECT_EQ(entries[0].location, _tempDir / "scrap-lint");
+}
+
+/**
+ * Verify that finding the commands asks none of them, and that an entry then
+ * asks the command it was found as, alone.
+ */
+TEST_F(ExternalCommandResolverTest, AsksACommandOnlyWhenItsEntryIsAsked)
+{
+    createExecutable("scrap-lint");
+    createExecutable("scrap-fmt");
+    ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
+
+    RuntimeEnvironment env;
+    env.systemSearchPaths = { _tempDir };
+    auto entries = resolver.resolve(env);
+
+    EXPECT_TRUE(_asked.empty());
+    const CommandEntry* lint = findByName(entries, "lint");
+    ASSERT_NE(lint, nullptr);
+    ASSERT_TRUE(lint->askDescription);
+    EXPECT_EQ(lint->askDescription(), "Describes scrap-lint");
+    EXPECT_EQ(_asked, std::vector<std::filesystem::path>{ _tempDir / "scrap-lint" });
+}
+
+/**
+ * Verify that a command that gives no description has an empty one.
+ */
+TEST_F(ExternalCommandResolverTest, ACommandGivingNoDescriptionHasAnEmptyOne)
+{
+    createExecutable("scrap-lint");
+    ExternalCommandResolver resolver(std::make_unique<FailingDescriber>());
+
+    RuntimeEnvironment env;
+    env.systemSearchPaths = { _tempDir };
+    auto entries = resolver.resolve(env);
+
+    ASSERT_EQ(entries.size(), 1);
+    ASSERT_TRUE(entries[0].askDescription);
+    EXPECT_EQ(entries[0].askDescription(), "");
 }

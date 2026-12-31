@@ -361,7 +361,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalMetadataProvider.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandDescriber.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FixedToolchainInstall.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatCommandHandler.cpp
@@ -371,7 +371,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/IndexUpdateReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/IngotInstall.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/InstallingHostOfScrap.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/command/MetadataProtocolProvider.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/MetadataProtocolDescriber.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/NewCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ParsedOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ParserAdapter.cpp

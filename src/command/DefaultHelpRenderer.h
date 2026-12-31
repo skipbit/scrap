@@ -19,7 +19,7 @@ public:
      * grouped by category, followed by External and Project sections.
      * Columns are aligned by the longest command name.
      *
-     * @param entries HelpEntry list (typically from CommandCatalog::helpEntries()).
+     * @param entries The top-level commands to list.
      * @return Formatted help string with USAGE header and footer.
      */
     [[nodiscard]] std::string renderGlobal(std::span<const HelpEntry> entries) const override;

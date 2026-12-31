@@ -1,6 +1,5 @@
-#include "command/MetadataProtocolProvider.h"
+#include "command/MetadataProtocolDescriber.h"
 
-#include "command/ExternalMetadataProvider.h"
 #include "process/Subprocess.h"
 
 #include <chrono>
@@ -9,7 +8,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 namespace scrap::Command {
 
@@ -81,34 +79,32 @@ std::string probe(const std::filesystem::path& executable, const char* flag, std
 /**
  * Construct with the subprocess timeout used for both probe attempts.
  */
-MetadataProtocolProvider::MetadataProtocolProvider(std::chrono::milliseconds timeout)
+MetadataProtocolDescriber::MetadataProtocolDescriber(std::chrono::milliseconds timeout)
     : _timeout(timeout)
 {
 }
 
 /**
- * Fetch metadata via --scrap-metadata, falling back to --help.
+ * Ask for the description via --scrap-metadata, falling back to --help.
  *
  * The path is canonicalized so the program started is the file it resolves
  * to, with relative parts and symbolic links resolved; no shell is involved.
- * Only a plain-text first-line description is extracted; structured
- * (name/options) metadata is not yet part of the protocol.
  */
-std::expected<ExternalCommandMetadata, std::string> MetadataProtocolProvider::fetch(const std::filesystem::path& executable)
+std::expected<std::string, std::string> MetadataProtocolDescriber::describe(const std::filesystem::path& executable)
 {
     std::error_code ec;
     auto canonicalized = std::filesystem::weakly_canonical(executable, ec);
     const std::filesystem::path& exe = ec ? executable : canonicalized;
 
     if (auto description = probe(exe, ProtocolFlag, _timeout); ! description.empty()) {
-        return ExternalCommandMetadata{ .name = "", .description = std::move(description), .options = {} };
+        return description;
     }
 
     if (auto description = probe(exe, HelpFlag, _timeout); ! description.empty()) {
-        return ExternalCommandMetadata{ .name = "", .description = std::move(description), .options = {} };
+        return description;
     }
 
-    return std::unexpected("no usable metadata from '" + exe.string() + "' via --scrap-metadata or --help");
+    return std::unexpected("no description from '" + exe.string() + "' via --scrap-metadata or --help");
 }
 
 }  // namespace scrap::Command

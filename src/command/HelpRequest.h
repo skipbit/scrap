@@ -17,6 +17,8 @@ namespace scrap::Command {
  * including an empty name, is a usage error: it is reported on standard
  * error, as the words typed, with the command to run next.
  *
+ * Only the commands the help shows are asked for their descriptions.
+ *
  * @param renderer Renders the help text.
  * @param catalog Commands to look the target up in.
  * @param target Words naming the command to show; none for the global help.

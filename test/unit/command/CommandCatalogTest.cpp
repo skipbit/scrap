@@ -151,38 +151,29 @@ TEST(CommandCatalogTest, Specs_PreservesOptions)
     EXPECT_EQ(specTree[0].options.named[0].longName, "release");
 }
 
-// --- helpEntries ---
+// --- entries ---
 
-TEST(CommandCatalogTest, HelpEntries_IncludesSourceAndSubcommands)
+TEST(CommandCatalogTest, Entries_InTheOrderAdded)
 {
     CommandCatalog catalog;
+    std::vector<CommandEntry> first;
+    first.push_back(makeEntry("toolchain", CommandSource::Builtin));
+    catalog.addEntries(std::move(first));
+    std::vector<CommandEntry> second;
+    second.push_back(makeEntry("lint", CommandSource::External));
+    catalog.addEntries(std::move(second));
 
-    std::vector<CommandEntry> subs;
-    subs.push_back(makeEntry("install", CommandSource::Builtin));
+    const auto entries = catalog.entries();
 
-    std::vector<CommandEntry> entries;
-    entries.push_back(makeEntryWithSubs("toolchain", CommandSource::Builtin, std::move(subs)));
-    entries.push_back(makeEntry("lint", CommandSource::External));
-    catalog.addEntries(std::move(entries));
-
-    auto helpList = catalog.helpEntries();
-    ASSERT_EQ(helpList.size(), 2);
-
-    EXPECT_EQ(helpList[0].spec.name, "toolchain");
-    EXPECT_EQ(helpList[0].source, CommandSource::Builtin);
-    ASSERT_EQ(helpList[0].spec.subcommands.size(), 1);
-    EXPECT_EQ(helpList[0].spec.subcommands[0].name, "install");
-
-    EXPECT_EQ(helpList[1].spec.name, "lint");
-    EXPECT_EQ(helpList[1].source, CommandSource::External);
-    EXPECT_TRUE(helpList[1].spec.subcommands.empty());
+    ASSERT_EQ(entries.size(), 2);
+    EXPECT_EQ(entries[0].spec.name, "toolchain");
+    EXPECT_EQ(entries[1].spec.name, "lint");
 }
 
-TEST(CommandCatalogTest, HelpEntries_EmptyCatalog)
+TEST(CommandCatalogTest, Entries_EmptyCatalog)
 {
-    CommandCatalog catalog;
-    auto helpList = catalog.helpEntries();
-    EXPECT_TRUE(helpList.empty());
+    const CommandCatalog catalog;
+    EXPECT_TRUE(catalog.entries().empty());
 }
 
 // --- match ---
