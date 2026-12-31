@@ -11,6 +11,7 @@
 #include "support/TarArchiveBuilder.h"
 #include "support/TempDirectory.h"
 
+#include <gtest/gtest-spi.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -201,15 +202,96 @@ constexpr std::chrono::milliseconds RealToolTimeout{ 30000 };
 constexpr std::size_t ReadChunkBytes = 4096;
 
 /**
+ * A process group for a program under test, which lasts no longer than the
+ * object, or than the test program when that ends first.
+ *
+ * Its leader waits for the end of a pipe only the test program writes to.
+ * The system closes the pipe however the test program ends, and the leader
+ * then kills the group.
+ */
+class ProgramGroup {
+public:
+    ProgramGroup()
+    {
+        std::array<int, 2> lifeline{ -1, -1 };
+        if (::pipe(lifeline.data()) != 0) {
+            throw std::system_error(errno, std::generic_category(), "pipe");
+        }
+        for (const int end : lifeline) {
+            ::fcntl(end, F_SETFD, FD_CLOEXEC);
+        }
+        _leader = ::fork();
+        if (_leader == 0) {
+            ::setpgid(0, 0);
+            ::dup2(lifeline[0], STDIN_FILENO);
+            ::execl("/bin/sh", "sh", "-c", "read -r line; kill -KILL 0", static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        const int error = errno;
+        ::close(lifeline[0]);
+        _lifeline = lifeline[1];
+        if (_leader < 0) {
+            ::close(_lifeline);
+            throw std::system_error(error, std::generic_category(), "fork");
+        }
+        // Set here as well, so the group exists whichever process runs first.
+        ::setpgid(_leader, _leader);
+    }
+    ProgramGroup(const ProgramGroup&) = delete;
+    ProgramGroup& operator=(const ProgramGroup&) = delete;
+    ProgramGroup(ProgramGroup&&) = delete;
+    ProgramGroup& operator=(ProgramGroup&&) = delete;
+    ~ProgramGroup()
+    {
+        stop();
+        ::close(_lifeline);
+        while ((::waitpid(_leader, nullptr, 0) < 0) && (errno == EINTR)) {
+        }
+    }
+
+    /// Moves the calling process into the group.
+    [[nodiscard]] bool join() const
+    {
+        return ::setpgid(0, _leader) == 0;
+    }
+
+    /// Kills every process in the group.
+    void stop() const
+    {
+        ::killpg(_leader, SIGKILL);
+    }
+
+private:
+    pid_t _leader = -1;
+    int _lifeline = -1;
+};
+
+/**
  * Result of running the scrap binary once.
  */
 struct ProcessOutput {
     bool exitedNormally = false;
     int exitCode = -1;
-    int signal = 0;  ///< The signal that ended the process, or 0.
+    int signal = 0;         ///< The signal that ended the process, or 0.
+    bool timedOut = false;  ///< Whether the process was stopped because its time ran out.
     std::string stdoutText;
     std::string stderrText;
 };
+
+/**
+ * What to report of @p command, stopped because the @p timeout it was given
+ * ran out, with what it wrote until then.
+ */
+std::string describeTimeout(const std::vector<std::string>& command, std::chrono::milliseconds timeout, const ProcessOutput& stopped)
+{
+    std::string text = "stopped after " + std::to_string(timeout.count()) + " ms, before it ended:";
+    for (const auto& argument : command) {
+        text += " '" + argument + "'";
+    }
+    text += "\nstandard output until then:\n" + stopped.stdoutText;
+    text += "\nstandard error until then:\n" + stopped.stderrText;
+    return text;
+}
 
 /**
  * Remove leading/trailing ASCII whitespace from @p text.
@@ -583,27 +665,68 @@ protected:
     /**
      * Run the built scrap binary with @p args, a minimal controlled
      * environment (SCRAP_HOME=_root, plus any @p envOverrides), and the
-     * given @p cwd. Captures stdout/stderr separately.
+     * given @p cwd. Captures stdout/stderr separately. The test fails when
+     * scrap does not end within @p timeout.
      */
     [[nodiscard]] ProcessOutput runScrap(const std::vector<std::string>& args,
                                          const std::vector<std::string>& envOverrides,
                                          const std::filesystem::path& cwd,
                                          std::chrono::milliseconds timeout = HarnessTimeout) const
     {
-        std::vector<std::string> command{ SCRAP_BINARY_PATH };
-        command.insert(command.end(), args.begin(), args.end());
-        return runProgram(command, envOverrides, cwd, timeout);
+        return runProgram(scrapCommand(args), envOverrides, cwd, timeout);
+    }
+
+    /**
+     * Run the built scrap binary as runScrap() does, for a command that is
+     * to go on until it is stopped once @p time has passed.
+     */
+    [[nodiscard]] ProcessOutput runScrapUntilStopped(const std::vector<std::string>& args,
+                                                     const std::vector<std::string>& envOverrides,
+                                                     const std::filesystem::path& cwd,
+                                                     std::chrono::milliseconds time) const
+    {
+        return runForAtMost(time, scrapCommand(args), envOverrides, cwd);
     }
 
     /**
      * Run @p command, the first of which names the program, in the same
-     * controlled environment the scrap binary is run in.
+     * controlled environment the scrap binary is run in. The test fails when
+     * it does not end within @p timeout.
      */
     [[nodiscard]] ProcessOutput runProgram(const std::vector<std::string>& command,
                                            const std::vector<std::string>& envOverrides,
                                            const std::filesystem::path& cwd,
                                            std::chrono::milliseconds timeout = HarnessTimeout) const
     {
+        ProcessOutput result = runForAtMost(timeout, command, envOverrides, cwd);
+        if (result.timedOut) {
+            ADD_FAILURE() << describeTimeout(command, timeout, result);
+        }
+        return result;
+    }
+
+    /**
+     * The command line that runs the built scrap binary with @p args.
+     */
+    [[nodiscard]] static std::vector<std::string> scrapCommand(const std::vector<std::string>& args)
+    {
+        std::vector<std::string> command{ SCRAP_BINARY_PATH };
+        command.insert(command.end(), args.begin(), args.end());
+        return command;
+    }
+
+    /**
+     * Run @p command in the controlled environment, and stop it once
+     * @p time has passed. What it started is stopped with it, but for what
+     * runs in another process group.
+     */
+    [[nodiscard]] ProcessOutput runForAtMost(std::chrono::milliseconds time,
+                                             const std::vector<std::string>& command,
+                                             const std::vector<std::string>& envOverrides,
+                                             const std::filesystem::path& cwd) const
+    {
+        const ProgramGroup group;
+
         std::array<int, 2> outPipe{ -1, -1 };
         std::array<int, 2> errPipe{ -1, -1 };
         if (::pipe(outPipe.data()) != 0) {
@@ -643,6 +766,10 @@ protected:
         }
 
         if (childPid == 0) {
+            if (! group.join()) {
+                _exit(127);
+            }
+
             // Child: wire up stdout/stderr, isolate stdin, chdir, then exec.
             ::dup2(outPipe[1], STDOUT_FILENO);
             ::dup2(errPipe[1], STDERR_FILENO);
@@ -674,13 +801,13 @@ protected:
         ::close(errPipe[1]);
 
         ProcessOutput result;
-        auto deadline = std::chrono::steady_clock::now() + timeout;
-        bool timedOut = drainBoth(outPipe[0], errPipe[0], deadline, result.stdoutText, result.stderrText);
+        auto deadline = std::chrono::steady_clock::now() + time;
+        result.timedOut = drainBoth(outPipe[0], errPipe[0], deadline, result.stdoutText, result.stderrText);
         ::close(outPipe[0]);
         ::close(errPipe[0]);
 
-        if (timedOut) {
-            ::kill(childPid, SIGKILL);
+        if (result.timedOut) {
+            group.stop();
         }
 
         int status = 0;
@@ -689,11 +816,11 @@ protected:
             waited = ::waitpid(childPid, &status, 0);
         } while ((waited < 0) && (errno == EINTR));
 
-        if ((! timedOut) && (waited == childPid) && WIFEXITED(status)) {
+        if ((! result.timedOut) && (waited == childPid) && WIFEXITED(status)) {
             result.exitedNormally = true;
             result.exitCode = WEXITSTATUS(status);
         }
-        if ((! timedOut) && (waited == childPid) && WIFSIGNALED(status)) {
+        if ((! result.timedOut) && (waited == childPid) && WIFSIGNALED(status)) {
             result.signal = WTERMSIG(status);
         }
 
@@ -703,6 +830,80 @@ protected:
     std::optional<scrap::TestSupport::TempDirectory> _temp;
     std::filesystem::path _root;
 };
+
+// --- the harness: a program that does not end by itself ------------------------
+
+/// Starts a program that goes on, tells through the pipe "held" that it has,
+/// and holds that pipe open for writing, as what it started does.
+constexpr const char* StartAndGoOn = "exec 3>held; sleep 30 & echo >&3; wait";
+
+/**
+ * Whether reading a byte from @p pipe, which does not block, comes to return
+ * @p expected: 1 once something is written, 0 once nothing holds the pipe
+ * open for writing.
+ */
+bool comesToRead(int pipe, ssize_t expected)
+{
+    const auto deadline = std::chrono::steady_clock::now() + HarnessTimeout;
+    char byte = 0;
+    while (::read(pipe, &byte, 1) != expected) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+    }
+    return true;
+}
+
+TEST_F(CliE2ETest, StopsWhatAProgramStartedOnceItsTimeHasPassed)
+{
+    ASSERT_EQ(::mkfifo((_root / "held").c_str(), 0600), 0) << std::strerror(errno);
+    const int held = ::open((_root / "held").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(held, 0) << std::strerror(errno);
+
+    const auto stopped = runForAtMost(std::chrono::seconds{ 1 }, { "/bin/sh", "-c", StartAndGoOn }, {}, _root);
+
+    EXPECT_TRUE(stopped.timedOut);
+    EXPECT_TRUE(comesToRead(held, 1)) << stopped.stderrText;
+    EXPECT_TRUE(comesToRead(held, 0)) << "what the program started still runs";
+    ::close(held);
+}
+
+/**
+ * The test program may end in the middle of a run, at an interrupt or a
+ * crash. A copy of it is killed here, which leaves it nothing to do about it.
+ */
+TEST_F(CliE2ETest, StopsWhatAProgramStartedWhenTheTestProgramIsKilled)
+{
+    ASSERT_EQ(::mkfifo((_root / "held").c_str(), 0600), 0) << std::strerror(errno);
+    const int held = ::open((_root / "held").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(held, 0) << std::strerror(errno);
+
+    const pid_t testProgram = ::fork();
+    ASSERT_GE(testProgram, 0) << std::strerror(errno);
+    if (testProgram == 0) {
+        [[maybe_unused]] const auto unfinished = runForAtMost(BuildTimeout, { "/bin/sh", "-c", StartAndGoOn }, {}, _root);
+        _exit(0);
+    }
+    EXPECT_TRUE(comesToRead(held, 1));
+    ::kill(testProgram, SIGKILL);
+    ::waitpid(testProgram, nullptr, 0);
+
+    EXPECT_TRUE(comesToRead(held, 0)) << "what the program started still runs";
+    ::close(held);
+}
+
+TEST_F(CliE2ETest, SaysThatTheTimeOfAProgramRanOut)
+{
+    ProcessOutput stopped;
+
+    EXPECT_NONFATAL_FAILURE(stopped = runProgram({ "/bin/sh", "-c", "echo out; echo err >&2; sleep 30" }, {}, _root, std::chrono::seconds{ 1 }),
+                            "stopped after 1000 ms, before it ended: '/bin/sh' '-c' 'echo out; echo err >&2; sleep 30'\n"
+                            "standard output until then:\nout\n\n"
+                            "standard error until then:\nerr\n");
+
+    EXPECT_TRUE(stopped.timedOut);
+}
 
 // --- TS-01: builtin resolve + execute ------------------------------------------
 
@@ -2859,9 +3060,9 @@ TEST_F(CliE2ETest, BuildWaitsWhileAnotherCommandUsesItsDirectory)
     writeFile("src/main.cpp", MainSource);
     const HeldBuildDirectory held{ _root / "build" / "debug" };
 
-    const auto waiting = runScrap({ "build" }, { dummyCompiler() }, _root, std::chrono::seconds{ 1 });
+    const auto waiting = runScrapUntilStopped({ "build" }, { dummyCompiler() }, _root, std::chrono::seconds{ 1 });
 
-    EXPECT_FALSE(waiting.exitedNormally);
+    EXPECT_TRUE(waiting.timedOut) << waiting.stderrText;
     EXPECT_NE(waiting.stderrText.find("Waiting for another scrap command that uses 'build/debug'\n"), std::string::npos) << waiting.stderrText;
     EXPECT_EQ(waiting.stderrText.find("Compiling"), std::string::npos) << waiting.stderrText;
     EXPECT_FALSE(std::filesystem::exists(_root / "build" / "debug" / "compile_commands.json"));
@@ -2954,9 +3155,9 @@ TEST_F(CliE2ETest, CleanWaitsWhileABuildOfAnyProfileRuns)
         writeFile("build/" + profile + "/kept.txt", "written by the build\n");
         const HeldBuildDirectory held{ _root / "build" / profile };
 
-        const auto waiting = runScrap({ "clean" }, {}, _root, std::chrono::seconds{ 1 });
+        const auto waiting = runScrapUntilStopped({ "clean" }, {}, _root, std::chrono::seconds{ 1 });
 
-        EXPECT_FALSE(waiting.exitedNormally);
+        EXPECT_TRUE(waiting.timedOut) << waiting.stderrText;
         EXPECT_EQ(waiting.stderrText, "Waiting for another scrap command that uses 'build/" + profile + "'\n");
         EXPECT_TRUE(std::filesystem::exists(_root / "build" / profile / "kept.txt"));
     }
