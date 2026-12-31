@@ -564,6 +564,24 @@ TEST(SubprocessTest, RunsAProgramInAGroupOfItsOwnForACallerWithoutInput)
 }
 
 /**
+ * What a program writes is read back when the caller was started with its
+ * standard streams closed.
+ */
+TEST(SubprocessTest, ReadsTheOutputOfAProgramForACallerWithoutStreams)
+{
+    const int status = endOfACopyThatDoes([] {
+        ::close(STDIN_FILENO);
+        ::close(STDOUT_FILENO);
+        ::close(STDERR_FILENO);
+        const auto completion = runProgram(shell("echo out; echo err >&2"), reading(OutputCapture::Combined));
+        return completion.has_value() && (completion->output == "out\nerr\n") ? 0 : 1;
+    });
+
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+/**
  * Output past the limit is not read, and a program that keeps writing sees
  * its output closed rather than waiting on it.
  */

@@ -349,29 +349,70 @@ std::expected<ReadStop, std::error_code> readOutput(int descriptor, std::optiona
 }
 
 /**
- * Create a pipe both of whose ends close when a program is started.
+ * A pipe, whose ends are closed when it goes out of scope.
+ */
+struct Pipe {
+    OwnedDescriptor readEnd;
+    OwnedDescriptor writeEnd;
+};
+
+/**
+ * @p descriptor, or a copy of it numbered past the standard streams when it
+ * has the number of one, as it may when the caller was started with that
+ * stream closed.
+ *
+ * Darwin leaves a descriptor that is copied onto its own number marked to
+ * close, so the child would lose an end that already has the number of the
+ * stream it is for.
+ */
+std::expected<OwnedDescriptor, std::error_code> pastTheStreams(OwnedDescriptor descriptor)
+{
+    if (descriptor.get() > STDERR_FILENO) {
+        return descriptor;
+    }
+    OwnedDescriptor copy{ ::fcntl(descriptor.get(), F_DUPFD_CLOEXEC, STDERR_FILENO + 1) };
+    if (copy.get() < 0) {
+        return std::unexpected(lastError());
+    }
+    return copy;
+}
+
+/**
+ * Create a pipe both of whose ends close when a program is started, and
+ * neither of which has the number of a standard stream.
  *
  * Where the system creates it in one step, nothing between the two can
  * inherit an end: a program started from elsewhere at that moment would
  * otherwise hold the write end open, and the read below would wait for it
  * rather than for the child.
  */
-std::error_code openPipe(std::array<int, 2>& ends)
+std::expected<Pipe, std::error_code> openPipe()
 {
+    std::array<int, 2> ends{ -1, -1 };
 #if defined(__APPLE__)
-    if (::pipe(ends.data()) != 0) {
-        return lastError();
-    }
-    if ((! closeOnExec(ends[0])) || (! closeOnExec(ends[1]))) {
-        return lastError();
-    }
-    return {};
+    const int result = ::pipe(ends.data());
 #else
-    if (::pipe2(ends.data(), O_CLOEXEC) != 0) {
-        return lastError();
-    }
-    return {};
+    const int result = ::pipe2(ends.data(), O_CLOEXEC);
 #endif
+    if (result != 0) {
+        return std::unexpected(lastError());
+    }
+    OwnedDescriptor first{ ends[0] };
+    OwnedDescriptor second{ ends[1] };
+#if defined(__APPLE__)
+    if ((! closeOnExec(first.get())) || (! closeOnExec(second.get()))) {
+        return std::unexpected(lastError());
+    }
+#endif
+    auto readEnd = pastTheStreams(std::move(first));
+    if (! readEnd.has_value()) {
+        return std::unexpected(readEnd.error());
+    }
+    auto writeEnd = pastTheStreams(std::move(second));
+    if (! writeEnd.has_value()) {
+        return std::unexpected(writeEnd.error());
+    }
+    return Pipe{ .readEnd = std::move(*readEnd), .writeEnd = std::move(*writeEnd) };
 }
 
 /**
@@ -608,23 +649,21 @@ int recordLeaderAttributes(posix_spawnattr_t& attributes)
  */
 std::expected<std::unique_ptr<ProgramGroup>, std::error_code> startGroup()
 {
-    std::array<int, 2> lifeline{ -1, -1 };
-    if (const std::error_code failed = openPipe(lifeline)) {
-        return std::unexpected(failed);
+    auto lifeline = openPipe();
+    if (! lifeline.has_value()) {
+        return std::unexpected(lifeline.error());
     }
-    const OwnedDescriptor readEnd{ lifeline[0] };
-    OwnedDescriptor writeEnd{ lifeline[1] };
     const auto leader = spawn(
         { "/bin/sh", "-c", "read -r line; kill -KILL 0" },
         {},
         [&](posix_spawn_file_actions_t& actions) {
-        return recordLeaderStreams(actions, readEnd.get());
+        return recordLeaderStreams(actions, lifeline->readEnd.get());
     },
         recordLeaderAttributes);
     if (! leader.has_value()) {
         return std::unexpected(leader.error());
     }
-    return std::make_unique<ProgramGroup>(*leader, std::move(writeEnd));
+    return std::make_unique<ProgramGroup>(*leader, std::move(lifeline->writeEnd));
 }
 
 /**
@@ -787,12 +826,10 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         group = std::move(*started);
     }
 
-    std::array<int, 2> pipeEnds{ -1, -1 };
-    if (const std::error_code failed = openPipe(pipeEnds)) {
-        return std::unexpected(failed);
+    auto output = openPipe();
+    if (! output.has_value()) {
+        return std::unexpected(output.error());
     }
-    OwnedDescriptor readEnd{ pipeEnds[0] };
-    OwnedDescriptor writeEnd{ pipeEnds[1] };
 
     // Ignored from before the child starts until it has been waited for, so
     // an interrupt from the terminal stops the program and leaves the caller
@@ -807,13 +844,13 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         defaults = ignored->defaultsForTheProgram();
     }
 
-    const auto child = startProgram(arguments, writeEnd.get(), options, group.get(), defaults.has_value() ? &*defaults : nullptr);
+    const auto child = startProgram(arguments, output->writeEnd.get(), options, group.get(), defaults.has_value() ? &*defaults : nullptr);
 #if defined(__APPLE__)
     starting.unlock();
 #endif
     // The parent's copy is closed so the read below ends once the child and
     // anything it started have closed theirs.
-    writeEnd.close();
+    output->writeEnd.close();
     if (! child.has_value()) {
         return std::unexpected(child.error());
     }
@@ -821,7 +858,7 @@ std::expected<Completion, std::error_code> runProgram(const std::vector<std::str
         options.onStarted();
     }
 
-    return followToItsEnd(StartedProgram{ *child, group.get() }, readEnd, options, log->has_value() ? &**log : nullptr);
+    return followToItsEnd(StartedProgram{ *child, group.get() }, output->readEnd, options, log->has_value() ? &**log : nullptr);
 }
 
 }  // namespace scrap::Process
