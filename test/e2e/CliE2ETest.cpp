@@ -202,6 +202,71 @@ constexpr std::chrono::milliseconds RealToolTimeout{ 30000 };
 constexpr std::size_t ReadChunkBytes = 4096;
 
 /**
+ * A process group for a program under test, which lasts no longer than the
+ * object, or than the test program when that ends first.
+ *
+ * Its leader waits for the end of a pipe only the test program writes to.
+ * The system closes the pipe however the test program ends, and the leader
+ * then kills the group.
+ */
+class ProgramGroup {
+public:
+    ProgramGroup()
+    {
+        std::array<int, 2> lifeline{ -1, -1 };
+        if (::pipe(lifeline.data()) != 0) {
+            throw std::system_error(errno, std::generic_category(), "pipe");
+        }
+        for (const int end : lifeline) {
+            ::fcntl(end, F_SETFD, FD_CLOEXEC);
+        }
+        _leader = ::fork();
+        if (_leader == 0) {
+            ::setpgid(0, 0);
+            ::dup2(lifeline[0], STDIN_FILENO);
+            ::execl("/bin/sh", "sh", "-c", "read -r line; kill -KILL 0", static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        const int error = errno;
+        ::close(lifeline[0]);
+        _lifeline = lifeline[1];
+        if (_leader < 0) {
+            ::close(_lifeline);
+            throw std::system_error(error, std::generic_category(), "fork");
+        }
+        // Set here as well, so the group exists whichever process runs first.
+        ::setpgid(_leader, _leader);
+    }
+    ProgramGroup(const ProgramGroup&) = delete;
+    ProgramGroup& operator=(const ProgramGroup&) = delete;
+    ProgramGroup(ProgramGroup&&) = delete;
+    ProgramGroup& operator=(ProgramGroup&&) = delete;
+    ~ProgramGroup()
+    {
+        stop();
+        ::close(_lifeline);
+        while ((::waitpid(_leader, nullptr, 0) < 0) && (errno == EINTR)) {
+        }
+    }
+
+    /// Moves the calling process into the group.
+    [[nodiscard]] bool join() const
+    {
+        return ::setpgid(0, _leader) == 0;
+    }
+
+    /// Kills every process in the group.
+    void stop() const
+    {
+        ::killpg(_leader, SIGKILL);
+    }
+
+private:
+    pid_t _leader = -1;
+    int _lifeline = -1;
+};
+
+/**
  * Result of running the scrap binary once.
  */
 struct ProcessOutput {
@@ -651,14 +716,17 @@ protected:
     }
 
     /**
-     * Run @p command in the controlled environment, and stop it, with
-     * everything it started, once @p time has passed.
+     * Run @p command in the controlled environment, and stop it once
+     * @p time has passed. What it started is stopped with it, but for what
+     * runs in another process group.
      */
     [[nodiscard]] ProcessOutput runForAtMost(std::chrono::milliseconds time,
                                              const std::vector<std::string>& command,
                                              const std::vector<std::string>& envOverrides,
                                              const std::filesystem::path& cwd) const
     {
+        const ProgramGroup group;
+
         std::array<int, 2> outPipe{ -1, -1 };
         std::array<int, 2> errPipe{ -1, -1 };
         if (::pipe(outPipe.data()) != 0) {
@@ -698,8 +766,9 @@ protected:
         }
 
         if (childPid == 0) {
-            // A group of its own lets it be stopped with everything it starts.
-            ::setpgid(0, 0);
+            if (! group.join()) {
+                _exit(127);
+            }
 
             // Child: wire up stdout/stderr, isolate stdin, chdir, then exec.
             ::dup2(outPipe[1], STDOUT_FILENO);
@@ -727,9 +796,6 @@ protected:
             _exit(127);  // execve() only returns on failure.
         }
 
-        // Set here as well, so the group exists whichever process runs first.
-        ::setpgid(childPid, childPid);
-
         // Parent: close the write ends so EOF is observed once the child exits.
         ::close(outPipe[1]);
         ::close(errPipe[1]);
@@ -741,7 +807,7 @@ protected:
         ::close(errPipe[0]);
 
         if (result.timedOut) {
-            ::killpg(childPid, SIGKILL);
+            group.stop();
         }
 
         int status = 0;
@@ -765,32 +831,66 @@ protected:
     std::filesystem::path _root;
 };
 
-// --- the harness: a program whose time runs out --------------------------------
+// --- the harness: a program that does not end by itself ------------------------
+
+/// Starts a program that goes on, tells through the pipe "held" that it has,
+/// and holds that pipe open for writing, as what it started does.
+constexpr const char* StartAndGoOn = "exec 3>held; sleep 30 & echo >&3; wait";
 
 /**
- * A program is stopped with what it started. Both hold the pipe open for
- * writing, so it reaches its end only once neither runs.
+ * Whether reading a byte from @p pipe, which does not block, comes to return
+ * @p expected: 1 once something is written, 0 once nothing holds the pipe
+ * open for writing.
  */
+bool comesToRead(int pipe, ssize_t expected)
+{
+    const auto deadline = std::chrono::steady_clock::now() + HarnessTimeout;
+    char byte = 0;
+    while (::read(pipe, &byte, 1) != expected) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+    }
+    return true;
+}
+
 TEST_F(CliE2ETest, StopsWhatAProgramStartedOnceItsTimeHasPassed)
 {
-    const std::string pipe = (_root / "held").string();
-    ASSERT_EQ(::mkfifo(pipe.c_str(), 0600), 0) << std::strerror(errno);
-    const int reader = ::open(pipe.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    ASSERT_GE(reader, 0) << std::strerror(errno);
+    ASSERT_EQ(::mkfifo((_root / "held").c_str(), 0600), 0) << std::strerror(errno);
+    const int held = ::open((_root / "held").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(held, 0) << std::strerror(errno);
 
-    const auto stopped = runForAtMost(std::chrono::seconds{ 1 }, { "/bin/sh", "-c", "exec 3>held; sleep 30 & echo started; wait" }, {}, _root);
+    const auto stopped = runForAtMost(std::chrono::seconds{ 1 }, { "/bin/sh", "-c", StartAndGoOn }, {}, _root);
 
     EXPECT_TRUE(stopped.timedOut);
-    EXPECT_EQ(stopped.stdoutText, "started\n") << stopped.stderrText;
-    char byte = 0;
-    ssize_t ended = ::read(reader, &byte, 1);
-    const auto deadline = std::chrono::steady_clock::now() + HarnessTimeout;
-    while ((ended != 0) && (std::chrono::steady_clock::now() < deadline)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
-        ended = ::read(reader, &byte, 1);
+    EXPECT_TRUE(comesToRead(held, 1)) << stopped.stderrText;
+    EXPECT_TRUE(comesToRead(held, 0)) << "what the program started still runs";
+    ::close(held);
+}
+
+/**
+ * The test program may end in the middle of a run, at an interrupt or a
+ * crash. A copy of it is killed here, which leaves it nothing to do about it.
+ */
+TEST_F(CliE2ETest, StopsWhatAProgramStartedWhenTheTestProgramIsKilled)
+{
+    ASSERT_EQ(::mkfifo((_root / "held").c_str(), 0600), 0) << std::strerror(errno);
+    const int held = ::open((_root / "held").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(held, 0) << std::strerror(errno);
+
+    const pid_t testProgram = ::fork();
+    ASSERT_GE(testProgram, 0) << std::strerror(errno);
+    if (testProgram == 0) {
+        [[maybe_unused]] const auto unfinished = runForAtMost(BuildTimeout, { "/bin/sh", "-c", StartAndGoOn }, {}, _root);
+        _exit(0);
     }
-    EXPECT_EQ(ended, 0) << "what the program started still runs";
-    ::close(reader);
+    EXPECT_TRUE(comesToRead(held, 1));
+    ::kill(testProgram, SIGKILL);
+    ::waitpid(testProgram, nullptr, 0);
+
+    EXPECT_TRUE(comesToRead(held, 0)) << "what the program started still runs";
+    ::close(held);
 }
 
 TEST_F(CliE2ETest, SaysThatTheTimeOfAProgramRanOut)
