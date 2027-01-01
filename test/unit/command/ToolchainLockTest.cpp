@@ -143,23 +143,31 @@ TEST(ToolchainLockTest, RecordedDigestReportsAnInstallWithoutOne)
 }
 
 /**
- * The installed build that is the one fixed is taken.
+ * The installed build that is the one fixed leaves the toolchain as it is.
  */
 TEST(ToolchainLockTest, TakesTheBuildThatIsFixed)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
 
-    EXPECT_FALSE(whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a").has_value());
+    const auto kept = fixedWithInstalledBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a");
+
+    ASSERT_TRUE(kept.has_value());
+    EXPECT_EQ(*kept, fixed);
 }
 
 /**
- * Any build is taken when no digest is fixed for this host.
+ * Any build is taken when no digest is fixed for this host, and its digest is
+ * added beside those of other hosts.
  */
 TEST(ToolchainLockTest, TakesAnyBuildWhenTheHostHasNoDigest)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { "darwin-aarch64", "sha256:mac" } } };
 
-    EXPECT_FALSE(whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a").has_value());
+    const auto kept = fixedWithInstalledBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:a");
+
+    ASSERT_TRUE(kept.has_value());
+    EXPECT_EQ(kept->name, "gcc@15.2.0");
+    EXPECT_EQ(kept->digests, (DigestsByHost{ { "darwin-aarch64", "sha256:mac" }, { Host, "sha256:a" } }));
 }
 
 /**
@@ -169,10 +177,10 @@ TEST(ToolchainLockTest, ReportsAnotherBuildThanTheOneFixed)
 {
     const LockedToolchain fixed{ .name = "gcc@15.2.0", .digests = { { Host, "sha256:a" } } };
 
-    const auto difference = whyNotTheFixedBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:b");
+    const auto kept = fixedWithInstalledBuild(RuntimeEnvironment{}, LinuxHost, fixed, installedGcc(), "sha256:b");
 
-    ASSERT_TRUE(difference.has_value());
-    EXPECT_EQ(renderAsError(*difference), renderAsError(describeNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a", false)));
+    ASSERT_FALSE(kept.has_value());
+    EXPECT_EQ(renderAsError(kept.error()), renderAsError(describeNotTheLockedBuild("gcc@15.2.0", "sha256:b", "sha256:a", false)));
 }
 
 /**

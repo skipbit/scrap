@@ -82,6 +82,28 @@ Project::LockedToolchain firstLockOfInstalled(const RuntimeEnvironment& env,
     return firstLock(name.text(), digestsInSavedIndex(env, host, name), host.directoryName(), digest);
 }
 
+/**
+ * Why the installed build of the toolchain @p name, whose digest is @p digest,
+ * cannot be taken for the one @p fixed fixes for @p host; nothing when it is
+ * that build, or @p fixed holds no digest for @p host.
+ */
+std::optional<Diagnostic> whyNotTheFixedBuild(const RuntimeEnvironment& env,
+                                              const Toolchain::HostEnvironment& host,
+                                              const Project::LockedToolchain& fixed,
+                                              const Toolchain::InstalledName& name,
+                                              const std::string& digest)
+{
+    const std::string hostName = host.directoryName();
+    const auto held = digestForHost(fixed, hostName);
+    if (! held.has_value() || (*held == digest)) {
+        return std::nullopt;
+    }
+    const DigestsByHost listed = digestsInSavedIndex(env, host, name);
+    const auto inIndex = listed.find(hostName);
+    const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == *held);
+    return describeNotTheLockedBuild(name.text(), digest, *held, canBeInstalled);
+}
+
 }  // anonymous namespace
 
 std::optional<std::string> integrityDigest(const std::string& integrity)
@@ -158,10 +180,7 @@ std::expected<std::optional<Project::LockedToolchain>, Diagnostic> toolchainToLo
     if ((*chosen.source != ChoiceSource::FixedProject) || ! fixed.has_value()) {
         return firstLockOfInstalled(env, *host, name, *digest);
     }
-    if (auto difference = whyNotTheFixedBuild(env, *host, *fixed, name, *digest); difference.has_value()) {
-        return std::unexpected(std::move(*difference));
-    }
-    return withDigest(*fixed, host->directoryName(), *digest);
+    return fixedWithInstalledBuild(env, *host, *fixed, name, *digest);
 }
 
 std::expected<std::string, Diagnostic> recordedDigest(const ToolchainInUse& toolchain)
@@ -173,21 +192,16 @@ std::expected<std::string, Diagnostic> recordedDigest(const ToolchainInUse& tool
     return std::move(*digest);
 }
 
-std::optional<Diagnostic> whyNotTheFixedBuild(const RuntimeEnvironment& env,
-                                              const Toolchain::HostEnvironment& host,
-                                              const Project::LockedToolchain& fixed,
-                                              const Toolchain::InstalledName& name,
-                                              const std::string& digest)
+std::expected<Project::LockedToolchain, Diagnostic> fixedWithInstalledBuild(const RuntimeEnvironment& env,
+                                                                            const Toolchain::HostEnvironment& host,
+                                                                            const Project::LockedToolchain& fixed,
+                                                                            const Toolchain::InstalledName& name,
+                                                                            const std::string& digest)
 {
-    const std::string hostName = host.directoryName();
-    const auto held = digestForHost(fixed, hostName);
-    if (! held.has_value() || (*held == digest)) {
-        return std::nullopt;
+    if (auto difference = whyNotTheFixedBuild(env, host, fixed, name, digest); difference.has_value()) {
+        return std::unexpected(std::move(*difference));
     }
-    const DigestsByHost listed = digestsInSavedIndex(env, host, name);
-    const auto inIndex = listed.find(hostName);
-    const bool canBeInstalled = (inIndex != listed.end()) && (inIndex->second == *held);
-    return describeNotTheLockedBuild(name.text(), digest, *held, canBeInstalled);
+    return withDigest(fixed, host.directoryName(), digest);
 }
 
 std::expected<Project::LockedToolchain, Diagnostic> newestToolchainToLock(const RuntimeEnvironment& env,

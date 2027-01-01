@@ -42,6 +42,19 @@ std::string renderFetched(const std::ptrdiff_t count)
     return std::to_string(count) + (count == 1 ? " dependency is" : " dependencies are") + " fetched and kept on this machine\n";
 }
 
+/**
+ * What fetch says once it has @p fetched dependencies and @p toolchain. With no
+ * dependency to tell of, a toolchain installed just now has been reported
+ * already.
+ */
+std::string renderOutcome(const std::ptrdiff_t fetched, const std::optional<InstalledFixedToolchain>& toolchain)
+{
+    if ((fetched == 0) && toolchain.has_value() && (toolchain->arrival == ToolchainArrival::Now)) {
+        return {};
+    }
+    return renderFetched(fetched);
+}
+
 }  // anonymous namespace
 
 int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
@@ -65,10 +78,8 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
         return toolchain.error();
     }
     Project::Lockfile lockfile = resolution->lockfile;
-    bool installedNow = false;
     if (const std::optional<InstalledFixedToolchain>& installed = *toolchain; installed.has_value()) {
         lockfile.toolchain = installed->toolchain;
-        installedNow = (installed->arrival == ToolchainArrival::Now);
     }
     if (const auto checked = checkLocked(*fixed, lockfile, options); ! checked.has_value()) {
         return checked.error();
@@ -76,10 +87,7 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (const auto written = writeLockfile(*project, *fixed, lockfile, options); ! written.has_value()) {
         return written.error();
     }
-    const std::ptrdiff_t fetched = countFetched(resolution->lockfile);
-    if ((fetched > 0) || ! installedNow) {
-        std::cerr << renderFetched(fetched);
-    }
+    std::cerr << renderOutcome(countFetched(resolution->lockfile), *toolchain);
     return 0;
 }
 

@@ -62,15 +62,15 @@ std::optional<Toolchain::InstalledName> fixedInUse(const RuntimeEnvironment& env
 }
 
 /**
- * The digest of the toolchain @p name installed in @p scrapHome for @p host,
- * nothing when it is not installed, or what to report of one that is not the
- * build @p fixed holds or cannot be used.
+ * What scrap.lock is to hold of @p fixed with the toolchain @p name installed
+ * in @p scrapHome for @p host, nothing when it is not installed, or what to
+ * report of one that is not the build @p fixed holds or cannot be used.
  */
-std::expected<std::optional<std::string>, Diagnostic> digestOfFixedBuild(const RuntimeEnvironment& env,
-                                                                         const Project::LockedToolchain& fixed,
-                                                                         const Toolchain::InstalledName& name,
-                                                                         const std::filesystem::path& scrapHome,
-                                                                         const Toolchain::HostEnvironment& host)
+std::expected<std::optional<Project::LockedToolchain>, Diagnostic> lockOfFixedBuild(const RuntimeEnvironment& env,
+                                                                                    const Project::LockedToolchain& fixed,
+                                                                                    const Toolchain::InstalledName& name,
+                                                                                    const std::filesystem::path& scrapHome,
+                                                                                    const Toolchain::HostEnvironment& host)
 {
     const std::filesystem::path directory = Toolchain::toolchainDirectory(scrapHome, name.family, name.version.text(), host.directoryName());
     const auto record = Toolchain::usableInstallRecord(directory);
@@ -81,14 +81,11 @@ std::expected<std::optional<std::string>, Diagnostic> digestOfFixedBuild(const R
     if (! installed.has_value()) {
         return std::nullopt;
     }
-    auto digest = recordedDigest(ToolchainInUse{ .name = name, .integrity = installed->ingotIntegrity });
+    const auto digest = recordedDigest(ToolchainInUse{ .name = name, .integrity = installed->ingotIntegrity });
     if (! digest.has_value()) {
         return std::unexpected(digest.error());
     }
-    if (auto difference = whyNotTheFixedBuild(env, host, fixed, name, *digest); difference.has_value()) {
-        return std::unexpected(std::move(*difference));
-    }
-    return std::move(*digest);
+    return fixedWithInstalledBuild(env, host, fixed, name, *digest);
 }
 
 /**
@@ -132,17 +129,28 @@ std::expected<Toolchain::SelectedIngot, int> ingotToInstall(const RuntimeEnviron
 }
 
 /**
- * Install @p toolchain, which @p fixed fixes and is not installed, from the
- * toolchain index into @p scrapHome for @p host, as @p options allow.
- * @p named is what scrap.toml names. Each step and each failure is reported.
+ * An ingot of the toolchain index, with what scrap.lock is to hold once it is
+ * installed.
  */
-std::expected<InstalledFixedToolchain, int> installFromIndex(const RuntimeEnvironment& env,
-                                                             const std::filesystem::path& scrapHome,
-                                                             const Toolchain::HostEnvironment& host,
-                                                             const Toolchain::InstalledName& toolchain,
-                                                             const std::string& named,
-                                                             const Project::LockedToolchain& fixed,
-                                                             const DependencyOptions& options)
+struct FixedIngot {
+    Toolchain::SelectedIngot ingot;
+    Project::LockedToolchain toolchain;
+};
+
+/**
+ * The ingot that installs @p toolchain, which @p fixed fixes and is not
+ * installed, on @p host, as @p options allow: nothing is offered with
+ * --offline, and its digest is the one @p fixed holds for @p host when it
+ * holds one. @p named is what scrap.toml names. Each failure is reported.
+ */
+std::expected<FixedIngot, int> fixedIngotInIndex(const RuntimeEnvironment& env,
+                                                 const std::filesystem::path& scrapHome,
+                                                 const Toolchain::HostEnvironment& host,
+                                                 const std::optional<std::filesystem::path>& bundle,
+                                                 const Toolchain::InstalledName& toolchain,
+                                                 const std::string& named,
+                                                 const Project::LockedToolchain& fixed,
+                                                 const DependencyOptions& options)
 {
     const std::string& name = fixed.name;
     if (options.offline) {
@@ -150,8 +158,7 @@ std::expected<InstalledFixedToolchain, int> installFromIndex(const RuntimeEnviro
         return std::unexpected(1);
     }
 
-    const auto bundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles());
-    const auto selected = ingotToInstall(env, scrapHome, installingHostOfScrap(host), bundle, toolchain, name, named);
+    auto selected = ingotToInstall(env, scrapHome, installingHostOfScrap(host), bundle, toolchain, name, named);
     if (! selected.has_value()) {
         return std::unexpected(selected.error());
     }
@@ -163,19 +170,7 @@ std::expected<InstalledFixedToolchain, int> installFromIndex(const RuntimeEnviro
         std::cerr << renderIndexNotTheLockedBuild(name, listed, *held);
         return std::unexpected(1);
     }
-    Project::LockedToolchain kept = withDigest(fixed, hostName, listed);
-    Project::Lockfile before;
-    before.toolchain = fixed;
-    Project::Lockfile after;
-    after.toolchain = kept;
-    if (const auto checked = checkLocked(before, after, options); ! checked.has_value()) {
-        return std::unexpected(checked.error());
-    }
-
-    if (! installIngotReporting(scrapHome, *selected, host, bundle, Install::ToolchainInPlace::KeptWhenUsable, name, printableText(name))) {
-        return std::unexpected(1);
-    }
-    return InstalledFixedToolchain{ .toolchain = std::move(kept), .arrival = ToolchainArrival::Now };
+    return FixedIngot{ .ingot = std::move(*selected), .toolchain = withDigest(fixed, hostName, listed) };
 }
 
 }  // anonymous namespace
@@ -199,15 +194,30 @@ std::expected<std::optional<InstalledFixedToolchain>, int> installFixedToolchain
     if (! toolchain.has_value()) {
         return std::nullopt;
     }
-    const auto found = digestOfFixedBuild(env, *fixed.toolchain, *toolchain, *scrapHome, *environment);
+    const auto found = lockOfFixedBuild(env, *fixed.toolchain, *toolchain, *scrapHome, *environment);
     if (! found.has_value()) {
         std::cerr << renderAsError(found.error());
         return std::unexpected(1);
     }
-    if (const std::optional<std::string>& digest = *found; digest.has_value()) {
-        return InstalledFixedToolchain{ .toolchain = withDigest(*fixed.toolchain, environment->directoryName(), *digest), .arrival = ToolchainArrival::Earlier };
+    if (const std::optional<Project::LockedToolchain>& kept = *found; kept.has_value()) {
+        return InstalledFixedToolchain{ .toolchain = *kept, .arrival = ToolchainArrival::Earlier };
     }
-    return installFromIndex(env, *scrapHome, *environment, *toolchain, *named, *fixed.toolchain, options);
+
+    const auto bundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles());
+    const auto ingot = fixedIngotInIndex(env, *scrapHome, *environment, bundle, *toolchain, *named, *fixed.toolchain, options);
+    if (! ingot.has_value()) {
+        return std::unexpected(ingot.error());
+    }
+    Project::Lockfile after = fixed;
+    after.toolchain = ingot->toolchain;
+    if (const auto checked = checkLocked(fixed, after, options); ! checked.has_value()) {
+        return std::unexpected(checked.error());
+    }
+    const std::string& name = ingot->toolchain.name;
+    if (! installIngotReporting(*scrapHome, ingot->ingot, *environment, bundle, Install::ToolchainInPlace::KeptWhenUsable, name, printableText(name))) {
+        return std::unexpected(1);
+    }
+    return InstalledFixedToolchain{ .toolchain = ingot->toolchain, .arrival = ToolchainArrival::Now };
 }
 
 }  // namespace scrap::Command
