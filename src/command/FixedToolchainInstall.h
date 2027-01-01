@@ -18,6 +18,22 @@ enum class ToolchainVariable : std::uint8_t {
 };
 
 /**
+ * @brief When the toolchain scrap.lock fixes came to this machine.
+ */
+enum class ToolchainArrival : std::uint8_t {
+    Earlier,  ///< It was installed already.
+    Now       ///< It has just been installed.
+};
+
+/**
+ * @brief The toolchain scrap.lock fixes, installed on this machine.
+ */
+struct InstalledFixedToolchain {
+    Project::LockedToolchain toolchain;  ///< What scrap.lock is to hold of it, the digest for this host included.
+    ToolchainArrival arrival;            ///< When it was installed.
+};
+
+/**
  * @brief Install the toolchain @p fixed holds when the build is to use it and
  *        it is not installed, as scrap build does before it chooses the
  *        compiler.
@@ -37,16 +53,17 @@ enum class ToolchainVariable : std::uint8_t {
  * @param named The [toolchain] name of the project, when it has one.
  * @param fixed What scrap.lock holds.
  * @param options What obtaining may not do: with --offline nothing is
- *                installed, and with --locked a digest scrap.lock lacks is
- *                an error.
- * @return The toolchain of scrap.lock with the digest of this host, once it
- *         is installed; nothing when nothing is installed; or the exit code
- *         of the failure reported (1).
+ *                installed, and with --locked one whose digest scrap.lock
+ *                lacks is not installed.
+ * @return The toolchain, installed now or earlier; nothing when the build is
+ *         not to use it; or the exit code of the failure reported (1). One
+ *         installed earlier may hold a digest scrap.lock lacks, which the
+ *         caller checks against --locked.
  */
-[[nodiscard]] std::expected<std::optional<Project::LockedToolchain>, int> installFixedToolchain(const RuntimeEnvironment& env,
-                                                                                                ToolchainVariable variable,
-                                                                                                const std::optional<std::string>& named,
-                                                                                                const Project::Lockfile& fixed,
-                                                                                                const DependencyOptions& options);
+[[nodiscard]] std::expected<std::optional<InstalledFixedToolchain>, int> installFixedToolchain(const RuntimeEnvironment& env,
+                                                                                               ToolchainVariable variable,
+                                                                                               const std::optional<std::string>& named,
+                                                                                               const Project::Lockfile& fixed,
+                                                                                               const DependencyOptions& options);
 
 }  // namespace scrap::Command

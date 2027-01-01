@@ -77,23 +77,22 @@ using DigestsByHost = std::map<std::string, std::string>;
 [[nodiscard]] std::expected<std::string, Diagnostic> recordedDigest(const ToolchainInUse& toolchain);
 
 /**
- * @brief Why the installed build of the toolchain @p name, whose digest is
- *        @p digest, cannot be taken for the one @p fixed fixes for @p host.
+ * @brief @p fixed as scrap.lock is to hold it when the installed build of the
+ *        toolchain @p name, whose digest is @p digest, is used.
  *
  * @param env The environment of the command.
  * @param host The host the toolchain is installed for.
  * @param fixed The toolchain scrap.lock holds.
  * @param name The installed toolchain.
  * @param digest The digest of the installed build.
- * @return What to report of a build that is another than the one fixed;
- *         nothing when it is that build, or @p fixed holds no digest for
- *         @p host.
+ * @return @p fixed with @p digest as the one of @p host, or what to report of
+ *         a build that is another than the one @p fixed fixes for @p host.
  */
-[[nodiscard]] std::optional<Diagnostic> whyNotTheFixedBuild(const RuntimeEnvironment& env,
-                                                            const Toolchain::HostEnvironment& host,
-                                                            const Project::LockedToolchain& fixed,
-                                                            const Toolchain::InstalledName& name,
-                                                            const std::string& digest);
+[[nodiscard]] std::expected<Project::LockedToolchain, Diagnostic> fixedWithInstalledBuild(const RuntimeEnvironment& env,
+                                                                                          const Toolchain::HostEnvironment& host,
+                                                                                          const Project::LockedToolchain& fixed,
+                                                                                          const Toolchain::InstalledName& name,
+                                                                                          const std::string& digest);
 
 /**
  * @brief The toolchain scrap.lock is to hold once the project moves on to the

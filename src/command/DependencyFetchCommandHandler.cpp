@@ -42,6 +42,19 @@ std::string renderFetched(const std::ptrdiff_t count)
     return std::to_string(count) + (count == 1 ? " dependency is" : " dependencies are") + " fetched and kept on this machine\n";
 }
 
+/**
+ * What fetch says once it has @p fetched dependencies and @p toolchain. With no
+ * dependency to tell of, a toolchain installed just now has been reported
+ * already.
+ */
+std::string renderOutcome(const std::ptrdiff_t fetched, const std::optional<InstalledFixedToolchain>& toolchain)
+{
+    if ((fetched == 0) && toolchain.has_value() && (toolchain->arrival == ToolchainArrival::Now)) {
+        return {};
+    }
+    return renderFetched(fetched);
+}
+
 }  // anonymous namespace
 
 int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
@@ -60,21 +73,21 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (! resolution.has_value()) {
         return resolution.error();
     }
-    const auto installed = installFixedToolchain(*ctx.env, ToolchainVariable::PassedOver, project->manifest.toolchain, *fixed, options);
-    if (! installed.has_value()) {
-        return installed.error();
+    const auto toolchain = installFixedToolchain(*ctx.env, ToolchainVariable::PassedOver, project->manifest.toolchain, *fixed, options);
+    if (! toolchain.has_value()) {
+        return toolchain.error();
     }
     Project::Lockfile lockfile = resolution->lockfile;
-    if (const std::optional<Project::LockedToolchain>& added = *installed; added.has_value()) {
-        lockfile.toolchain = *added;
+    if (const std::optional<InstalledFixedToolchain>& installed = *toolchain; installed.has_value()) {
+        lockfile.toolchain = installed->toolchain;
+    }
+    if (const auto checked = checkLocked(*fixed, lockfile, options); ! checked.has_value()) {
+        return checked.error();
     }
     if (const auto written = writeLockfile(*project, *fixed, lockfile, options); ! written.has_value()) {
         return written.error();
     }
-    const std::ptrdiff_t fetched = countFetched(resolution->lockfile);
-    if (fetched > 0 || ! installed->has_value()) {
-        std::cerr << renderFetched(fetched);
-    }
+    std::cerr << renderOutcome(countFetched(resolution->lockfile), *toolchain);
     return 0;
 }
 
