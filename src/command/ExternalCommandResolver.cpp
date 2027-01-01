@@ -3,8 +3,7 @@
 #include "command/CommandEntry.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
-#include "command/ExternalMetadataProvider.h"
-#include "command/OptionSchema.h"
+#include "command/ExternalCommandDescriber.h"
 #include "command/ParsedOptions.h"
 #include "command/RuntimeEnvironment.h"
 #include "process/ExecutableFile.h"
@@ -41,30 +40,17 @@ std::string commandNameFrom(const std::filesystem::path& path)
 }
 
 /**
- * Build a CommandEntry from a discovered executable, fetching metadata if available.
+ * Build the CommandEntry of the command found at @p executablePath, which asks
+ * @p describer for its description.
  */
-CommandEntry buildEntry(const std::filesystem::path& executablePath, ExternalMetadataProvider* provider)
+CommandEntry buildEntry(const std::filesystem::path& executablePath, const std::shared_ptr<ExternalCommandDescriber>& describer)
 {
-    auto name = commandNameFrom(executablePath);
-    std::string description;
-    OptionSchema options;
-
-    if (provider != nullptr) {
-        auto metadata = provider->fetch(executablePath);
-        if (metadata.has_value()) {
-            description = std::move(metadata->description);
-            options = std::move(metadata->options);
-            if (! metadata->name.empty()) {
-                name = std::move(metadata->name);
-            }
-        }
-    }
-
     CommandEntry entry;
-    entry.spec.name = name;
-    entry.spec.description = description;
+    entry.spec.name = commandNameFrom(executablePath);
     entry.spec.category = "External Commands";
-    entry.spec.options = std::move(options);
+    entry.askDescription = [describer, executablePath] {
+        return describer->describe(executablePath).value_or("");
+    };
     entry.source = CommandSource::External;
     entry.location = executablePath;
     entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
@@ -112,10 +98,10 @@ std::vector<std::filesystem::path> commandSearchPaths(const RuntimeEnvironment& 
 }  // anonymous namespace
 
 /**
- * Construct with an ExternalMetadataProvider for fetching command metadata.
+ * Construct with the ExternalCommandDescriber the entries ask.
  */
-ExternalCommandResolver::ExternalCommandResolver(std::unique_ptr<ExternalMetadataProvider> metadataProvider)
-    : _metadataProvider(std::move(metadataProvider))
+ExternalCommandResolver::ExternalCommandResolver(std::shared_ptr<ExternalCommandDescriber> describer)
+    : _describer(std::move(describer))
 {
 }
 
@@ -133,7 +119,7 @@ std::vector<CommandEntry> ExternalCommandResolver::resolve(const RuntimeEnvironm
         }
         for (std::filesystem::directory_iterator it(searchPath, ec), end; (! ec) && (it != end); it.increment(ec)) {
             if (isScrapExecutable(*it)) {
-                entries.push_back(buildEntry(it->path(), _metadataProvider.get()));
+                entries.push_back(buildEntry(it->path(), _describer));
             }
         }
     }

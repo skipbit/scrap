@@ -1,7 +1,7 @@
 #pragma once
 
 #include "command/CommandEntry.h"
-#include "command/HelpRenderer.h"
+#include "command/CommandSpec.h"
 
 #include <cstddef>
 #include <span>
@@ -14,8 +14,8 @@ namespace scrap::Command {
  * @brief Aggregates CommandEntry trees from all Resolvers.
  *
  * Provides priority-ordered lookup by command path,
- * and derives read-only CommandSpec / HelpEntry views from the
- * stored CommandEntry tree.
+ * and derives a read-only CommandSpec view from the stored
+ * CommandEntry tree.
  *
  * Entries are added via addEntries(); the first registration for a
  * given top-level name wins, and subsequent duplicates are dropped
@@ -74,13 +74,9 @@ public:
     [[nodiscard]] std::vector<CommandSpec> specs() const;
 
     /**
-     * @brief Derive a flat HelpEntry list for HelpRenderer.
-     *
-     * Each HelpEntry pairs a fully-populated CommandSpec (with
-     * recursive subcommands) and the originating CommandSource,
-     * so the renderer can group entries by source category.
+     * @brief The top-level entries, in the order they were added.
      */
-    [[nodiscard]] std::vector<HelpEntry> helpEntries() const;
+    [[nodiscard]] std::span<const CommandEntry> entries() const;
 
     /**
      * @brief Recursively build a CommandSpec from a CommandEntry.

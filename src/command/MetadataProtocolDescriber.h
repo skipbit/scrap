@@ -1,24 +1,23 @@
 #pragma once
 
-#include "command/ExternalMetadataProvider.h"
+#include "command/ExternalCommandDescriber.h"
 
 #include <chrono>
-#include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace scrap::Command {
 
 /**
- * @brief Fetches command metadata from an external executable via the
+ * @brief Asks an external command for its description via the
  * `--scrap-metadata` protocol, falling back to `--help`.
  *
  * The executable is started without a shell, at its canonicalized path, with
  * the one flag as its only argument. Only the first non-empty line of stdout
- * is used as a plain-text description; structured (name/options) metadata is
- * not yet part of the protocol.
+ * is used, as plain text.
  */
-class MetadataProtocolProvider final : public ExternalMetadataProvider {
+class MetadataProtocolDescriber final : public ExternalCommandDescriber {
 public:
     /**
      * @brief Construct with an optional subprocess timeout.
@@ -27,17 +26,16 @@ public:
      *   is killed and treated as a failed attempt. Exposed so tests can pass
      *   a short value and keep runtime bounded.
      */
-    explicit MetadataProtocolProvider(std::chrono::milliseconds timeout = DefaultTimeout);
+    explicit MetadataProtocolDescriber(std::chrono::milliseconds timeout = DefaultTimeout);
 
     /**
-     * @brief Fetch metadata by running `<executable> --scrap-metadata`,
+     * @brief Ask by running `<executable> --scrap-metadata`,
      * falling back to `<executable> --help` if that attempt fails.
      *
      * @param executable Path to the scrap-* executable.
-     * @return Metadata with a plain-text description on success, or an
-     *   error message describing why metadata could not be fetched.
+     * @return The description, or nothing when neither flag gave one.
      */
-    [[nodiscard]] std::expected<ExternalCommandMetadata, std::string> fetch(const std::filesystem::path& executable) override;
+    [[nodiscard]] std::optional<std::string> describe(const std::filesystem::path& executable) override;
 
 private:
     static constexpr std::chrono::milliseconds DefaultTimeout{ 2000 };

@@ -1,7 +1,9 @@
 #include "command/HelpRequest.h"
 
 #include "command/CommandCatalog.h"
+#include "command/CommandEntry.h"
 #include "command/CommandPath.h"
+#include "command/CommandSpec.h"
 #include "command/ExitCode.h"
 #include "command/HelpRenderer.h"
 #include "command/PrintableText.h"
@@ -9,6 +11,7 @@
 #include <iostream>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace scrap::Command {
 
@@ -33,19 +36,45 @@ int reportUnknown(std::span<const std::string> target, const CommandCatalog::Pat
     return UsageErrorExitCode;
 }
 
+/**
+ * The spec of @p entry as help shows it, asking for the description when the
+ * spec does not hold it.
+ */
+CommandSpec describedSpec(const CommandEntry& entry)
+{
+    CommandSpec spec = CommandCatalog::specOf(entry);
+    if (entry.askDescription) {
+        spec.description = entry.askDescription();
+    }
+    return spec;
+}
+
+/**
+ * The commands of @p catalog as the global help lists them.
+ */
+std::vector<HelpEntry> helpEntries(const CommandCatalog& catalog)
+{
+    std::vector<HelpEntry> result;
+    result.reserve(catalog.entries().size());
+    for (const auto& entry : catalog.entries()) {
+        result.push_back(HelpEntry{ .spec = describedSpec(entry), .source = entry.source });
+    }
+    return result;
+}
+
 }  // namespace
 
 int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, std::span<const std::string> target)
 {
     if (target.empty()) {
-        std::cout << renderer.renderGlobal(catalog.helpEntries());
+        std::cout << renderer.renderGlobal(helpEntries(catalog));
         return 0;
     }
     const auto found = catalog.match(target);
     if (found.depth != target.size()) {
         return reportUnknown(target, found);
     }
-    std::cout << renderer.renderCommand(typedPath(target), CommandCatalog::specOf(*found.deepest));
+    std::cout << renderer.renderCommand(typedPath(target), describedSpec(*found.deepest));
     return 0;
 }
 

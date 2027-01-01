@@ -1,7 +1,7 @@
 #pragma once
 
 #include "command/CommandResolver.h"
-#include "command/ExternalMetadataProvider.h"
+#include "command/ExternalCommandDescriber.h"
 
 #include <memory>
 
@@ -12,17 +12,17 @@ namespace scrap::Command {
  *
  * Scans "<RuntimeEnvironment::scrapHome>/bin", then
  * RuntimeEnvironment::systemSearchPaths, each directory once, for executables
- * matching the scrap-* naming pattern and builds CommandEntry trees
- * with metadata fetched from ExternalMetadataProvider.
+ * matching the scrap-* naming pattern. Finding a command runs nothing: its
+ * entry asks the ExternalCommandDescriber once help shows it.
  */
 class ExternalCommandResolver : public CommandResolver {
 public:
     /**
-     * @brief Construct with a metadata provider for fetching command info.
+     * @brief Construct with what the entries ask for their descriptions.
      *
-     * @param metadataProvider Provider that fetches metadata from external executables.
+     * @param describer Asks an external command to describe itself; the entries share it.
      */
-    explicit ExternalCommandResolver(std::unique_ptr<ExternalMetadataProvider> metadataProvider);
+    explicit ExternalCommandResolver(std::shared_ptr<ExternalCommandDescriber> describer);
 
     /**
      * @brief Scan search paths for scrap-* executables and return entries.
@@ -33,7 +33,7 @@ public:
     [[nodiscard]] std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) override;
 
 private:
-    std::unique_ptr<ExternalMetadataProvider> _metadataProvider;
+    std::shared_ptr<ExternalCommandDescriber> _describer;
 };
 
 }  // namespace scrap::Command

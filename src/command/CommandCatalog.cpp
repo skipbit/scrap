@@ -2,7 +2,6 @@
 
 #include "command/CommandEntry.h"
 #include "command/CommandSpec.h"
-#include "command/HelpRenderer.h"
 #include "command/PrintableText.h"
 
 #include <algorithm>
@@ -69,16 +68,9 @@ std::vector<CommandSpec> CommandCatalog::specs() const
     return result;
 }
 
-std::vector<HelpEntry> CommandCatalog::helpEntries() const
+std::span<const CommandEntry> CommandCatalog::entries() const
 {
-    std::vector<HelpEntry> result;
-    result.reserve(_entries.size());
-
-    for (const auto& entry : _entries) {
-        result.push_back(HelpEntry{ specOf(entry), entry.source });
-    }
-
-    return result;
+    return _entries;
 }
 
 // NOLINTNEXTLINE(readability-function-size) - iterative BFS requires local struct + loop state

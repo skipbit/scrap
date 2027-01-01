@@ -74,8 +74,9 @@ scrap_add_unit_test(command SOURCES
     unit/command/CmakeTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
     unit/command/GitStoreTextTest.cpp
+    unit/command/HelpRequestTest.cpp
     unit/command/ManifestChangeTest.cpp
-    unit/command/MetadataProtocolProviderTest.cpp
+    unit/command/MetadataProtocolDescriberTest.cpp
     unit/command/PrintableTextTest.cpp
     unit/command/ProjectCommandResolverTest.cpp
     unit/command/ProjectBuildTest.cpp

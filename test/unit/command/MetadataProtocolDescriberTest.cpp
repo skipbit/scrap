@@ -1,4 +1,4 @@
-#include "command/MetadataProtocolProvider.h"
+#include "command/MetadataProtocolDescriber.h"
 
 #include "support/Fifo.h"
 
@@ -23,9 +23,9 @@ constexpr std::chrono::milliseconds FastTimeout{ 2000 };
 }  // namespace
 
 /**
- * Test fixture providing a temp directory for provider tests.
+ * Test fixture providing a temp directory for describer tests.
  */
-class MetadataProtocolProviderTest : public ::testing::Test {
+class MetadataProtocolDescriberTest : public ::testing::Test {
 protected:
     /**
      * Create a per-test temp directory.
@@ -36,7 +36,7 @@ protected:
     void SetUp() override
     {
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        _tempDir = std::filesystem::temp_directory_path() / (std::string("scrap_provider_test_") + info->name());
+        _tempDir = std::filesystem::temp_directory_path() / (std::string("scrap_describer_test_") + info->name());
         std::filesystem::remove_all(_tempDir);
         std::filesystem::create_directories(_tempDir);
     }
@@ -65,9 +65,9 @@ protected:
 };
 
 /**
- * Verify that a description is fetched from --scrap-metadata output.
+ * Verify that a description is taken from --scrap-metadata output.
  */
-TEST_F(MetadataProtocolProviderTest, MetadataViaProtocol)
+TEST_F(MetadataProtocolDescriberTest, MetadataViaProtocol)
 {
     auto script = createExecutable("scrap-x", R"(if [ "$1" = "--scrap-metadata" ]; then
   echo "Hello desc"
@@ -75,18 +75,17 @@ TEST_F(MetadataProtocolProviderTest, MetadataViaProtocol)
 fi
 exit 1)");
 
-    MetadataProtocolProvider provider(FastTimeout);
-    auto result = provider.fetch(script);
+    MetadataProtocolDescriber describer(FastTimeout);
+    auto result = describer.describe(script);
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result->description, "Hello desc");
-    EXPECT_TRUE(result->name.empty());
+    EXPECT_EQ(*result, "Hello desc");
 }
 
 /**
  * Verify that --help output is used when --scrap-metadata fails.
  */
-TEST_F(MetadataProtocolProviderTest, FallbackToHelp)
+TEST_F(MetadataProtocolDescriberTest, FallbackToHelp)
 {
     auto script = createExecutable("scrap-x", R"(if [ "$1" = "--scrap-metadata" ]; then
   exit 1
@@ -97,41 +96,41 @@ if [ "$1" = "--help" ]; then
 fi
 exit 1)");
 
-    MetadataProtocolProvider provider(FastTimeout);
-    auto result = provider.fetch(script);
+    MetadataProtocolDescriber describer(FastTimeout);
+    auto result = describer.describe(script);
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result->description, "Help line");
+    EXPECT_EQ(*result, "Help line");
 }
 
 /**
- * Verify that failure of both --scrap-metadata and --help yields an error.
+ * Verify that failure of both --scrap-metadata and --help gives no description.
  */
-TEST_F(MetadataProtocolProviderTest, BothFailUnexpected)
+TEST_F(MetadataProtocolDescriberTest, BothFailGiveNoDescription)
 {
     auto script = createExecutable("scrap-x", "exit 1");
 
-    MetadataProtocolProvider provider(FastTimeout);
-    auto result = provider.fetch(script);
+    MetadataProtocolDescriber describer(FastTimeout);
+    auto result = describer.describe(script);
 
     EXPECT_FALSE(result.has_value());
 }
 
 /**
  * Verify that a hung child is killed once the injected timeout passes and
- * fetch() fails. The child waits on a FIFO nothing writes to, so only the
- * timeout can end it, and fetch() returning shows it was killed and reaped.
+ * describe() fails. The child waits on a FIFO nothing writes to, so only the
+ * timeout can end it, and describe() returning shows it was killed and reaped.
  * A child whose wait ended early would succeed, so only the kill fails it.
  */
-TEST_F(MetadataProtocolProviderTest, Timeout)
+TEST_F(MetadataProtocolDescriberTest, Timeout)
 {
     scrap::TestSupport::makeFifoNobodyWrites(_tempDir);
     auto script = createExecutable("scrap-x", R"(echo "Hello desc"; read line < "$(dirname "$0")/never"; exit 0)");
 
     constexpr std::chrono::milliseconds shortTimeout{ 200 };
-    MetadataProtocolProvider provider(shortTimeout);
+    MetadataProtocolDescriber describer(shortTimeout);
 
-    auto result = provider.fetch(script);
+    auto result = describer.describe(script);
 
     EXPECT_FALSE(result.has_value());
 }
@@ -143,7 +142,7 @@ TEST_F(MetadataProtocolProviderTest, Timeout)
  * distinct stop reason) skipped the kill and waitpid() blocked for the
  * child's full lifetime.
  */
-TEST_F(MetadataProtocolProviderTest, CapThenHang)
+TEST_F(MetadataProtocolDescriberTest, CapThenHang)
 {
     // MaxCaptureBytes is 64 * 1024; 70000 bytes safely exceeds it for both
     // probe attempts.
@@ -154,12 +153,12 @@ esac
 exit 1)");
 
     constexpr std::chrono::milliseconds shortTimeout{ 200 };
-    MetadataProtocolProvider provider(shortTimeout);
+    MetadataProtocolDescriber describer(shortTimeout);
 
-    // The child waits on a FIFO nothing writes to, so fetch() returns only
+    // The child waits on a FIFO nothing writes to, so describe() returns only
     // when the child is killed and reaped; had the wait ended early, the
     // child would succeed.
-    auto result = provider.fetch(script);
+    auto result = describer.describe(script);
 
     EXPECT_FALSE(result.has_value());
 }
@@ -172,18 +171,18 @@ exit 1)");
  * running could hang waitpid() indefinitely - the security-flagged variant
  * (a bad `scrap-*` plugin can be probed on every `scrap --help`).
  */
-TEST_F(MetadataProtocolProviderTest, ClosesStdoutThenHang)
+TEST_F(MetadataProtocolDescriberTest, ClosesStdoutThenHang)
 {
     scrap::TestSupport::makeFifoNobodyWrites(_tempDir);
     auto script = createExecutable("scrap-x", R"(echo "Hello desc"; exec 1>&-; read line < "$(dirname "$0")/never"; exit 0)");
 
     constexpr std::chrono::milliseconds shortTimeout{ 200 };
-    MetadataProtocolProvider provider(shortTimeout);
+    MetadataProtocolDescriber describer(shortTimeout);
 
     // EOF is observed at once, but the child keeps waiting on a FIFO nothing
-    // writes to, so fetch() returns only when the child is killed and reaped;
+    // writes to, so describe() returns only when the child is killed and reaped;
     // had the wait ended early, the child would succeed.
-    auto result = provider.fetch(script);
+    auto result = describer.describe(script);
 
     EXPECT_FALSE(result.has_value());
 }
@@ -197,7 +196,7 @@ TEST_F(MetadataProtocolProviderTest, ClosesStdoutThenHang)
  * kill and its already-captured (valid) output was discarded in favor of
  * a bogus killed/WIFSIGNALED status.
  */
-TEST_F(MetadataProtocolProviderTest, ValidProviderClosingStdoutEarly)
+TEST_F(MetadataProtocolDescriberTest, ValidCommandClosingStdoutEarly)
 {
     auto script = createExecutable("scrap-x", R"(if [ "$1" = "--scrap-metadata" ]; then
   echo "early-close-desc"
@@ -207,41 +206,41 @@ TEST_F(MetadataProtocolProviderTest, ValidProviderClosingStdoutEarly)
 fi
 exit 1)");
 
-    MetadataProtocolProvider provider(FastTimeout);
-    auto result = provider.fetch(script);
+    MetadataProtocolDescriber describer(FastTimeout);
+    auto result = describer.describe(script);
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_EQ(result->description, "early-close-desc");
+    EXPECT_EQ(*result, "early-close-desc");
 }
 
 /**
  * Verify that a missing or non-executable path fails cleanly (no crash).
  */
-TEST_F(MetadataProtocolProviderTest, NonExecutableOrMissing)
+TEST_F(MetadataProtocolDescriberTest, NonExecutableOrMissing)
 {
-    MetadataProtocolProvider provider(FastTimeout);
+    MetadataProtocolDescriber describer(FastTimeout);
 
-    auto missingResult = provider.fetch(_tempDir / "does-not-exist");
+    auto missingResult = describer.describe(_tempDir / "does-not-exist");
     EXPECT_FALSE(missingResult.has_value());
 
     auto nonExecPath = _tempDir / "scrap-not-exec";
     std::ofstream(nonExecPath) << "#!/bin/sh\necho unreachable\n";
-    auto nonExecResult = provider.fetch(nonExecPath);
+    auto nonExecResult = describer.describe(nonExecPath);
     EXPECT_FALSE(nonExecResult.has_value());
 }
 
 /**
- * Verify that exit-0-but-empty output from both attempts yields an error.
+ * Verify that exit-0-but-empty output from both attempts gives no description.
  */
-TEST_F(MetadataProtocolProviderTest, EmptyOutput)
+TEST_F(MetadataProtocolDescriberTest, EmptyOutput)
 {
     auto script = createExecutable("scrap-x", R"(if [ "$1" = "--scrap-metadata" ]; then
   exit 0
 fi
 exit 1)");
 
-    MetadataProtocolProvider provider(FastTimeout);
-    auto result = provider.fetch(script);
+    MetadataProtocolDescriber describer(FastTimeout);
+    auto result = describer.describe(script);
 
     EXPECT_FALSE(result.has_value());
 }

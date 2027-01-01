@@ -33,6 +33,7 @@
 #include <poll.h>
 #include <ranges>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1509,6 +1510,45 @@ esac)");
     ASSERT_TRUE(own.exitedNormally);
     EXPECT_EQ(own.exitCode, 0);
     EXPECT_EQ(own.stdoutText, "USAGE: scrap greet\n\ngreets you \\x1B]0;pwn\\x07\n");
+}
+
+/**
+ * An external command is asked for its description by the help that shows it,
+ * and by no other command.
+ */
+TEST_F(CliE2ETest, OnlyHelpThatShowsAnExternalCommandAsksIt)
+{
+    const std::filesystem::path asked = _root / "asked";
+    for (const std::string name : { "greet", "wave" }) {
+        makeDummy("scrap-" + name, "echo " + name + " >> '" + asked.string() + "'\necho \"describes " + name + "\"");
+    }
+    using Names = std::multiset<std::string>;
+    const std::vector<std::pair<std::vector<std::string>, Names>> commandLines{
+        { { "--help" }, { "greet", "wave" } },
+        { { "help" }, { "greet", "wave" } },
+        { { "help", "greet" }, { "greet" } },
+        { { "greet", "--help" }, { "greet" } },
+        { { "build", "--help" }, {} },
+        { { "help", "build" }, {} },
+        { { "build" }, {} },
+        { { "greet" }, {} },
+        { { "--version" }, {} },
+        { {}, {} },
+    };
+    for (const auto& [args, expected] : commandLines) {
+        const std::string commandLine = ::testing::PrintToString(args);
+        std::filesystem::remove(asked);
+
+        const auto result = runScrap(args, {}, _root);
+
+        ASSERT_TRUE(result.exitedNormally) << commandLine;
+        std::ifstream record(asked);
+        const Names names{ std::istream_iterator<std::string>(record), std::istream_iterator<std::string>() };
+        EXPECT_EQ(names, expected) << commandLine;
+        for (const std::string& name : expected) {
+            EXPECT_NE(result.stdoutText.find("describes " + name), std::string::npos) << commandLine << result.stdoutText;
+        }
+    }
 }
 
 // --- TS-09: all version forms agree ----------------------------------------------
