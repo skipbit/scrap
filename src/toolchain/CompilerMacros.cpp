@@ -21,11 +21,11 @@ constexpr std::string_view DefinePrefix = "#define ";
 
 }  // anonymous namespace
 
-std::optional<std::string> askCompilerMacros(const std::filesystem::path& compiler, const std::string& language, const std::vector<std::string>& arguments)
+std::optional<std::string> askCompilerMacros(const std::filesystem::path& compiler, const std::string& language, const std::vector<std::string>& arguments, const std::filesystem::path& source)
 {
     std::vector<std::string> command{ compiler.string() };
     command.insert(command.end(), arguments.begin(), arguments.end());
-    command.insert(command.end(), { "-dM", "-E", "-x", language, "/dev/null" });
+    command.insert(command.end(), { "-dM", "-E", "-x", language, source.string() });
     auto completion = Process::runProgram(command, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
     if ((! completion.has_value()) || (completion->exitCode != 0)) {
         return std::nullopt;

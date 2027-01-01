@@ -7354,7 +7354,7 @@ TEST_F(CliE2ETest, BuildRecordsTheMacOsSdkTheCompilerTells)
     writeFile("hello/src/main.cpp", MainSource);
     writeFile("own/c++",
               "#!/bin/sh\n"
-              "case \"$*\" in *Availability.h*) echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 120300'; exit 0 ;; esac\n"
+              "case \"$*\" in *-dM*) echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 120300' ;; esac\n"
               "exec '" SCRAP_TEST_CXX "' \"$@\"\n");
     const std::filesystem::path compiler = _root / "own/c++";
     std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);

@@ -10,12 +10,12 @@
 using namespace scrap::Toolchain;
 using scrap::TestSupport::TempDirectory;
 
-TEST(CompilerMacrosTest, AsksTheCompilerWithTheArgumentsAndTheLanguage)
+TEST(CompilerMacrosTest, AsksTheCompilerToReadTheSource)
 {
     const TempDirectory temp;
     const auto compiler = temp.writeScript("c++", "echo \"$@\"\n");
 
-    EXPECT_EQ(askCompilerMacros(compiler, "c", { "-include", "a b.h" }), "-include a b.h -dM -E -x c /dev/null\n");
+    EXPECT_EQ(askCompilerMacros(compiler, "c", { "-isystem", "a b" }, "c.c"), "-isystem a b -dM -E -x c c.c\n");
 }
 
 TEST(CompilerMacrosTest, TellsNothingWhenTheCompilerCannotAnswer)
@@ -23,8 +23,8 @@ TEST(CompilerMacrosTest, TellsNothingWhenTheCompilerCannotAnswer)
     const TempDirectory temp;
     const auto failing = temp.writeScript("c++", "echo '#define A 1'\nexit 1\n");
 
-    EXPECT_EQ(askCompilerMacros(failing, "c++", {}), std::nullopt);
-    EXPECT_EQ(askCompilerMacros(temp.path() / "missing", "c++", {}), std::nullopt);
+    EXPECT_EQ(askCompilerMacros(failing, "c++", {}, "/dev/null"), std::nullopt);
+    EXPECT_EQ(askCompilerMacros(temp.path() / "missing", "c++", {}, "/dev/null"), std::nullopt);
 }
 
 TEST(CompilerMacrosTest, ReadsTheValueOfTheMacroNamed)

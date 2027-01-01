@@ -151,6 +151,11 @@ scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/ToolchainVersionTest.cpp
 )
 
+# The compiler of this tree is asked which SDK it uses, as PATH may hold none.
+target_compile_definitions(scrap_gtest_toolchain PRIVATE
+    SCRAP_TEST_CXX="${CMAKE_CXX_COMPILER}"
+)
+
 scrap_add_unit_test(environment SOURCES
     unit/environment/EnvironmentRecordFileTest.cpp
     unit/environment/EnvironmentRecordTest.cpp

@@ -28,7 +28,7 @@ CompilerVersion versionFrom(std::string_view macros, std::string_view major, std
  */
 CompilerIdentity identifyAs(const std::filesystem::path& compiler, const std::string& language)
 {
-    const std::optional<std::string> macros = askCompilerMacros(compiler, language, {});
+    const std::optional<std::string> macros = askCompilerMacros(compiler, language, {}, "/dev/null");
     return macros.has_value() ? readCompilerIdentity(*macros) : CompilerIdentity{};
 }
 

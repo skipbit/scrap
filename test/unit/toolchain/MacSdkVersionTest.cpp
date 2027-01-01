@@ -1,5 +1,6 @@
 #include "toolchain/MacSdkVersion.h"
 
+#include "support/ScopedVariable.h"
 #include "support/TempDirectory.h"
 #include "toolchain/MacSdk.h"
 
@@ -12,6 +13,7 @@
 #include <string>
 
 using namespace scrap::Toolchain;
+using scrap::TestSupport::ScopedVariable;
 using scrap::TestSupport::TempDirectory;
 
 /**
@@ -41,13 +43,58 @@ TEST(MacSdkVersionTest, ReadsNoVersionFromMacrosThatNameNone)
 TEST(MacSdkVersionTest, AsksTheCompilerForTheSdkOfItsArguments)
 {
     const TempDirectory temp;
-    const auto compiler = temp.writeScript("c++", R"([ "$1 $2 $3 $4" = "-isysroot /sdk -include Availability.h" ] || exit 1
+    const auto compiler = temp.writeScript("c++", R"([ "$1 $2" = "-isysroot /sdk" ] || exit 1
 echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 150200'
 )");
 
     EXPECT_EQ(askSdkVersion(compiler, { "-isysroot", "/sdk" }), "15.2");
     EXPECT_EQ(askSdkVersion(compiler, {}), std::nullopt);
     EXPECT_EQ(askSdkVersion(temp.path() / "missing", {}), std::nullopt);
+}
+
+/**
+ * A project may have a file named as the header of the SDK is, which is not
+ * the one to read.
+ */
+TEST(MacSdkVersionTest, PassesOverAHeaderOfTheSameNameInTheProject)
+{
+    const TempDirectory temp;
+    temp.writeFile("sdk/Availability.h", "#define __MAC_OS_X_VERSION_MAX_ALLOWED 150200\n");
+    temp.writeFile("project/Availability.h", "#define __MAC_OS_X_VERSION_MAX_ALLOWED 120300\n");
+    const std::filesystem::path previous = std::filesystem::current_path();
+    std::filesystem::current_path(temp.path() / "project");
+
+    const auto version = askSdkVersion(SCRAP_TEST_CXX, { "-isystem", (temp.path() / "sdk").string() });
+
+    std::filesystem::current_path(previous);
+    EXPECT_EQ(version, "15.2");
+}
+
+/**
+ * What is made to ask the compiler is gone once it has answered.
+ */
+TEST(MacSdkVersionTest, LeavesNothingBehind)
+{
+    const TempDirectory temp;
+    temp.writeFile("sdk/Availability.h", "#define __MAC_OS_X_VERSION_MAX_ALLOWED 150200\n");
+    const auto temporary = temp.makeDirectory("tmp");
+    const ScopedVariable variable{ "TMPDIR", temporary.string() };
+
+    EXPECT_EQ(askSdkVersion(SCRAP_TEST_CXX, { "-isystem", (temp.path() / "sdk").string() }), "15.2");
+
+    EXPECT_TRUE(std::filesystem::is_empty(temporary));
+}
+
+/**
+ * Without a directory to ask from, the version cannot be told.
+ */
+TEST(MacSdkVersionTest, TellsNothingWithoutATemporaryDirectory)
+{
+    const TempDirectory temp;
+    const auto compiler = temp.writeScript("c++", "echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 150200'\n");
+    const ScopedVariable variable{ "TMPDIR", (temp.path() / "missing").string() };
+
+    EXPECT_EQ(askSdkVersion(compiler, {}), std::nullopt);
 }
 
 #if defined(__APPLE__)
