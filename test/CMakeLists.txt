@@ -129,6 +129,7 @@ add_dependencies(scrap_gtest_process scrap_test_leave_group)
 scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/CommandArgumentTest.cpp
     unit/toolchain/CompilerIdentityTest.cpp
+    unit/toolchain/CompilerMacrosTest.cpp
     unit/toolchain/GlobalConfigFileTest.cpp
     unit/toolchain/GlobalConfigTest.cpp
     unit/toolchain/HostEnvironmentTest.cpp
@@ -138,6 +139,7 @@ scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/InstallRecordTest.cpp
     unit/toolchain/InstalledToolchainTest.cpp
     unit/toolchain/MacSdkTest.cpp
+    unit/toolchain/MacSdkVersionTest.cpp
     unit/toolchain/ScrapHomeLayoutTest.cpp
     unit/toolchain/StatusWarningTest.cpp
     unit/toolchain/SystemArchiverTest.cpp
@@ -147,6 +149,11 @@ scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/ToolchainNameTest.cpp
     unit/toolchain/ToolchainSpecifierTest.cpp
     unit/toolchain/ToolchainVersionTest.cpp
+)
+
+# The compiler of this tree is asked which SDK it uses, as PATH may hold none.
+target_compile_definitions(scrap_gtest_toolchain PRIVATE
+    SCRAP_TEST_CXX="${CMAKE_CXX_COMPILER}"
 )
 
 scrap_add_unit_test(environment SOURCES

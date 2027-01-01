@@ -3612,13 +3612,17 @@ TEST_F(CliE2ETest, BuildGivesTheCompilerTheArgumentsTheToolchainRecords)
 
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
     const std::string arguments = readFile("compiler-arguments");
-    const auto compile = arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n");
-    const auto link = arguments.find("-Wl,-rpath,/scrap-recorded-link-argument\n");
+    // Only a compile selects a standard, so its arguments start there.
+    const auto compile = arguments.find("-std=");
     ASSERT_NE(compile, std::string::npos) << arguments;
+    const auto given = arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", compile);
+    const auto compileOnly = arguments.find("\n-c\n", compile);
+    const auto link = arguments.find("-Wl,-rpath,/scrap-recorded-link-argument\n");
+    ASSERT_NE(given, std::string::npos) << arguments;
     ASSERT_NE(link, std::string::npos) << arguments;
-    EXPECT_LT(arguments.find("\n-c\n"), link) << arguments;
-    EXPECT_GT(arguments.find("\n-c\n", compile), compile) << arguments;
-    EXPECT_EQ(arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", compile + 1), std::string::npos) << arguments;
+    EXPECT_LT(given, compileOnly) << arguments;
+    EXPECT_LT(compileOnly, link) << arguments;
+    EXPECT_EQ(arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", given + 1), std::string::npos) << arguments;
 }
 
 /**
@@ -7338,6 +7342,32 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
         changed += line + '\n';
     }
     return changed;
+}
+
+/**
+ * The SDK recorded on macOS is the one the compiler tells it uses, which its
+ * own configuration may choose. Elsewhere none is recorded.
+ */
+TEST_F(CliE2ETest, BuildRecordsTheMacOsSdkTheCompilerTells)
+{
+    writeFile("hello/scrap.toml", ValidManifest);
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("own/c++",
+              "#!/bin/sh\n"
+              "case \"$*\" in *-dM*) echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 120300' ;; esac\n"
+              "exec '" SCRAP_TEST_CXX "' \"$@\"\n");
+    const std::filesystem::path compiler = _root / "own/c++";
+    std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler.string() }, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    const std::string recorded = readFile("hello/build/environment/debug.toml");
+#if defined(__APPLE__)
+    EXPECT_NE(recorded.find("macos-sdk = '12.3'\n"), std::string::npos) << recorded;
+#else
+    EXPECT_EQ(recorded.find("macos-sdk"), std::string::npos) << recorded;
+#endif
 }
 
 /**

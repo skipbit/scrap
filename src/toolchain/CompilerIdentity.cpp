@@ -1,69 +1,26 @@
 #include "toolchain/CompilerIdentity.h"
 
-#include "process/Subprocess.h"
+#include "toolchain/CompilerMacros.h"
 
-#include <charconv>
-#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
-#include <vector>
 
 namespace scrap::Toolchain {
 
 namespace {
-
-constexpr std::string_view DefinePrefix = "#define ";
-
-/**
- * The value @p macros gives @p name, or nothing when it does not define it.
- */
-std::optional<std::string_view> macroValue(std::string_view macros, std::string_view name)
-{
-    std::size_t start = 0;
-    while (start < macros.size()) {
-        std::size_t end = macros.find('\n', start);
-        if (end == std::string_view::npos) {
-            end = macros.size();
-        }
-        std::string_view line = macros.substr(start, end - start);
-        start = end + 1;
-
-        if (! line.starts_with(DefinePrefix)) {
-            continue;
-        }
-        line.remove_prefix(DefinePrefix.size());
-        if (line.starts_with(name) && (line.size() > name.size()) && (line[name.size()] == ' ')) {
-            return line.substr(name.size() + 1);
-        }
-    }
-    return std::nullopt;
-}
-
-/**
- * The number @p macros gives @p name, or 0 when it gives none.
- */
-int macroNumber(std::string_view macros, std::string_view name)
-{
-    const auto value = macroValue(macros, name);
-    if (! value.has_value()) {
-        return 0;
-    }
-    int number = 0;
-    if (std::from_chars(value->data(), value->data() + value->size(), number).ec != std::errc{}) {
-        return 0;
-    }
-    return number;
-}
 
 /**
  * The version spelled by the three macros named.
  */
 CompilerVersion versionFrom(std::string_view macros, std::string_view major, std::string_view minor, std::string_view patch)
 {
-    return CompilerVersion{ .major = macroNumber(macros, major), .minor = macroNumber(macros, minor), .patch = macroNumber(macros, patch) };
+    return CompilerVersion{
+        .major = macroNumber(macros, major).value_or(0),
+        .minor = macroNumber(macros, minor).value_or(0),
+        .patch = macroNumber(macros, patch).value_or(0),
+    };
 }
 
 /**
@@ -71,12 +28,8 @@ CompilerVersion versionFrom(std::string_view macros, std::string_view major, std
  */
 CompilerIdentity identifyAs(const std::filesystem::path& compiler, const std::string& language)
 {
-    const std::vector<std::string> arguments{ compiler.string(), "-dM", "-E", "-x", language, "/dev/null" };
-    const auto completion = Process::runProgram(arguments, { .workingDirectory = {}, .capture = Process::OutputCapture::StandardOutput, .group = Process::ProcessGroup::Caller, .timeout = std::nullopt, .outputLimit = std::nullopt, .environment = {} });
-    if ((! completion.has_value()) || (completion->exitCode != 0)) {
-        return CompilerIdentity{};
-    }
-    return readCompilerIdentity(completion->output);
+    const std::optional<std::string> macros = askCompilerMacros(compiler, language, {}, "/dev/null");
+    return macros.has_value() ? readCompilerIdentity(*macros) : CompilerIdentity{};
 }
 
 }  // anonymous namespace
