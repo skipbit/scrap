@@ -56,7 +56,9 @@ struct InstalledFixedToolchain {
  *                installed, and with --locked one whose digest scrap.lock
  *                lacks is not installed.
  * @return The toolchain, installed now or earlier; nothing when the build is
- *         not to use it; or the exit code of the failure reported (1).
+ *         not to use it; or the exit code of the failure reported (1). One
+ *         installed earlier may hold a digest scrap.lock lacks, which the
+ *         caller checks against --locked.
  */
 [[nodiscard]] std::expected<std::optional<InstalledFixedToolchain>, int> installFixedToolchain(const RuntimeEnvironment& env,
                                                                                                ToolchainVariable variable,
