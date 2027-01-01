@@ -104,9 +104,9 @@ exit 1)");
 }
 
 /**
- * Verify that failure of both --scrap-metadata and --help yields an error.
+ * Verify that failure of both --scrap-metadata and --help gives no description.
  */
-TEST_F(MetadataProtocolDescriberTest, BothFailUnexpected)
+TEST_F(MetadataProtocolDescriberTest, BothFailGiveNoDescription)
 {
     auto script = createExecutable("scrap-x", "exit 1");
 
@@ -230,7 +230,7 @@ TEST_F(MetadataProtocolDescriberTest, NonExecutableOrMissing)
 }
 
 /**
- * Verify that exit-0-but-empty output from both attempts yields an error.
+ * Verify that exit-0-but-empty output from both attempts gives no description.
  */
 TEST_F(MetadataProtocolDescriberTest, EmptyOutput)
 {

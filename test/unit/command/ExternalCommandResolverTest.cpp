@@ -3,10 +3,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,7 +25,7 @@ public:
     {
     }
 
-    std::expected<std::string, std::string> describe(const std::filesystem::path& executable) override
+    std::optional<std::string> describe(const std::filesystem::path& executable) override
     {
         _asked->push_back(executable);
         return "Describes " + executable.filename().string();
@@ -40,9 +40,9 @@ private:
  */
 class FailingDescriber : public ExternalCommandDescriber {
 public:
-    std::expected<std::string, std::string> describe([[maybe_unused]] const std::filesystem::path& executable) override
+    std::optional<std::string> describe([[maybe_unused]] const std::filesystem::path& executable) override
     {
-        return std::unexpected("no description");
+        return std::nullopt;
     }
 };
 

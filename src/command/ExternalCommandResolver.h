@@ -20,9 +20,9 @@ public:
     /**
      * @brief Construct with what the entries ask for their descriptions.
      *
-     * @param describer Asks an external command to describe itself.
+     * @param describer Asks an external command to describe itself; the entries share it.
      */
-    explicit ExternalCommandResolver(std::unique_ptr<ExternalCommandDescriber> describer);
+    explicit ExternalCommandResolver(std::shared_ptr<ExternalCommandDescriber> describer);
 
     /**
      * @brief Scan search paths for scrap-* executables and return entries.

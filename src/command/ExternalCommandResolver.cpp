@@ -100,7 +100,7 @@ std::vector<std::filesystem::path> commandSearchPaths(const RuntimeEnvironment& 
 /**
  * Construct with the ExternalCommandDescriber the entries ask.
  */
-ExternalCommandResolver::ExternalCommandResolver(std::unique_ptr<ExternalCommandDescriber> describer)
+ExternalCommandResolver::ExternalCommandResolver(std::shared_ptr<ExternalCommandDescriber> describer)
     : _describer(std::move(describer))
 {
 }

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -90,7 +91,7 @@ MetadataProtocolDescriber::MetadataProtocolDescriber(std::chrono::milliseconds t
  * The path is canonicalized so the program started is the file it resolves
  * to, with relative parts and symbolic links resolved; no shell is involved.
  */
-std::expected<std::string, std::string> MetadataProtocolDescriber::describe(const std::filesystem::path& executable)
+std::optional<std::string> MetadataProtocolDescriber::describe(const std::filesystem::path& executable)
 {
     std::error_code ec;
     auto canonicalized = std::filesystem::weakly_canonical(executable, ec);
@@ -104,7 +105,7 @@ std::expected<std::string, std::string> MetadataProtocolDescriber::describe(cons
         return description;
     }
 
-    return std::unexpected("no description from '" + exe.string() + "' via --scrap-metadata or --help");
+    return std::nullopt;
 }
 
 }  // namespace scrap::Command

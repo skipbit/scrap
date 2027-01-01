@@ -1,7 +1,7 @@
 #pragma once
 
-#include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace scrap::Command {
@@ -21,9 +21,9 @@ public:
      * @brief Ask @p executable to describe itself.
      *
      * @param executable Path to the scrap-* executable.
-     * @return The description, or a message saying why there is none.
+     * @return The description, or nothing when the command gives none.
      */
-    [[nodiscard]] virtual std::expected<std::string, std::string> describe(const std::filesystem::path& executable) = 0;
+    [[nodiscard]] virtual std::optional<std::string> describe(const std::filesystem::path& executable) = 0;
 
 protected:
     ExternalCommandDescriber() = default;
