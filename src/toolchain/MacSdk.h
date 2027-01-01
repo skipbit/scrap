@@ -65,21 +65,24 @@ struct SdkNotFound { };
 [[nodiscard]] std::vector<std::string> sdkVariables(bool findsSdkItself, std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
 
 /**
- * @brief The version the macOS SDK at @p sdk states of itself, as the
- *        Version of its SDKSettings.json, such as 15.2.
+ * @brief The version of the macOS SDK @p macros were defined by.
  *
- * @return The version, or nothing when it cannot be read.
+ * @param macros What askCompilerMacros() returned for a source that includes
+ *        Availability.h.
+ * @return The version, such as 15.2, or nothing when they name none.
  */
-[[nodiscard]] std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk);
+[[nodiscard]] std::optional<std::string> readSdkVersion(std::string_view macros);
 
 /**
- * @brief The version of the macOS SDK a compiler on @p platform compiles
- *        against: the one @p sdkRoot names, or else the one @p query tells.
+ * @brief Ask @p compiler for the version of the macOS SDK it compiles
+ *        against when it is given @p arguments.
  *
- * @return The version as sdkVersionAt() tells it, or nothing off darwin,
- *   when no SDK is found or its version cannot be read. @p query is asked
- *   only when @p sdkRoot is empty.
+ * The compiler may be told its SDK by @p arguments, by SDKROOT or by its own
+ * configuration, so it is the one that knows.
+ *
+ * @return The version, such as 15.2, or nothing when the compiler finds no
+ *   macOS SDK.
  */
-[[nodiscard]] std::optional<std::string> sdkVersion(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query);
+[[nodiscard]] std::optional<std::string> askSdkVersion(const std::filesystem::path& compiler, const std::vector<std::string>& arguments);
 
 }  // namespace scrap::Toolchain

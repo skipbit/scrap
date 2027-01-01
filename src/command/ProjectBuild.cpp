@@ -316,7 +316,7 @@ std::expected<BuiltProject, int> buildProject(const RuntimeEnvironment& env,
     if (const auto written = writeProjectCompiles(project, *compiles); ! written.has_value()) {
         return std::unexpected(written.error());
     }
-    noteBuildEnvironment(env, project, *compiles);
+    noteBuildEnvironment(project, *compiles);
     const unsigned parallelism = jobs.value_or(Build::availableParallelism());
     if (const auto built = buildCmakeDependencies(env, project, *compiles, parallelism, dependencyOptions.offline); ! built.has_value()) {
         return std::unexpected(built.error());

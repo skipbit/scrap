@@ -7,8 +7,6 @@
 
 namespace scrap::Command {
 
-struct RuntimeEnvironment;
-
 /**
  * @brief Record the environment a build of @p project as planned in
  *        @p compiles runs in, and warn on standard error of each part that
@@ -16,14 +14,12 @@ struct RuntimeEnvironment;
  *        @p compiles.
  *
  * The parts are the version of glibc on Linux, the version of the macOS SDK
- * on darwin, and the C++ and C compilers of @p compiles when they are those
+ * the C++ compiler tells it uses on darwin, and the C++ and C compilers of @p compiles when they are those
  * of the system; the version of an installed toolchain is fixed by its
  * name. A part that cannot be told keeps its last recorded value. A record
  * that cannot be written is warned of, as its changes are told again.
  */
-void noteBuildEnvironment(const RuntimeEnvironment& env,
-                          const Project::LoadedProject& project,
-                          const ProjectCompiles& compiles);
+void noteBuildEnvironment(const Project::LoadedProject& project, const ProjectCompiles& compiles);
 
 /**
  * @brief Record the version of @p cmake, which builds dependencies of

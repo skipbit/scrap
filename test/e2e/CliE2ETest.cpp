@@ -7341,6 +7341,32 @@ TEST_F(CliE2ETest, CheckWithARealClangTidySaysHowToEnableChecksWhenNoneAre)
 }
 
 /**
+ * The SDK recorded on macOS is the one the compiler tells it uses, which its
+ * own configuration may choose. Elsewhere none is recorded.
+ */
+TEST_F(CliE2ETest, BuildRecordsTheMacOsSdkTheCompilerTells)
+{
+    writeFile("hello/scrap.toml", ValidManifest);
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("own/c++",
+              "#!/bin/sh\n"
+              "case \"$*\" in *Availability.h*) echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 120300'; exit 0 ;; esac\n"
+              "exec '" SCRAP_TEST_CXX "' \"$@\"\n");
+    const std::filesystem::path compiler = _root / "own/c++";
+    std::filesystem::permissions(compiler, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+
+    auto result = runScrap({ "build" }, { "CXX=" + compiler.string() }, _root / "hello", BuildTimeout);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    const std::string recorded = readFile("hello/build/environment/debug.toml");
+#if defined(__APPLE__)
+    EXPECT_NE(recorded.find("macos-sdk = '12.3'\n"), std::string::npos) << recorded;
+#else
+    EXPECT_EQ(recorded.find("macos-sdk"), std::string::npos) << recorded;
+#endif
+}
+
+/**
  * A build in an environment that is not the one the last build of the
  * profile ran in tells what changed and what it means, once.
  */

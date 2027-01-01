@@ -4,7 +4,6 @@
 #include "command/EnvironmentItems.h"
 #include "command/EnvironmentText.h"
 #include "command/ProjectCompiles.h"
-#include "command/RuntimeEnvironment.h"
 #include "compile/BuildProfile.h"
 #include "compile/CompilePlanner.h"
 #include "environment/EnvironmentRecord.h"
@@ -73,7 +72,7 @@ void addIfKnown(std::vector<Environment::RecordedItem>& items, const std::string
  * The parts of the environment a build with @p settings runs in, as
  * noteBuildEnvironment() tells them.
  */
-std::vector<Environment::RecordedItem> buildEnvironment(const RuntimeEnvironment& env, const Compile::BuildSettings& settings, const bool systemCompilers)
+std::vector<Environment::RecordedItem> buildEnvironment(const Compile::BuildSettings& settings, const bool systemCompilers)
 {
     std::vector<Environment::RecordedItem> items;
     addIfKnown(items, GlibcItem, Toolchain::hostGlibcVersion().transform([](const Toolchain::ToolchainVersion& version) {
@@ -81,7 +80,9 @@ std::vector<Environment::RecordedItem> buildEnvironment(const RuntimeEnvironment
     }));
     const std::optional<Toolchain::HostEnvironment> host = Toolchain::hostEnvironment();
     const std::string_view platform = host.has_value() ? host->platform : std::string_view{};
-    addIfKnown(items, MacSdkItem, Toolchain::sdkVersion(platform, env.sdkRoot, Toolchain::askXcrunForSdkPath));
+    if (platform == "darwin") {
+        addIfKnown(items, MacSdkItem, Toolchain::askSdkVersion(settings.cxx.compiler, settings.cxx.arguments));
+    }
     if (systemCompilers) {
         addIfKnown(items, SystemCxxCompilerItem, Toolchain::identityText(settings.cxx.driver.identity()));
         if (settings.c.has_value()) {
@@ -109,11 +110,9 @@ std::string recordNameOf(const Compile::BuildProfile profile)
 
 }  // anonymous namespace
 
-void noteBuildEnvironment(const RuntimeEnvironment& env,
-                          const Project::LoadedProject& project,
-                          const ProjectCompiles& compiles)
+void noteBuildEnvironment(const Project::LoadedProject& project, const ProjectCompiles& compiles)
 {
-    noteRecord(project, recordNameOf(compiles.settings.profile), buildEnvironment(env, compiles.settings, compiles.systemCompilers), renderBuildEnvironmentChange);
+    noteRecord(project, recordNameOf(compiles.settings.profile), buildEnvironment(compiles.settings, compiles.systemCompilers), renderBuildEnvironmentChange);
 }
 
 void noteCmake(const Project::LoadedProject& project, const Compile::BuildProfile profile, const Tool::ExternalTool& cmake)

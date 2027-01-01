@@ -1,9 +1,7 @@
 #include "toolchain/MacSdk.h"
 
-#include "file/WholeFile.h"
-#include "json/JsonParser.h"
-#include "json/JsonValue.h"
 #include "process/Subprocess.h"
+#include "toolchain/CompilerMacros.h"
 #include "toolchain/ProgramAnswer.h"
 
 #include <chrono>
@@ -24,6 +22,28 @@ constexpr std::chrono::seconds XcrunTimeout{ 60 };
 
 /// The most xcrun is read for; a path is far shorter.
 constexpr std::size_t XcrunOutputLimit = 4096;
+
+/// The macro Availability.h defines as the version of its SDK, whichever
+/// version of macOS is built for.
+constexpr std::string_view SdkVersionMacro = "__MAC_OS_X_VERSION_MAX_ALLOWED";
+
+/// The number of macOS 10.10, the first written as two digits each of major,
+/// minor and patch.
+constexpr int SmallestSdkNumber = 101000;
+
+/**
+ * The number @p macros give the version of the SDK, or 0 when they give none.
+ * It is given as itself or as the name of the macro that holds it.
+ */
+int sdkNumber(const std::string_view macros)
+{
+    const int number = macroNumber(macros, SdkVersionMacro);
+    if (number != 0) {
+        return number;
+    }
+    const auto name = macroValue(macros, SdkVersionMacro);
+    return name.has_value() ? macroNumber(macros, *name) : 0;
+}
 
 }  // anonymous namespace
 
@@ -61,27 +81,24 @@ std::vector<std::string> sdkVariables(bool findsSdkItself, std::string_view plat
     return { "SDKROOT=" + sdk->string() };
 }
 
-std::optional<std::string> sdkVersionAt(const std::filesystem::path& sdk)
+std::optional<std::string> readSdkVersion(const std::string_view macros)
 {
-    const auto text = File::readWholeFile(sdk / "SDKSettings.json");
-    if (! text.has_value()) {
+    const int number = sdkNumber(macros);
+    if (number < SmallestSdkNumber) {
         return std::nullopt;
     }
-    const auto settings = Json::parse(*text);
-    if (! settings.has_value()) {
-        return std::nullopt;
-    }
-    const std::string* const version = settings->stringMember("Version");
-    return (version != nullptr) ? std::optional<std::string>{ *version } : std::nullopt;
+    const int major = number / 10000;
+    const int minor = (number / 100) % 100;
+    const int patch = number % 100;
+    const std::string version = std::to_string(major) + '.' + std::to_string(minor);
+    return (patch == 0) ? version : version + '.' + std::to_string(patch);
 }
 
-std::optional<std::string> sdkVersion(std::string_view platform, const std::string& sdkRoot, const SdkPathQuery& query)
+std::optional<std::string> askSdkVersion(const std::filesystem::path& compiler, const std::vector<std::string>& arguments)
 {
-    if (platform != "darwin") {
-        return std::nullopt;
-    }
-    const std::optional<std::filesystem::path> sdk = sdkRoot.empty() ? query() : std::filesystem::path{ sdkRoot };
-    return sdk.and_then(sdkVersionAt);
+    std::vector<std::string> given = arguments;
+    given.insert(given.end(), { "-include", "Availability.h" });
+    return askCompilerMacros(compiler, "c++", given).and_then(readSdkVersion);
 }
 
 }  // namespace scrap::Toolchain

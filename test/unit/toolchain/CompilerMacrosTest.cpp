@@ -1,0 +1,40 @@
+#include "toolchain/CompilerMacros.h"
+
+#include "support/TempDirectory.h"
+
+#include <gtest/gtest.h>
+
+#include <optional>
+#include <string>
+
+using namespace scrap::Toolchain;
+using scrap::TestSupport::TempDirectory;
+
+TEST(CompilerMacrosTest, AsksTheCompilerWithTheArgumentsAndTheLanguage)
+{
+    const TempDirectory temp;
+    const auto compiler = temp.writeScript("c++", "echo \"$@\"\n");
+
+    EXPECT_EQ(askCompilerMacros(compiler, "c", { "-include", "a b.h" }), "-include a b.h -dM -E -x c /dev/null\n");
+}
+
+TEST(CompilerMacrosTest, TellsNothingWhenTheCompilerCannotAnswer)
+{
+    const TempDirectory temp;
+    const auto failing = temp.writeScript("c++", "echo '#define A 1'\nexit 1\n");
+
+    EXPECT_EQ(askCompilerMacros(failing, "c++", {}), std::nullopt);
+    EXPECT_EQ(askCompilerMacros(temp.path() / "missing", "c++", {}), std::nullopt);
+}
+
+TEST(CompilerMacrosTest, ReadsTheValueOfTheMacroNamed)
+{
+    const std::string macros = "#define AB 1\n#define A 23\n#define TEXT some text\n";
+
+    EXPECT_EQ(macroValue(macros, "A"), "23");
+    EXPECT_EQ(macroValue(macros, "TEXT"), "some text");
+    EXPECT_EQ(macroValue(macros, "B"), std::nullopt);
+    EXPECT_EQ(macroNumber(macros, "A"), 23);
+    EXPECT_EQ(macroNumber(macros, "TEXT"), 0);
+    EXPECT_EQ(macroNumber(macros, "B"), 0);
+}

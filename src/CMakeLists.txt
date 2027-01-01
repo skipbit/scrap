@@ -205,6 +205,7 @@ scrap_apply_compile_settings(scrap_check WARNINGS_AS_ERRORS)
 add_library(scrap_toolchain STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/CommandArgument.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/CompilerIdentity.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/CompilerMacros.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/GlobalConfig.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/GlobalConfigFile.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/HostEnvironment.cpp

@@ -129,6 +129,7 @@ add_dependencies(scrap_gtest_process scrap_test_leave_group)
 scrap_add_unit_test(toolchain SOURCES
     unit/toolchain/CommandArgumentTest.cpp
     unit/toolchain/CompilerIdentityTest.cpp
+    unit/toolchain/CompilerMacrosTest.cpp
     unit/toolchain/GlobalConfigFileTest.cpp
     unit/toolchain/GlobalConfigTest.cpp
     unit/toolchain/HostEnvironmentTest.cpp

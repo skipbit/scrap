@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -115,59 +117,39 @@ TEST(MacSdkTest, TellsAToolNothingWhenNoSdkIsFound)
 }
 
 /**
- * The version of an SDK is what its SDKSettings.json states; one without
- * the file, or without a Version string in it, has none to tell.
+ * Availability.h gives the version by the name of another macro, or as a
+ * number, and a patch is told only when there is one.
  */
-TEST(MacSdkTest, ReadsTheVersionTheSdkStates)
+TEST(MacSdkTest, ReadsTheVersionTheSdkDefines)
 {
-    const TempDirectory temp;
-    temp.writeFile("stated/SDKSettings.json", R"({"CanonicalName": "macosx15.2", "Version": "15.2"})");
-    temp.writeFile("unstated/SDKSettings.json", R"({"Version": 15})");
-    temp.writeFile("broken/SDKSettings.json", R"({"Version": )");
-
-    EXPECT_EQ(sdkVersionAt(temp.path() / "stated"), "15.2");
-    EXPECT_EQ(sdkVersionAt(temp.path() / "unstated"), std::nullopt);
-    EXPECT_EQ(sdkVersionAt(temp.path() / "broken"), std::nullopt);
-    EXPECT_EQ(sdkVersionAt(temp.path() / "missing"), std::nullopt);
+    EXPECT_EQ(readSdkVersion("#define __MAC_15_2 150200\n#define __MAC_OS_X_VERSION_MAX_ALLOWED __MAC_15_2\n"), "15.2");
+    EXPECT_EQ(readSdkVersion("#define __MAC_OS_X_VERSION_MAX_ALLOWED 270300\n"), "27.3");
+    EXPECT_EQ(readSdkVersion("#define __MAC_OS_X_VERSION_MAX_ALLOWED 130301\n"), "13.3.1");
+    EXPECT_EQ(readSdkVersion("#define __MAC_OS_X_VERSION_MAX_ALLOWED 101500\n"), "10.15");
 }
 
-TEST(MacSdkTest, ReadsNoVersionElsewhere)
+TEST(MacSdkTest, ReadsNoVersionFromMacrosThatNameNone)
 {
-    const TempDirectory temp;
-    temp.writeFile("sdk/SDKSettings.json", R"({"Version": "15.2"})");
-    int asked = 0;
-
-    EXPECT_EQ(sdkVersion("linux", (temp.path() / "sdk").string(), answering(temp.path() / "sdk", asked)), std::nullopt);
-    EXPECT_EQ(asked, 0);
+    EXPECT_EQ(readSdkVersion(""), std::nullopt);
+    EXPECT_EQ(readSdkVersion("#define __MAC_15_2 150200\n"), std::nullopt);
+    EXPECT_EQ(readSdkVersion("#define __MAC_OS_X_VERSION_MAX_ALLOWED __MAC_15_2\n"), std::nullopt);
+    EXPECT_EQ(readSdkVersion("#define __MAC_OS_X_VERSION_MAX_ALLOWED 1090\n"), std::nullopt);
 }
 
-TEST(MacSdkTest, ReadsTheVersionOfTheSdkTheEnvironmentNames)
+/**
+ * The compiler is asked with the arguments of the build, as they may name the
+ * SDK.
+ */
+TEST(MacSdkTest, AsksTheCompilerForTheSdkOfItsArguments)
 {
     const TempDirectory temp;
-    temp.writeFile("named/SDKSettings.json", R"({"Version": "15.2"})");
-    temp.writeFile("asked/SDKSettings.json", R"({"Version": "14.5"})");
-    int asked = 0;
+    const auto compiler = temp.writeScript("c++", R"([ "$1 $2 $3 $4" = "-isysroot /sdk -include Availability.h" ] || exit 1
+echo '#define __MAC_OS_X_VERSION_MAX_ALLOWED 150200'
+)");
 
-    EXPECT_EQ(sdkVersion("darwin", (temp.path() / "named").string(), answering(temp.path() / "asked", asked)), "15.2");
-    EXPECT_EQ(asked, 0);
-}
-
-TEST(MacSdkTest, ReadsTheVersionOfTheSdkTheQueryNames)
-{
-    const TempDirectory temp;
-    temp.writeFile("asked/SDKSettings.json", R"({"Version": "14.5"})");
-    int asked = 0;
-
-    EXPECT_EQ(sdkVersion("darwin", "", answering(temp.path() / "asked", asked)), "14.5");
-    EXPECT_EQ(asked, 1);
-}
-
-TEST(MacSdkTest, ReadsNoVersionWhenNoSdkIsFound)
-{
-    int asked = 0;
-
-    EXPECT_EQ(sdkVersion("darwin", "", answering(std::nullopt, asked)), std::nullopt);
-    EXPECT_EQ(asked, 1);
+    EXPECT_EQ(askSdkVersion(compiler, { "-isysroot", "/sdk" }), "15.2");
+    EXPECT_EQ(askSdkVersion(compiler, {}), std::nullopt);
+    EXPECT_EQ(askSdkVersion(temp.path() / "missing", {}), std::nullopt);
 }
 
 #if defined(__APPLE__)
@@ -184,12 +166,24 @@ TEST(MacSdkTest, AsksXcrunForTheSdk)
 }
 
 /**
- * The SDK xcrun names states its version.
+ * The compiler of the system tells the version the SDK xcrun names states of
+ * itself, also when it builds for an older macOS.
  */
-TEST(MacSdkTest, ReadsTheVersionOfTheSdkXcrunNames)
+TEST(MacSdkTest, TheCompilerTellsTheVersionOfTheSdkItIsGiven)
 {
     const auto sdk = askXcrunForSdkPath();
     ASSERT_TRUE(sdk.has_value());
-    EXPECT_NE(sdkVersionAt(*sdk), std::nullopt) << sdk->string();
+    std::ifstream settings{ *sdk / "SDKSettings.json" };
+    std::string stated{ std::istreambuf_iterator<char>{ settings }, {} };
+    std::erase_if(stated, [](const char c) {
+        return (c == ' ') || (c == '\n');
+    });
+
+    const auto version = askSdkVersion("/usr/bin/c++", { "-isysroot", sdk->string() });
+
+    ASSERT_TRUE(version.has_value());
+    EXPECT_NE(stated.find("\"Version\":\"" + *version + "\""), std::string::npos) << *version << '\n'
+                                                                                  << stated;
+    EXPECT_EQ(askSdkVersion("/usr/bin/c++", { "-isysroot", sdk->string(), "-mmacosx-version-min=11.0" }), version);
 }
 #endif
