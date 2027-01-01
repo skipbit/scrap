@@ -60,19 +60,24 @@ int DependencyFetchCommandHandler::execute(const InvocationContext& ctx)
     if (! resolution.has_value()) {
         return resolution.error();
     }
-    const auto installed = installFixedToolchain(*ctx.env, ToolchainVariable::PassedOver, project->manifest.toolchain, *fixed, options);
-    if (! installed.has_value()) {
-        return installed.error();
+    const auto toolchain = installFixedToolchain(*ctx.env, ToolchainVariable::PassedOver, project->manifest.toolchain, *fixed, options);
+    if (! toolchain.has_value()) {
+        return toolchain.error();
     }
     Project::Lockfile lockfile = resolution->lockfile;
-    if (const std::optional<Project::LockedToolchain>& added = *installed; added.has_value()) {
-        lockfile.toolchain = *added;
+    bool installedNow = false;
+    if (const std::optional<InstalledFixedToolchain>& installed = *toolchain; installed.has_value()) {
+        lockfile.toolchain = installed->toolchain;
+        installedNow = (installed->arrival == ToolchainArrival::Now);
+    }
+    if (const auto checked = checkLocked(*fixed, lockfile, options); ! checked.has_value()) {
+        return checked.error();
     }
     if (const auto written = writeLockfile(*project, *fixed, lockfile, options); ! written.has_value()) {
         return written.error();
     }
     const std::ptrdiff_t fetched = countFetched(resolution->lockfile);
-    if (fetched > 0 || ! installed->has_value()) {
+    if ((fetched > 0) || ! installedNow) {
         std::cerr << renderFetched(fetched);
     }
     return 0;

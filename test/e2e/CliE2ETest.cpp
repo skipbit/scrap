@@ -5130,6 +5130,41 @@ TEST_F(CliE2ETest, FetchAddsTheDigestOfThisHost)
 }
 
 /**
+ * A fetch adds the digest of this host for a toolchain that is installed
+ * already, whatever SCRAP_TOOLCHAIN says, and with --locked stops as the
+ * build it is run for does.
+ */
+TEST_F(CliE2ETest, FetchAddsTheDigestOfAnInstalledToolchain)
+{
+    installWorkingToolchain("gcc", "15.2.0");
+    const std::string otherHost = "other-host = 'sha256:" + std::string(64, 'a') + "'\n";
+    const std::string withoutThisHost = "version = 1\n\n[toolchain]\nname = 'gcc@15.2.0'\n\n[toolchain.digest]\n" + otherHost;
+    const std::string complete = lockOf("gcc@15.2.0", DigestOfInstalled) + otherHost;
+    writeFile("hello/scrap.toml", manifestNaming("gcc@15"));
+    writeFile("hello/src/main.cpp", MainSource);
+    writeFile("hello/scrap.lock", withoutThisHost);
+    const std::filesystem::path hello = _root / "hello";
+
+    auto stopped = runScrap({ "build", "--offline", "--locked" }, {}, hello, BuildTimeout);
+    auto locked = runScrap({ "fetch", "--locked" }, {}, hello);
+    EXPECT_EQ(locked.exitCode, 1);
+    EXPECT_TRUE(locked.stderrText.starts_with("error: scrap.lock has to be updated, and --locked forbids it\n")) << locked.stderrText;
+    EXPECT_TRUE(stopped.stderrText.ends_with(locked.stderrText)) << stopped.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), withoutThisHost);
+
+    auto fetched = runScrap({ "fetch" }, { "SCRAP_TOOLCHAIN=system" }, hello);
+    EXPECT_EQ(fetched.exitCode, 0);
+    EXPECT_EQ(fetched.stderrText, "Nothing to fetch: the project has no dependency from git or a URL\n");
+    EXPECT_EQ(readFile("hello/scrap.lock"), complete);
+
+    auto built = runScrap({ "build", "--offline", "--locked" }, {}, hello, BuildTimeout);
+    EXPECT_EQ(built.exitCode, 0) << built.stderrText;
+    auto again = runScrap({ "fetch", "--locked" }, {}, hello);
+    EXPECT_EQ(again.exitCode, 0) << again.stderrText;
+    EXPECT_EQ(readFile("hello/scrap.lock"), complete);
+}
+
+/**
  * An update of the toolchain moves scrap.lock to the newest installed version
  * the project names, whatever SCRAP_TOOLCHAIN says, and nothing else there.
  */
