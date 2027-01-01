@@ -1,0 +1,39 @@
+#include "command/DescriptionRequest.h"
+
+#include "command/CommandEntry.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <future>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace scrap::Command {
+
+std::vector<std::string> askDescriptions(std::span<const CommandEntry::DescriptionSource> sources)
+{
+    std::vector<std::string> descriptions(sources.size());
+    std::atomic<std::size_t> next = 0;
+    const auto askTheRest = [&] {
+        for (std::size_t index = next++; index < sources.size(); index = next++) {
+            descriptions[index] = sources[index]();
+        }
+    };
+
+    // Allowing std::launch::deferred leaves the work to this thread when the
+    // system starts no other.
+    std::vector<std::future<void>> workers;
+    const std::size_t count = std::min(sources.size(), MostAskedAtOnce);
+    workers.reserve(count);
+    for (std::size_t started = 0; started < count; ++started) {
+        workers.push_back(std::async(std::launch::async | std::launch::deferred, askTheRest));
+    }
+    for (std::future<void>& worker : workers) {
+        worker.get();
+    }
+    return descriptions;
+}
+
+}  // namespace scrap::Command

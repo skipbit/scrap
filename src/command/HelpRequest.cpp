@@ -4,13 +4,16 @@
 #include "command/CommandEntry.h"
 #include "command/CommandPath.h"
 #include "command/CommandSpec.h"
+#include "command/DescriptionRequest.h"
 #include "command/ExitCode.h"
 #include "command/HelpRenderer.h"
 #include "command/PrintableText.h"
 
+#include <cstddef>
 #include <iostream>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace scrap::Command {
@@ -50,14 +53,26 @@ CommandSpec describedSpec(const CommandEntry& entry)
 }
 
 /**
- * The commands of @p catalog as the global help lists them.
+ * The commands of @p catalog as the global help lists them, asking at the
+ * same time for the descriptions the specs do not hold.
  */
 std::vector<HelpEntry> helpEntries(const CommandCatalog& catalog)
 {
     std::vector<HelpEntry> result;
     result.reserve(catalog.entries().size());
+    std::vector<std::size_t> asked;
+    std::vector<CommandEntry::DescriptionSource> sources;
     for (const auto& entry : catalog.entries()) {
-        result.push_back(HelpEntry{ .spec = describedSpec(entry), .source = entry.source });
+        if (entry.askDescription) {
+            asked.push_back(result.size());
+            sources.push_back(entry.askDescription);
+        }
+        result.push_back(HelpEntry{ .spec = CommandCatalog::specOf(entry), .source = entry.source });
+    }
+
+    std::vector<std::string> descriptions = askDescriptions(sources);
+    for (std::size_t index = 0; index < asked.size(); ++index) {
+        result[asked[index]].spec.description = std::move(descriptions[index]);
     }
     return result;
 }

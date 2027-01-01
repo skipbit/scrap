@@ -1551,6 +1551,24 @@ TEST_F(CliE2ETest, OnlyHelpThatShowsAnExternalCommandAsksIt)
     }
 }
 
+/**
+ * Each of the two external commands answers only while the other is asked.
+ */
+TEST_F(CliE2ETest, HelpAsksTheExternalCommandsAtTheSameTime)
+{
+    makeMeetingPoint();
+    const std::string meeting = "'" + (_root / "meeting").string() + "'";
+    makeDummy("scrap-greet", "echo met > " + meeting + "\necho 'describes greet'");
+    makeDummy("scrap-wave", "read -r line < " + meeting + "\necho 'describes wave'");
+
+    const auto result = runScrap({ "--help" }, {}, _root);
+
+    ASSERT_TRUE(result.exitedNormally);
+    EXPECT_EQ(result.exitCode, 0);
+    EXPECT_NE(result.stdoutText.find("describes greet"), std::string::npos) << result.stdoutText;
+    EXPECT_NE(result.stdoutText.find("describes wave"), std::string::npos) << result.stdoutText;
+}
+
 // --- TS-09: all version forms agree ----------------------------------------------
 
 TEST_F(CliE2ETest, VersionForms)
