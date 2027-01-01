@@ -8452,6 +8452,27 @@ TEST_F(CliE2ETest, FetchesDependenciesWithoutBuilding)
 }
 
 /**
+ * A fetch that installs the fixed toolchain still tells how many dependencies
+ * it fetched.
+ */
+TEST_F(CliE2ETest, TellsTheFetchedDependenciesBesideAnInstalledToolchain)
+{
+    const scrap::TestSupport::GitTestSettings settings{ _root };
+    const scrap::TestSupport::GitTestRepository mylib{ _root / "mylib.git" };
+    commitMylib(mylib, "42");
+    const std::string ingot = compilerIngot();
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = ingot } });
+    writeFile("app/scrap.toml", std::string{ AppManifest } + "mylib = { git = \"" + mylib.url() + "\", branch = \"main\" }\n\n[toolchain]\nname = \"gcc@15\"\n");
+    writeFile("app/scrap.lock", lockOf("gcc@15.2.0", "sha256:" + sha256Of(ingot)));
+
+    auto fetched = runScrap({ "fetch" }, { server.indexVariable() }, _root / "app", BuildTimeout);
+
+    EXPECT_EQ(fetched.exitCode, 0) << fetched.stderrText;
+    EXPECT_NE(fetched.stderrText.find("Installed 'gcc@15.2.0' at '"), std::string::npos) << fetched.stderrText;
+    EXPECT_TRUE(fetched.stderrText.ends_with("1 dependency is fetched and kept on this machine\n")) << fetched.stderrText;
+}
+
+/**
  * A fetch adds to scrap.lock what it does not fix, as a build does, and with
  * --locked fails instead.
  */
