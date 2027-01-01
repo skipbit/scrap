@@ -35,6 +35,8 @@ TEST(CompilerMacrosTest, ReadsTheValueOfTheMacroNamed)
     EXPECT_EQ(macroValue(macros, "TEXT"), "some text");
     EXPECT_EQ(macroValue(macros, "B"), std::nullopt);
     EXPECT_EQ(macroNumber(macros, "A"), 23);
-    EXPECT_EQ(macroNumber(macros, "TEXT"), 0);
-    EXPECT_EQ(macroNumber(macros, "B"), 0);
+    EXPECT_EQ(macroNumber(macros, "TEXT"), std::nullopt);
+    EXPECT_EQ(macroNumber(macros, "B"), std::nullopt);
+    EXPECT_EQ(macroNumber("#define ZERO 0\n", "ZERO"), 0);
+    EXPECT_EQ(macroValue("#define EMPTY\n", "EMPTY"), std::nullopt);
 }

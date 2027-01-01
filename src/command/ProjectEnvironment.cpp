@@ -13,7 +13,7 @@
 #include "toolchain/CompilerIdentity.h"
 #include "toolchain/HostEnvironment.h"
 #include "toolchain/HostGlibc.h"
-#include "toolchain/MacSdk.h"
+#include "toolchain/MacSdkVersion.h"
 #include "toolchain/ToolchainVersion.h"
 
 #include <filesystem>

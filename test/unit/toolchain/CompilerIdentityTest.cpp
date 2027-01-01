@@ -80,6 +80,22 @@ TEST(CompilerIdentityTest, ReadsAppleClangThoughItDefinesClang)
 }
 
 /**
+ * A part of the version the macros leave out is 0.
+ */
+TEST(CompilerIdentityTest, ReadsAMissingPartOfTheVersionAsZero)
+{
+    const auto minorOnly = readCompilerIdentity("#define __GNUC__ gcc\n"
+                                                "#define __GNUC_MINOR__ 3\n");
+    const auto majorOnly = readCompilerIdentity("#define __GNUC__ 13\n");
+
+    EXPECT_EQ(minorOnly.version.major, 0);
+    EXPECT_EQ(minorOnly.version.minor, 3);
+    EXPECT_EQ(majorOnly.version.major, 13);
+    EXPECT_EQ(majorOnly.version.minor, 0);
+    EXPECT_EQ(majorOnly.version.patch, 0);
+}
+
+/**
  * A compiler defining none of the macros read is unknown.
  */
 TEST(CompilerIdentityTest, LeavesOtherCompilersUnknown)

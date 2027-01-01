@@ -16,7 +16,11 @@ namespace {
  */
 CompilerVersion versionFrom(std::string_view macros, std::string_view major, std::string_view minor, std::string_view patch)
 {
-    return CompilerVersion{ .major = macroNumber(macros, major), .minor = macroNumber(macros, minor), .patch = macroNumber(macros, patch) };
+    return CompilerVersion{
+        .major = macroNumber(macros, major).value_or(0),
+        .minor = macroNumber(macros, minor).value_or(0),
+        .patch = macroNumber(macros, patch).value_or(0),
+    };
 }
 
 /**

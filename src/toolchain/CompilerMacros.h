@@ -30,8 +30,8 @@ namespace scrap::Toolchain {
 [[nodiscard]] std::optional<std::string_view> macroValue(std::string_view macros, std::string_view name);
 
 /**
- * @brief The number @p macros gives @p name, or 0 when it gives none.
+ * @brief The number @p macros gives @p name, or nothing when it gives none.
  */
-[[nodiscard]] int macroNumber(std::string_view macros, std::string_view name);
+[[nodiscard]] std::optional<int> macroNumber(std::string_view macros, std::string_view name);
 
 }  // namespace scrap::Toolchain

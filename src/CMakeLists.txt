@@ -215,6 +215,7 @@ add_library(scrap_toolchain STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/InstallRecord.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/InstalledToolchain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/MacSdk.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/MacSdkVersion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/ProgramAnswer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/ProgramSearch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/toolchain/RuntimeLibraryName.cpp

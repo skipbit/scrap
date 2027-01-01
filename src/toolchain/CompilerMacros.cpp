@@ -55,15 +55,15 @@ std::optional<std::string_view> macroValue(std::string_view macros, std::string_
     return std::nullopt;
 }
 
-int macroNumber(std::string_view macros, std::string_view name)
+std::optional<int> macroNumber(std::string_view macros, std::string_view name)
 {
     const auto value = macroValue(macros, name);
     if (! value.has_value()) {
-        return 0;
+        return std::nullopt;
     }
     int number = 0;
     if (std::from_chars(value->data(), value->data() + value->size(), number).ec != std::errc{}) {
-        return 0;
+        return std::nullopt;
     }
     return number;
 }
