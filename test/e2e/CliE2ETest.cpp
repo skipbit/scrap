@@ -3612,13 +3612,17 @@ TEST_F(CliE2ETest, BuildGivesTheCompilerTheArgumentsTheToolchainRecords)
 
     EXPECT_EQ(result.exitCode, 0) << result.stderrText;
     const std::string arguments = readFile("compiler-arguments");
-    const auto compile = arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n");
-    const auto link = arguments.find("-Wl,-rpath,/scrap-recorded-link-argument\n");
+    // Only a compile selects a standard, so its arguments start there.
+    const auto compile = arguments.find("-std=");
     ASSERT_NE(compile, std::string::npos) << arguments;
+    const auto given = arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", compile);
+    const auto compileOnly = arguments.find("\n-c\n", compile);
+    const auto link = arguments.find("-Wl,-rpath,/scrap-recorded-link-argument\n");
+    ASSERT_NE(given, std::string::npos) << arguments;
     ASSERT_NE(link, std::string::npos) << arguments;
-    EXPECT_LT(arguments.find("\n-c\n"), link) << arguments;
-    EXPECT_GT(arguments.find("\n-c\n", compile), compile) << arguments;
-    EXPECT_EQ(arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", compile + 1), std::string::npos) << arguments;
+    EXPECT_LT(given, compileOnly) << arguments;
+    EXPECT_LT(compileOnly, link) << arguments;
+    EXPECT_EQ(arguments.find("-DSCRAP_RECORDED_COMPILE_ARGUMENT\n", given + 1), std::string::npos) << arguments;
 }
 
 /**
