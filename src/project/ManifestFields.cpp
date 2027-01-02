@@ -44,7 +44,9 @@ SourcePosition toPosition(const toml::source_position& from)
 std::string dotted(std::string_view table, std::string_view key)
 {
     std::string joined{ table };
-    joined += '.';
+    if (! joined.empty()) {
+        joined += '.';
+    }
     joined += key;
     return joined;
 }
@@ -133,9 +135,24 @@ std::expected<void, ManifestError> rejectUnknownKeys(const std::filesystem::path
                                                      std::string_view prefix,
                                                      std::span<const std::string_view> known)
 {
+    std::vector<ManifestError> errors;
+    reportUnknownKeys(file, table, prefix, known, errors);
+    if (! errors.empty()) {
+        return std::unexpected(std::move(errors.front()));
+    }
+    return {};
+}
+
+void reportUnknownKeys(const std::filesystem::path& file,
+                       const toml::table& table,
+                       std::string_view prefix,
+                       std::span<const std::string_view> known,
+                       std::vector<ManifestError>& errors,
+                       std::span<const std::string_view> reported)
+{
     for (const auto& [key, value] : table) {
         const std::string_view name = key.str();
-        if (std::ranges::find(known, name) != known.end()) {
+        if (std::ranges::contains(known, name) || std::ranges::contains(reported, name)) {
             continue;
         }
 
@@ -144,122 +161,108 @@ std::expected<void, ManifestError> rejectUnknownKeys(const std::filesystem::path
             message += ' ';
             message += candidate;
         }
-        std::string reported = prefix.empty() ? std::string{ name } : dotted(prefix, name);
-        return std::unexpected(errorAt(file, value, std::move(reported), std::move(message)));
+        errors.push_back(errorAt(file, value, dotted(prefix, name), std::move(message)));
     }
-    return {};
 }
 
-std::expected<std::vector<StringField>, ManifestError> readStringArray(const std::filesystem::path& file,
-                                                                       const toml::table& table,
-                                                                       std::string_view prefix,
-                                                                       std::string_view name)
+std::vector<StringField> readStringArray(const std::filesystem::path& file,
+                                         const toml::table& table,
+                                         std::string_view prefix,
+                                         std::string_view name,
+                                         std::vector<ManifestError>& errors)
 {
     const toml::node* node = table.get(name);
     if (node == nullptr) {
-        return std::vector<StringField>{};
+        return {};
     }
     const toml::array* items = node->as_array();
     if (items == nullptr) {
-        return std::unexpected(errorAt(file, *node, dotted(prefix, name), "must be an array of strings"));
+        errors.push_back(errorAt(file, *node, dotted(prefix, name), "must be an array of strings"));
+        return {};
     }
 
     std::vector<StringField> fields;
     fields.reserve(items->size());
     for (const toml::node& item : *items) {
         if (! item.is_string()) {
-            return std::unexpected(errorAt(file, item, dotted(prefix, name), "must be an array of strings"));
+            errors.push_back(errorAt(file, item, dotted(prefix, name), "must be an array of strings"));
+            continue;
         }
         auto field = readString(file, item, dotted(prefix, name));
         if (! field.has_value()) {
-            return std::unexpected(field.error());
+            errors.push_back(std::move(field.error()));
+            continue;
         }
         fields.push_back(std::move(*field));
     }
     return fields;
 }
 
-std::expected<std::vector<std::string>, ManifestError> readStrings(const std::filesystem::path& file,
-                                                                   const toml::table& table,
-                                                                   std::string_view prefix,
-                                                                   std::string_view name)
+std::vector<std::string> readStrings(const std::filesystem::path& file,
+                                     const toml::table& table,
+                                     std::string_view prefix,
+                                     std::string_view name,
+                                     std::vector<ManifestError>& errors)
 {
-    auto fields = readStringArray(file, table, prefix, name);
-    if (! fields.has_value()) {
-        return std::unexpected(fields.error());
-    }
     std::vector<std::string> values;
-    values.reserve(fields->size());
-    for (StringField& field : *fields) {
+    for (StringField& field : readStringArray(file, table, prefix, name, errors)) {
         values.push_back(std::move(field.value));
     }
     return values;
 }
 
-std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem::path& file,
-                                                           const toml::table& table,
-                                                           std::string_view prefix,
-                                                           std::string_view root)
+std::vector<std::filesystem::path> readPaths(const std::filesystem::path& file,
+                                             const toml::table& table,
+                                             std::string_view prefix,
+                                             std::string_view name,
+                                             std::string_view root,
+                                             std::vector<ManifestError>& errors)
 {
-    TargetSettings settings;
-
-    auto includeDirectories = readStringArray(file, table, prefix, "include-dirs");
-    if (! includeDirectories.has_value()) {
-        return std::unexpected(includeDirectories.error());
-    }
-    for (const StringField& field : *includeDirectories) {
-        if (auto valid = validatePathInside(file, field, dotted(prefix, "include-dirs"), root); ! valid.has_value()) {
-            return std::unexpected(valid.error());
+    std::vector<std::filesystem::path> paths;
+    for (const StringField& field : readStringArray(file, table, prefix, name, errors)) {
+        if (auto valid = validatePathInside(file, field, dotted(prefix, name), root); ! valid.has_value()) {
+            errors.push_back(std::move(valid.error()));
+            continue;
         }
-        settings.includeDirectories.emplace_back(field.value);
+        paths.emplace_back(field.value);
     }
-
-    auto defines = readStrings(file, table, prefix, "defines");
-    if (! defines.has_value()) {
-        return std::unexpected(defines.error());
-    }
-    settings.defines = std::move(*defines);
-    auto compileFlags = readStrings(file, table, prefix, "compile-flags");
-    if (! compileFlags.has_value()) {
-        return std::unexpected(compileFlags.error());
-    }
-    settings.compileFlags = std::move(*compileFlags);
-    auto cCompileFlags = readStrings(file, table, prefix, "c-compile-flags");
-    if (! cCompileFlags.has_value()) {
-        return std::unexpected(cCompileFlags.error());
-    }
-    settings.cCompileFlags = std::move(*cCompileFlags);
-    auto cxxCompileFlags = readStrings(file, table, prefix, "cpp-compile-flags");
-    if (! cxxCompileFlags.has_value()) {
-        return std::unexpected(cxxCompileFlags.error());
-    }
-    settings.cxxCompileFlags = std::move(*cxxCompileFlags);
-    auto linkFlags = readStrings(file, table, prefix, "link-flags");
-    if (! linkFlags.has_value()) {
-        return std::unexpected(linkFlags.error());
-    }
-    settings.linkFlags = std::move(*linkFlags);
-    return settings;
+    return paths;
 }
 
-std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::filesystem::path& file,
-                                                                 const toml::table& entry,
-                                                                 std::string_view key,
-                                                                 std::string_view root)
+TargetSettings readSettings(const std::filesystem::path& file,
+                            const toml::table& table,
+                            std::string_view prefix,
+                            std::string_view root,
+                            std::vector<ManifestError>& errors)
+{
+    return TargetSettings{
+        .includeDirectories = readPaths(file, table, prefix, "include-dirs", root, errors),
+        .defines = readStrings(file, table, prefix, "defines", errors),
+        .compileFlags = readStrings(file, table, prefix, "compile-flags", errors),
+        .cCompileFlags = readStrings(file, table, prefix, "c-compile-flags", errors),
+        .cxxCompileFlags = readStrings(file, table, prefix, "cpp-compile-flags", errors),
+        .linkFlags = readStrings(file, table, prefix, "link-flags", errors),
+    };
+}
+
+TargetSettings readPublicSettings(const std::filesystem::path& file,
+                                  const toml::table& entry,
+                                  std::string_view key,
+                                  std::string_view root,
+                                  std::vector<ManifestError>& errors)
 {
     const toml::node* node = entry.get("public");
     if (node == nullptr) {
-        return TargetSettings{};
+        return {};
     }
     const std::string prefix = dotted(key, "public");
     const toml::table* table = node->as_table();
     if (table == nullptr) {
-        return std::unexpected(errorAt(file, *node, prefix, "must be a table"));
+        errors.push_back(errorAt(file, *node, prefix, "must be a table"));
+        return {};
     }
-    if (auto known = rejectUnknownKeys(file, *table, prefix, KnownPublicKeys); ! known.has_value()) {
-        return std::unexpected(known.error());
-    }
-    return parseSettings(file, *table, prefix, root);
+    reportUnknownKeys(file, *table, prefix, KnownPublicKeys, errors);
+    return readSettings(file, *table, prefix, root, errors);
 }
 
 }  // namespace scrap::Project

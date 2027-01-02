@@ -29,7 +29,8 @@ struct StringField {
 [[nodiscard]] SourcePosition toPosition(const toml::source_position& from);
 
 /**
- * @brief Join a table name and a key into the dotted form used in diagnostics.
+ * @brief Join a table name and a key into the dotted form used in
+ *        diagnostics; the key alone at the top level, where the name is empty.
  */
 [[nodiscard]] std::string dotted(std::string_view table, std::string_view key);
 
@@ -93,38 +94,69 @@ struct StringField {
                                                                    std::span<const std::string_view> known);
 
 /**
- * @brief Read the array of strings at @p name in @p table, if the table has one.
+ * @brief Add to @p errors each key of @p table that @p known does not hold,
+ *        as rejectUnknownKeys() reports one.
+ *
+ * @param reported Keys @p errors already holds an error about, which are left
+ *        out.
  */
-[[nodiscard]] std::expected<std::vector<StringField>, ManifestError> readStringArray(const std::filesystem::path& file,
-                                                                                     const toml::table& table,
-                                                                                     std::string_view prefix,
-                                                                                     std::string_view name);
+void reportUnknownKeys(const std::filesystem::path& file,
+                       const toml::table& table,
+                       std::string_view prefix,
+                       std::span<const std::string_view> known,
+                       std::vector<ManifestError>& errors,
+                       std::span<const std::string_view> reported = {});
 
 /**
  * @brief Read the array of strings at @p name in @p table, if the table has
- *        one, without the nodes they came from.
+ *        one, adding each item that is not a string with text to @p errors.
  */
-[[nodiscard]] std::expected<std::vector<std::string>, ManifestError> readStrings(const std::filesystem::path& file,
-                                                                                 const toml::table& table,
-                                                                                 std::string_view prefix,
-                                                                                 std::string_view name);
+[[nodiscard]] std::vector<StringField> readStringArray(const std::filesystem::path& file,
+                                                       const toml::table& table,
+                                                       std::string_view prefix,
+                                                       std::string_view name,
+                                                       std::vector<ManifestError>& errors);
 
 /**
- * @brief Read the settings @p table holds, reporting keys below @p prefix
- *        and paths outside @p root.
+ * @brief Read an array of strings as readStringArray() does, without the
+ *        nodes they came from.
  */
-[[nodiscard]] std::expected<TargetSettings, ManifestError> parseSettings(const std::filesystem::path& file,
-                                                                         const toml::table& table,
-                                                                         std::string_view prefix,
-                                                                         std::string_view root);
+[[nodiscard]] std::vector<std::string> readStrings(const std::filesystem::path& file,
+                                                   const toml::table& table,
+                                                   std::string_view prefix,
+                                                   std::string_view name,
+                                                   std::vector<ManifestError>& errors);
 
 /**
- * @brief Read the public table of @p entry, if it has one, reporting keys
- *        below @p key and paths outside @p root.
+ * @brief Read an array of paths as readStringArray() does, adding those
+ *        outside @p root to @p errors.
  */
-[[nodiscard]] std::expected<TargetSettings, ManifestError> parsePublicSettings(const std::filesystem::path& file,
-                                                                               const toml::table& entry,
-                                                                               std::string_view key,
-                                                                               std::string_view root);
+[[nodiscard]] std::vector<std::filesystem::path> readPaths(const std::filesystem::path& file,
+                                                           const toml::table& table,
+                                                           std::string_view prefix,
+                                                           std::string_view name,
+                                                           std::string_view root,
+                                                           std::vector<ManifestError>& errors);
+
+/**
+ * @brief Read the settings @p table holds, adding to @p errors what is wrong
+ *        with keys below @p prefix and paths outside @p root.
+ */
+[[nodiscard]] TargetSettings readSettings(const std::filesystem::path& file,
+                                          const toml::table& table,
+                                          std::string_view prefix,
+                                          std::string_view root,
+                                          std::vector<ManifestError>& errors);
+
+/**
+ * @brief Read the public table of @p entry, if it has one, adding to
+ *        @p errors what is wrong with keys below @p key and paths outside
+ *        @p root.
+ */
+[[nodiscard]] TargetSettings readPublicSettings(const std::filesystem::path& file,
+                                                const toml::table& entry,
+                                                std::string_view key,
+                                                std::string_view root,
+                                                std::vector<ManifestError>& errors);
 
 }  // namespace scrap::Project

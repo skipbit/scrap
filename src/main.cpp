@@ -7,37 +7,19 @@
 #include "command/MetadataProtocolDescriber.h"
 #include "command/ProjectCommandResolver.h"
 #include "command/RuntimeEnvironment.h"
-#include "command/RuntimeEnvironmentFactory.h"
 #include "command/StubScriptsReader.h"
 #include "command/VersionRenderer.h"
 #include "command/driver/CLI11ParserAdapter.h"
-#include "process/CurrentExecutable.h"
+#include "command/driver/CurrentEnvironment.h"
 #include "project/driver/DiskProjectFileSystem.h"
 
 #include <cstddef>
-#include <cstdlib>
 #include <exception>
-#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <span>
-#include <string>
-#include <system_error>
 
 using namespace scrap::Command;
-
-namespace {
-
-/**
- * The value of the environment variable @p name, empty when it is unset.
- */
-std::string environmentVariable(const char* name)
-{
-    const char* value = std::getenv(name);
-    return (value != nullptr) ? std::string{ value } : std::string{};
-}
-
-}  // namespace
 
 /**
  * Composition root: wires the CLI parser, renderers, and command resolvers
@@ -46,25 +28,7 @@ std::string environmentVariable(const char* name)
 int main(int argc, char* argv[])
 {
     try {
-        std::error_code ec;
-        auto cwd = std::filesystem::current_path(ec);
-        if (ec) {
-            cwd = ".";
-        }
-
-        auto env = makeRuntimeEnvironment(ProcessInputs{
-            .workingDirectory = cwd,
-            .executable = scrap::Process::currentExecutable().value_or(std::filesystem::path{}),
-            .scrapHome = environmentVariable("SCRAP_HOME"),
-            .home = environmentVariable("HOME"),
-            .path = environmentVariable("PATH"),
-            .compiler = environmentVariable("CXX"),
-            .cCompiler = environmentVariable("CC"),
-            .toolchain = environmentVariable("SCRAP_TOOLCHAIN"),
-            .toolchainIndex = environmentVariable("SCRAP_TOOLCHAIN_INDEX"),
-            .certificateFile = environmentVariable("SSL_CERT_FILE"),
-            .sdkRoot = environmentVariable("SDKROOT"),
-        });
+        const RuntimeEnvironment env = currentRuntimeEnvironment();
 
         auto helpRenderer = std::make_unique<DefaultHelpRenderer>();
         auto versionRenderer = std::make_unique<DefaultVersionRenderer>();

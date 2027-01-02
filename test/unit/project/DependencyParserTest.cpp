@@ -115,19 +115,19 @@ cmake-args = ["-DZLIB_BUILD_EXAMPLES=OFF"]
     ASSERT_EQ(dependencies.size(), 2);
     const Dependency& gtest = dependencies[0];
     EXPECT_TRUE(gtest.forwardsPublicSettings);
-    EXPECT_FALSE(gtest.buildsWithCmake);
-    ASSERT_TRUE(gtest.definition.has_value());
-    EXPECT_EQ(gtest.definition->sources, (std::vector<std::filesystem::path>{ "googletest/src/gtest-all.cc" }));
-    EXPECT_EQ(gtest.definition->settings.includeDirectories, (std::vector<std::filesystem::path>{ "googletest" }));
-    EXPECT_EQ(gtest.definition->settings.defines, (std::vector<std::string>{ "GTEST_HAS_PTHREAD=1" }));
-    EXPECT_EQ(gtest.definition->publicSettings.includeDirectories, (std::vector<std::filesystem::path>{ "googletest/include" }));
+    EXPECT_FALSE(gtest.build.withCmake);
+    ASSERT_TRUE(gtest.build.definition.has_value());
+    EXPECT_EQ(gtest.build.definition->sources, (std::vector<std::filesystem::path>{ "googletest/src/gtest-all.cc" }));
+    EXPECT_EQ(gtest.build.definition->settings.includeDirectories, (std::vector<std::filesystem::path>{ "googletest" }));
+    EXPECT_EQ(gtest.build.definition->settings.defines, (std::vector<std::string>{ "GTEST_HAS_PTHREAD=1" }));
+    EXPECT_EQ(gtest.build.definition->publicSettings.includeDirectories, (std::vector<std::filesystem::path>{ "googletest/include" }));
 
     const Dependency& zlib = dependencies[1];
     EXPECT_FALSE(zlib.forwardsPublicSettings);
-    EXPECT_TRUE(zlib.buildsWithCmake);
-    EXPECT_EQ(zlib.cmakeLibraries, (std::vector<std::string>{ "z" }));
-    EXPECT_EQ(zlib.cmakeArguments, (std::vector<std::string>{ "-DZLIB_BUILD_EXAMPLES=OFF" }));
-    EXPECT_FALSE(zlib.definition.has_value());
+    EXPECT_TRUE(zlib.build.withCmake);
+    EXPECT_EQ(zlib.build.cmakeLibraries, (std::vector<std::string>{ "z" }));
+    EXPECT_EQ(zlib.build.cmakeArguments, (std::vector<std::string>{ "-DZLIB_BUILD_EXAMPLES=OFF" }));
+    EXPECT_FALSE(zlib.build.definition.has_value());
 }
 
 /**
@@ -230,6 +230,7 @@ TEST(DependencyParserTest, ReportsARepositoryNamedByARelativePath)
 TEST(DependencyParserTest, ReportsHowADependencyCannotBeBuilt)
 {
     EXPECT_EQ(faultOf("[dependencies]\na = { path = \"p\", public = \"yes\" }\n"), "scrap.toml:5:28: error: dependencies.a.public: must be true or false");
+    EXPECT_EQ(faultOf("[dependencies]\na = { path = \"p\", public = 1 }\n"), "scrap.toml:5:28: error: dependencies.a.public: must be true or false");
     EXPECT_EQ(faultOf("[dependencies]\na = { path = \"p\", build = \"meson\" }\n"),
               "scrap.toml:5:27: error: dependencies.a.build: unsupported way to build; expected \"cmake\"");
     EXPECT_EQ(faultOf("[dependencies.a]\npath = \"p\"\n[dependencies.a.lib]\nlink-flags = [\"-lm\"]\n"),

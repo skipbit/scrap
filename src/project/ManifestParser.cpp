@@ -316,16 +316,14 @@ std::expected<void, ManifestError> parseTargetEntry(const std::filesystem::path&
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    auto settings = parseSettings(file, table, key, ProjectRoot);
-    if (! settings.has_value()) {
-        return std::unexpected(settings.error());
-    }
-    auto publicSettings = parsePublicSettings(file, table, key, ProjectRoot);
-    if (! publicSettings.has_value()) {
-        return std::unexpected(publicSettings.error());
+    std::vector<ManifestError> errors;
+    TargetSettings settings = readSettings(file, table, key, ProjectRoot, errors);
+    TargetSettings publicSettings = readPublicSettings(file, table, key, ProjectRoot, errors);
+    if (! errors.empty()) {
+        return std::unexpected(std::move(errors.front()));
     }
 
-    targets.push_back(Target{ .kind = kind, .name = std::move(name->value), .source = std::move(*source), .settings = std::move(*settings), .publicSettings = std::move(*publicSettings) });
+    targets.push_back(Target{ .kind = kind, .name = std::move(name->value), .source = std::move(*source), .settings = std::move(settings), .publicSettings = std::move(publicSettings) });
     return {};
 }
 

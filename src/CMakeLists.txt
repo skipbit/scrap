@@ -79,9 +79,10 @@ add_library(scrap_tar STATIC
 target_include_directories(scrap_tar PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 scrap_apply_compile_settings(scrap_tar WARNINGS_AS_ERRORS)
 
-# Reading JSON, depending on nothing else in scrap
+# Reading and writing JSON, depending on nothing else in scrap
 add_library(scrap_json STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/json/JsonParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/json/JsonText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/json/JsonValue.cpp
 )
 target_include_directories(scrap_json PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -122,6 +123,7 @@ scrap_apply_compile_settings(scrap_registry WARNINGS_AS_ERRORS)
 # Project configuration (scrap.toml)
 add_library(scrap_project STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DefaultTemplate.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyBuildParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyGraph.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/DependencyUse.cpp
@@ -145,6 +147,18 @@ add_library(scrap_project STATIC
 target_include_directories(scrap_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scrap_project PRIVATE scrap_digest scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
 scrap_apply_compile_settings(scrap_project WARNINGS_AS_ERRORS)
+
+# Molds: reading how to make a version of a package, and checking the channel
+# that holds them
+add_library(scrap_mold STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/mold/ChannelDirectory.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mold/Mold.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mold/MoldCheck.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mold/MoldParser.cpp
+)
+target_include_directories(scrap_mold PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_mold PUBLIC scrap_project PRIVATE scrap_file scrap_toolchain tomlplusplus::tomlplusplus)
+scrap_apply_compile_settings(scrap_mold WARNINGS_AS_ERRORS)
 
 # Running other programs
 if(APPLE)
@@ -293,7 +307,7 @@ add_library(scrap_compile STATIC
 )
 target_include_directories(scrap_compile PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The compile headers name project and toolchain types.
-target_link_libraries(scrap_compile PUBLIC scrap_project scrap_toolchain PRIVATE scrap_file)
+target_link_libraries(scrap_compile PUBLIC scrap_project scrap_toolchain PRIVATE scrap_file scrap_json)
 scrap_apply_compile_settings(scrap_compile WARNINGS_AS_ERRORS)
 
 # Running the steps of a build
@@ -328,6 +342,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CmakeDependencies.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CmakeText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandCatalog.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandGroup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandPath.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandResolver.cpp
@@ -377,6 +392,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalInvocation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FixedToolchainInstall.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/FlagOption.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/HelpRenderer.cpp
@@ -424,6 +440,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/WarningKeepingRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/WriteFailureHint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/driver/CLI11ParserAdapter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/driver/CurrentEnvironment.cpp
 )
 target_include_directories(scrap_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The command headers other libraries include name project, compile and
@@ -436,6 +453,16 @@ target_link_libraries(scrap_command
 add_dependencies(scrap_command scrap_version_source)
 scrap_apply_compile_settings(scrap_command WARNINGS_AS_ERRORS)
 
+# The commands of scrap-mold
+add_library(scrap_mold_command STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/mold/MoldCheckCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/mold/MoldCheckText.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/mold/MoldProgram.cpp
+)
+target_include_directories(scrap_mold_command PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(scrap_mold_command PUBLIC scrap_command scrap_mold PRIVATE scrap_json)
+scrap_apply_compile_settings(scrap_mold_command WARNINGS_AS_ERRORS)
+
 # Composition root
 add_executable(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE scrap_command)
@@ -444,3 +471,9 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
     OUTPUT_NAME "scrap"
 )
+
+# scrap runs it as "scrap mold", and looks for it beside itself first.
+add_executable(scrap-mold ${CMAKE_CURRENT_SOURCE_DIR}/mold_main.cpp)
+target_link_libraries(scrap-mold PRIVATE scrap_mold_command)
+scrap_apply_compile_settings(scrap-mold WARNINGS_AS_ERRORS)
+set_target_properties(scrap-mold PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

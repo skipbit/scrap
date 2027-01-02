@@ -192,6 +192,7 @@ scrap_add_unit_test(tar SOURCES
 
 scrap_add_unit_test(json SOURCES
     unit/json/JsonParserTest.cpp
+    unit/json/JsonTextTest.cpp
     unit/json/JsonValueTest.cpp
 )
 
@@ -282,6 +283,15 @@ scrap_add_unit_test(project SOURCES
     unit/project/TargetResolverTest.cpp
 )
 
+scrap_add_unit_test(mold SOURCES
+    unit/mold/MoldCheckTest.cpp
+    unit/mold/MoldParserTest.cpp
+)
+
+scrap_add_unit_test(mold_command SOURCES
+    unit/command/mold/MoldCheckTextTest.cpp
+)
+
 scrap_add_unit_test(tool SOURCES
     unit/tool/ExternalToolTest.cpp
 )
@@ -333,6 +343,7 @@ add_executable(scrap_e2e
 # the fixed PATH they give the child holds no compiler of its own.
 target_compile_definitions(scrap_e2e PRIVATE
     SCRAP_BINARY_PATH="$<TARGET_FILE:scrap>"
+    SCRAP_MOLD_BINARY_PATH="$<TARGET_FILE:scrap-mold>"
     SCRAP_TEST_CXX="${CMAKE_CXX_COMPILER}"
     SCRAP_TEST_CC="${CMAKE_C_COMPILER}"
 )
@@ -344,8 +355,8 @@ target_link_libraries(scrap_e2e PRIVATE
 )
 scrap_apply_compile_settings(scrap_e2e WARNINGS_AS_ERRORS)
 
-# The e2e tests spawn the scrap binary itself, so it must be built first.
-add_dependencies(scrap_e2e scrap)
+# The e2e tests spawn the binaries themselves, so they must be built first.
+add_dependencies(scrap_e2e scrap scrap-mold)
 
 gtest_discover_tests(scrap_e2e PROPERTIES LABELS e2e)
 
