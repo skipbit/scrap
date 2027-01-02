@@ -26,7 +26,8 @@ namespace scrap::Project {
 namespace {
 
 /// Keys one entry of [dependencies] takes.
-constexpr std::array<std::string_view, 12> KnownDependencyKeys{ "git", "tag", "branch", "rev", "url", "sha256", "path", "public", "build", "libs", "cmake-args", "lib" };
+constexpr std::array<std::string_view, 12> KnownDependencyKeys = joinedKeys(std::array<std::string_view, 8>{ "git", "tag", "branch", "rev", "url", "sha256", "path", "public" },
+                                                                            DependencyBuildKeys);
 
 /// Keys of an entry that a later version reads.
 constexpr std::array<std::string_view, 2> LaterDependencyKeys{ "version", "features" };

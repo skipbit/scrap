@@ -5,11 +5,16 @@
 
 #include <toml++/toml.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace scrap::Project {
@@ -22,6 +27,18 @@ struct StringField {
     std::string value;
     const toml::node* node = nullptr;
 };
+
+/**
+ * @brief The keys of @p first followed by those of @p second.
+ */
+template <std::size_t A, std::size_t B>
+[[nodiscard]] constexpr std::array<std::string_view, A + B> joinedKeys(const std::array<std::string_view, A>& first,
+                                                                       const std::array<std::string_view, B>& second)
+{
+    std::array<std::string_view, A + B> keys{};
+    std::ranges::copy(second, std::ranges::copy(first, keys.begin()).out);
+    return keys;
+}
 
 /**
  * @brief Convert a toml++ source position to the one reported to the user.
@@ -42,7 +59,35 @@ struct StringField {
 /**
  * @brief An error that cannot be tied to a position in the file.
  */
-[[nodiscard]] ManifestError errorWithoutPosition(const std::filesystem::path& file, std::string key, std::string message);
+[[nodiscard]] ManifestError errorWithoutPosition(const std::filesystem::path& file,
+                                                 std::string key,
+                                                 std::string message,
+                                                 ManifestErrorKind kind = ManifestErrorKind::Invalid);
+
+/**
+ * @brief The table @p text holds as TOML, or where it is not TOML.
+ *
+ * @param file Path reported in errors.
+ */
+[[nodiscard]] std::expected<toml::table, ManifestError> parseToml(std::string_view text, const std::filesystem::path& file);
+
+/**
+ * @brief The value of @p read, or nothing with its error added to @p errors.
+ */
+template <typename T>
+[[nodiscard]] std::optional<T> keep(std::expected<T, ManifestError> read, std::vector<ManifestError>& errors)
+{
+    if (! read.has_value()) {
+        errors.push_back(std::move(read.error()));
+        return std::nullopt;
+    }
+    return std::move(*read);
+}
+
+/**
+ * @brief Whether @p checked passed, with its error added to @p errors when not.
+ */
+[[nodiscard]] bool passes(std::expected<void, ManifestError> checked, std::vector<ManifestError>& errors);
 
 /**
  * @brief Read @p node as a non-empty string.

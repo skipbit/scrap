@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -36,6 +37,13 @@ std::expected<std::vector<std::filesystem::path>, UnreadableDirectory> directori
 }
 
 }  // anonymous namespace
+
+MoldPlace placeOf(const std::filesystem::path& moldFile)
+{
+    const std::filesystem::path version = moldFile.parent_path();
+    const std::filesystem::path package = version.parent_path();
+    return MoldPlace{ .channel = package.parent_path(), .package = package.filename().string(), .version = version.filename().string() };
+}
 
 std::expected<std::vector<std::filesystem::path>, UnreadableDirectory> moldFilesIn(const std::filesystem::path& directory)
 {

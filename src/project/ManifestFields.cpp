@@ -62,11 +62,28 @@ ManifestError errorAt(const std::filesystem::path& file, const toml::node& node,
     };
 }
 
-ManifestError errorWithoutPosition(const std::filesystem::path& file, std::string key, std::string message)
+ManifestError errorWithoutPosition(const std::filesystem::path& file, std::string key, std::string message, const ManifestErrorKind kind)
 {
-    return ManifestError{
-        .file = file, .position = std::nullopt, .key = std::move(key), .message = std::move(message), .kind = ManifestErrorKind::Invalid
-    };
+    return ManifestError{ .file = file, .position = std::nullopt, .key = std::move(key), .message = std::move(message), .kind = kind };
+}
+
+std::expected<toml::table, ManifestError> parseToml(std::string_view text, const std::filesystem::path& file)
+{
+    toml::parse_result parsed = toml::parse(text);
+    if (! parsed) {
+        const toml::parse_error& error = parsed.error();
+        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
+    }
+    return std::move(parsed.table());
+}
+
+bool passes(std::expected<void, ManifestError> checked, std::vector<ManifestError>& errors)
+{
+    if (! checked.has_value()) {
+        errors.push_back(std::move(checked.error()));
+        return false;
+    }
+    return true;
 }
 
 std::expected<StringField, ManifestError> readString(const std::filesystem::path& file, const toml::node& node, std::string key)
@@ -188,9 +205,8 @@ std::vector<StringField> readStringArray(const std::filesystem::path& file,
             errors.push_back(errorAt(file, item, dotted(prefix, name), "must be an array of strings"));
             continue;
         }
-        auto field = readString(file, item, dotted(prefix, name));
+        auto field = keep(readString(file, item, dotted(prefix, name)), errors);
         if (! field.has_value()) {
-            errors.push_back(std::move(field.error()));
             continue;
         }
         fields.push_back(std::move(*field));
@@ -220,8 +236,7 @@ std::vector<std::filesystem::path> readPaths(const std::filesystem::path& file,
 {
     std::vector<std::filesystem::path> paths;
     for (const StringField& field : readStringArray(file, table, prefix, name, errors)) {
-        if (auto valid = validatePathInside(file, field, dotted(prefix, name), root); ! valid.has_value()) {
-            errors.push_back(std::move(valid.error()));
+        if (! passes(validatePathInside(file, field, dotted(prefix, name), root), errors)) {
             continue;
         }
         paths.emplace_back(field.value);

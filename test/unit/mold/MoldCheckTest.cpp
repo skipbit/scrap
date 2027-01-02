@@ -86,6 +86,11 @@ TEST_F(MoldCheckTest, CheckMold_ReportsADirectoryOfAnotherNameOrVersion)
     EXPECT_EQ(foundIn(checkMold(writeMold("fmt/3.0+1", "fmt", "3.0"))), (std::vector<std::string>{ "fmt/3.0+1/mold.toml: version" }));
 }
 
+TEST_F(MoldCheckTest, CheckMold_LeavesTheDirectoryOfAnUnreadRevisionUnchecked)
+{
+    EXPECT_EQ(foundIn(checkMold(writeMold("fmt/1.0+1", "fmt", "1.0", "revision = \"x\"\n"))), (std::vector<std::string>{ "fmt/1.0+1/mold.toml: revision" }));
+}
+
 TEST_F(MoldCheckTest, CheckMold_LooksForDependenciesInItsChannel)
 {
     writeMold("fmt/11.1.4", "fmt", "11.1.4");

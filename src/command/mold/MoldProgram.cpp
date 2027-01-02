@@ -9,6 +9,7 @@
 #include "command/DefaultHelpRenderer.h"
 #include "command/DefaultVersionRenderer.h"
 #include "command/FlagOption.h"
+#include "command/MetadataProtocol.h"
 #include "command/OptionSchema.h"
 #include "command/ParsedOptions.h"
 #include "command/RuntimeEnvironment.h"
@@ -88,7 +89,7 @@ int runMoldProgram(const std::span<const char* const> argv, const RuntimeEnviron
         std::cout << versionBanner() << "\n";
         return 0;
     }
-    if (only == "--scrap-metadata") {
+    if (only == MetadataProtocolFlag) {
         std::cout << GroupDescription << "\n";
         return 0;
     }

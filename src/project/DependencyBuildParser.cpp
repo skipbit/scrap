@@ -37,9 +37,8 @@ bool readBuildsWithCmake(const std::filesystem::path& file, const toml::table& t
     if (node == nullptr) {
         return false;
     }
-    auto build = readString(file, *node, dotted(prefix, "build"));
+    const auto build = keep(readString(file, *node, dotted(prefix, "build")), errors);
     if (! build.has_value()) {
-        errors.push_back(std::move(build.error()));
         return false;
     }
     if (build->value != CmakeBuild) {
@@ -59,8 +58,7 @@ std::vector<std::string> readCmakeLibraries(const std::filesystem::path& file,
 {
     std::vector<std::string> names;
     for (StringField& library : readStringArray(file, table, prefix, "libs", errors)) {
-        if (auto valid = validateName(file, library, dotted(prefix, "libs")); ! valid.has_value()) {
-            errors.push_back(std::move(valid.error()));
+        if (! passes(validateName(file, library, dotted(prefix, "libs")), errors)) {
             continue;
         }
         names.push_back(std::move(library.value));

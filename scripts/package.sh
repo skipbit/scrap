@@ -29,6 +29,7 @@ binaries="$1"
 platform="$2"
 out="$3"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+programs="scrap scrap-mold"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -39,7 +40,7 @@ expected="$(sed -n 2p "$work/version")"
 # Each program reports the same version after its own name.
 check_banners() {
   local program banner
-  for program in scrap scrap-mold; do
+  for program in $programs; do
     banner="$("$1/$program" --version)"
     if [ "$banner" != "$program${expected#scrap}" ]; then
       echo "error: $1/$program reports '$banner', expected '$program${expected#scrap}'" >&2
@@ -85,7 +86,9 @@ write_third_party_licenses() {
 
 name="scrap-${describe#v}-$platform"
 mkdir -p "$work/$name" "$work/dist" "$work/unpacked"
-cp "$binaries/scrap" "$binaries/scrap-mold" "$work/$name/"
+for program in $programs; do
+  cp "$binaries/$program" "$work/$name/"
+done
 cp "$root/LICENSE" "$root/README.md" "$work/$name/"
 write_third_party_licenses > "$work/$name/THIRD_PARTY_LICENSES"
 tar -C "$work" -czf "$work/dist/$name.tar.gz" "$name"

@@ -130,6 +130,27 @@ TEST(MoldParserTest, Parse_ReportsAnEmptyListOfHeaders)
     EXPECT_EQ(keysOf(parseMold(text, "mold.toml")), (std::vector<std::string>{ "headers" }));
 }
 
+TEST(MoldParserTest, Parse_AsksNoHeadersOfAKindItCannotRead)
+{
+    std::string text{ Required };
+    const std::string headers = "headers = [\"fmt/format.h\"]\n";
+    text.replace(text.find(headers), headers.size(), "kind = 1\n");
+
+    EXPECT_EQ(keysOf(parseMold(text, "mold.toml")), (std::vector<std::string>{ "kind" }));
+}
+
+TEST(MoldParserTest, Parse_ReportsANameThatStartsWithADot)
+{
+    std::string text{ Required };
+    text.replace(text.find("\"fmt\""), 5, "\".fmt\"");
+
+    const ParsedMold parsed = parseMold(text, "mold.toml");
+
+    EXPECT_EQ(keysOf(parsed), (std::vector<std::string>{ "name" }));
+    ASSERT_FALSE(parsed.errors.empty());
+    EXPECT_EQ(parsed.errors.front().message, "must not start with a dot");
+}
+
 TEST(MoldParserTest, Parse_ReportsAValueItCannotTake)
 {
     const std::vector<std::pair<std::string, std::string>> cases{
@@ -154,6 +175,7 @@ TEST(MoldParserTest, Parse_ReportsAValueItCannotTake)
         { "[dependencies]\na = { version = \"1\", public = 1 }", "dependencies.a.public" },
         { "[dependencies]\n\"../a\" = \"1\"", "dependencies.../a" },
         { "[dependencies]\n\"\" = \"1\"", "dependencies" },
+        { "[dependencies]\n\".a\" = \"1\"", "dependencies..a" },
     };
     for (const auto& [text, key] : cases) {
         EXPECT_EQ(keysOf(parseWith(text + "\n")), (std::vector<std::string>{ key })) << text;

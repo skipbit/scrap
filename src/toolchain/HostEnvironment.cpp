@@ -1,6 +1,8 @@
 #include "toolchain/HostEnvironment.h"
 
+#include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -8,12 +10,17 @@ namespace scrap::Toolchain {
 
 namespace {
 
+constexpr std::string_view LinuxPlatform = "linux";
+constexpr std::string_view DarwinPlatform = "darwin";
+constexpr std::string_view X8664Arch = "x86_64";
+constexpr std::string_view Aarch64Arch = "aarch64";
+
 std::optional<std::string_view> hostPlatform()
 {
 #if defined(__linux__)
-    return "linux";
+    return LinuxPlatform;
 #elif defined(__APPLE__)
-    return "darwin";
+    return DarwinPlatform;
 #else
     return std::nullopt;
 #endif
@@ -22,9 +29,9 @@ std::optional<std::string_view> hostPlatform()
 std::optional<std::string_view> hostArch()
 {
 #if defined(__x86_64__)
-    return "x86_64";
+    return X8664Arch;
 #elif defined(__aarch64__)
-    return "aarch64";
+    return Aarch64Arch;
 #else
     return std::nullopt;
 #endif
@@ -48,6 +55,17 @@ std::optional<HostEnvironment> hostEnvironment()
         return std::nullopt;
     }
     return HostEnvironment{ .platform = *platform, .arch = *arch };
+}
+
+std::span<const HostEnvironment> knownEnvironments()
+{
+    static constexpr std::array<HostEnvironment, 4> Environments{ {
+        { .platform = LinuxPlatform, .arch = X8664Arch },
+        { .platform = LinuxPlatform, .arch = Aarch64Arch },
+        { .platform = DarwinPlatform, .arch = X8664Arch },
+        { .platform = DarwinPlatform, .arch = Aarch64Arch },
+    } };
+    return Environments;
 }
 
 }  // namespace scrap::Toolchain

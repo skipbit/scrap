@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,8 @@ struct MoldPositions {
 struct ParsedMold {
     Mold mold;  ///< Whole only when there are no errors; what has one is left as it is by default.
     MoldPositions positions;
+    /// The name of the directory the mold belongs in; unset when its version or revision could not be read.
+    std::optional<std::string> versionDirectory;
     std::vector<Project::ManifestError> errors;
 };
 

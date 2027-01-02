@@ -5,12 +5,12 @@
 #include "mold/Mold.h"
 #include "mold/MoldParser.h"
 #include "project/ManifestError.h"
+#include "project/ManifestFields.h"
 
 #include <algorithm>
 #include <expected>  // IWYU pragma: keep
 #include <filesystem>
 #include <iterator>
-#include <optional>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -25,61 +25,53 @@ using Project::ManifestError;
 using Project::ManifestErrorKind;
 using Project::SourcePosition;
 
-/// How the molds of a channel are laid out, as a message names it.
-constexpr const char* Layout = "<name>/<version>/mold.toml";
-
-/**
- * An error about @p file as a whole.
- */
-ManifestError wholeFileError(const std::filesystem::path& file, std::string message, const ManifestErrorKind kind)
-{
-    return ManifestError{ .file = file, .position = std::nullopt, .key = {}, .message = std::move(message), .kind = kind };
-}
-
 /**
  * The result when @p message keeps any mold at @p path from being checked.
  */
 MoldCheckResult nothingChecked(const std::filesystem::path& path, std::string message, const ManifestErrorKind kind)
 {
-    return MoldCheckResult{ .checked = 0, .errors = { wholeFileError(path, std::move(message), kind) } };
+    return MoldCheckResult{ .checked = 0, .errors = { Project::errorWithoutPosition(path, {}, std::move(message), kind) } };
 }
 
 /**
  * Add to @p errors where the name and the version in @p parsed, read from
- * @p file, are not those of the directories the file is in. What could not be
+ * @p file, are not those of the directories of its @p place. What could not be
  * read has an error already.
  */
-void reportMisplaced(const std::filesystem::path& file, const ParsedMold& parsed, std::vector<ManifestError>& errors)
+void reportMisplaced(const std::filesystem::path& file, const MoldPlace& place, const ParsedMold& parsed, std::vector<ManifestError>& errors)
 {
-    const auto report = [&](const std::string& key, const SourcePosition position, const std::string& expected, const std::filesystem::path& directory) {
-        if (directory.filename() != expected) {
+    const auto report = [&](const std::string& key, const SourcePosition position, const std::string& expected, const std::string& directory) {
+        if (directory != expected) {
+            std::string message = "belongs in the directory '" + expected;
+            message += "', not '";
+            message += directory;
+            message += '\'';
             errors.push_back(ManifestError{ .file = file,
                                             .position = position,
                                             .key = key,
-                                            .message = "belongs in the directory '" + expected + "', not '" + directory.filename().string() + "'",
+                                            .message = std::move(message),
                                             .kind = ManifestErrorKind::Invalid });
         }
     };
-    const std::filesystem::path version = file.parent_path();
     if (! parsed.mold.name.empty()) {
-        report("name", parsed.positions.name, parsed.mold.name, version.parent_path());
+        report("name", parsed.positions.name, parsed.mold.name, place.package);
     }
-    if (! parsed.mold.version.empty()) {
-        report("version", parsed.positions.version, versionDirectoryName(parsed.mold), version);
+    if (parsed.versionDirectory.has_value()) {
+        report("version", parsed.positions.version, *parsed.versionDirectory, place.version);
     }
 }
 
 /**
  * Add to @p errors the dependencies of @p parsed, read from @p file, that
- * the channel in @p channel does not have.
+ * the channel of its @p place does not have.
  */
 void reportDependenciesOutside(const std::filesystem::path& file,
+                               const MoldPlace& place,
                                const ParsedMold& parsed,
-                               const std::filesystem::path& channel,
                                std::vector<ManifestError>& errors)
 {
     for (const MoldDependency& dependency : parsed.mold.dependencies) {
-        if (! hasPackage(channel, dependency.name)) {
+        if (! hasPackage(place.channel, dependency.name)) {
             errors.push_back(ManifestError{ .file = file,
                                             .position = parsed.positions.dependencies.at(dependency.name),
                                             .key = "dependencies." + dependency.name,
@@ -96,12 +88,14 @@ std::vector<ManifestError> errorsIn(const std::filesystem::path& file)
 {
     const auto text = File::readWholeFile(file);
     if (! text.has_value()) {
-        return { wholeFileError(file, (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the mold" : "cannot read the mold", ManifestErrorKind::Unreadable) };
+        const char* message = (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the mold" : "cannot read the mold";
+        return { Project::errorWithoutPosition(file, {}, message, ManifestErrorKind::Unreadable) };
     }
     ParsedMold parsed = parseMold(*text, file);
     std::vector<ManifestError> errors = std::move(parsed.errors);
-    reportMisplaced(file, parsed, errors);
-    reportDependenciesOutside(file, parsed, file.parent_path().parent_path().parent_path(), errors);
+    const MoldPlace place = placeOf(file);
+    reportMisplaced(file, place, parsed, errors);
+    reportDependenciesOutside(file, place, parsed, errors);
     std::ranges::stable_sort(errors, {}, [](const ManifestError& error) {
         const SourcePosition position = error.position.value_or(SourcePosition{});
         return std::tuple{ position.line, position.column };
@@ -120,7 +114,7 @@ MoldCheckResult checkMold(const std::filesystem::path& file)
     if (! std::filesystem::exists(file, ec)) {
         return nothingChecked(file, "does not exist", ManifestErrorKind::Unreadable);
     }
-    return nothingChecked(file, std::string{ "is not a mold; the molds of a channel are at " } + Layout, ManifestErrorKind::Invalid);
+    return nothingChecked(file, std::string{ "is not a mold; the molds of a channel are at " } + ChannelLayout, ManifestErrorKind::Invalid);
 }
 
 MoldCheckResult checkChannel(const std::filesystem::path& directory)
@@ -130,7 +124,7 @@ MoldCheckResult checkChannel(const std::filesystem::path& directory)
         return nothingChecked(files.error().path, "cannot read the directory: " + files.error().code.message(), ManifestErrorKind::Unreadable);
     }
     if (files->empty()) {
-        return nothingChecked(directory, std::string{ "has no molds; the molds of a channel are at " } + Layout, ManifestErrorKind::Invalid);
+        return nothingChecked(directory, std::string{ "has no molds; the molds of a channel are at " } + ChannelLayout, ManifestErrorKind::Invalid);
     }
     MoldCheckResult result{ .checked = files->size(), .errors = {} };
     for (const std::filesystem::path& file : *files) {

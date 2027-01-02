@@ -266,22 +266,21 @@ toml::table tableOf(const LockedDependency& dependency)
 
 std::expected<Lockfile, ManifestError> parseLockfile(const std::string_view text, const std::filesystem::path& file)
 {
-    const toml::parse_result parsed = toml::parse(text);
-    if (! parsed) {
-        const toml::parse_error& error = parsed.error();
-        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
+    const auto parsed = parseToml(text, file);
+    if (! parsed.has_value()) {
+        return std::unexpected(parsed.error());
     }
-    if (auto version = checkVersion(file, parsed.table()); ! version.has_value()) {
+    if (auto version = checkVersion(file, *parsed); ! version.has_value()) {
         return std::unexpected(version.error());
     }
-    if (auto known = rejectUnknownKeys(file, parsed.table(), {}, KnownLockfileKeys); ! known.has_value()) {
+    if (auto known = rejectUnknownKeys(file, *parsed, {}, KnownLockfileKeys); ! known.has_value()) {
         return std::unexpected(known.error());
     }
-    auto toolchain = parseLockedToolchain(file, parsed.table());
+    auto toolchain = parseLockedToolchain(file, *parsed);
     if (! toolchain.has_value()) {
         return std::unexpected(toolchain.error());
     }
-    auto dependencies = parseLockedDependencies(file, parsed.table());
+    auto dependencies = parseLockedDependencies(file, *parsed);
     if (! dependencies.has_value()) {
         return std::unexpected(dependencies.error());
     }
@@ -378,7 +377,7 @@ std::expected<std::optional<Lockfile>, ManifestError> loadLockfile(const std::fi
     }
     const auto text = File::readWholeFile(file);
     if (! text.has_value()) {
-        return std::unexpected(ManifestError{ .file = file, .position = std::nullopt, .key = {}, .message = "cannot read the lockfile", .kind = ManifestErrorKind::Unreadable });
+        return std::unexpected(errorWithoutPosition(file, {}, "cannot read the lockfile", ManifestErrorKind::Unreadable));
     }
     return parseLockfile(*text, file);
 }

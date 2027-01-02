@@ -2,11 +2,29 @@
 
 #include <expected>
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
 namespace scrap::Mold {
+
+/// How the molds of a channel are laid out, as a message names it.
+inline constexpr const char* ChannelLayout = "<name>/<version>/mold.toml";
+
+/**
+ * @brief Where a mold is in its channel.
+ */
+struct MoldPlace {
+    std::filesystem::path channel;
+    std::string package;  ///< The name of the directory of the package.
+    std::string version;  ///< The name of the directory of the version.
+};
+
+/**
+ * @brief The place of the mold in @p moldFile, as ChannelLayout lays it out.
+ */
+[[nodiscard]] MoldPlace placeOf(const std::filesystem::path& moldFile);
 
 /**
  * @brief A directory whose entries could not be listed.

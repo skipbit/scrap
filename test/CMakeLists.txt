@@ -284,6 +284,7 @@ scrap_add_unit_test(project SOURCES
 )
 
 scrap_add_unit_test(mold SOURCES
+    unit/mold/ChannelDirectoryTest.cpp
     unit/mold/MoldCheckTest.cpp
     unit/mold/MoldParserTest.cpp
 )

@@ -64,38 +64,16 @@ constexpr ToolTable FormatTable{ .name = "format", .tool = "clang-format", .sett
 constexpr ToolTable CheckTable{ .name = "check", .tool = "clang-tidy", .setting = "checks" };
 
 /**
- * Build an error for a manifest file that could not be opened or read.
- */
-ManifestError unreadable(const std::filesystem::path& file, std::string message)
-{
-    return ManifestError{
-        .file = file, .position = std::nullopt, .key = {}, .message = std::move(message), .kind = ManifestErrorKind::Unreadable
-    };
-}
-
-/**
  * The text of the manifest @p file.
  */
 std::expected<std::string, ManifestError> readManifestText(const std::filesystem::path& file)
 {
     auto text = File::readWholeFile(file);
     if (! text.has_value()) {
-        return std::unexpected(unreadable(file, (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest"));
+        const char* message = (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest";
+        return std::unexpected(errorWithoutPosition(file, {}, message, ManifestErrorKind::Unreadable));
     }
     return std::move(*text);
-}
-
-/**
- * The table @p text holds as TOML.
- */
-std::expected<toml::table, ManifestError> parseToml(std::string_view text, const std::filesystem::path& file)
-{
-    toml::parse_result parsed = toml::parse(text);
-    if (! parsed) {
-        const toml::parse_error& error = parsed.error();
-        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
-    }
-    return std::move(parsed.table());
 }
 
 /**

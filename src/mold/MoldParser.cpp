@@ -5,6 +5,7 @@
 #include "project/DependencyParser.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
+#include "toolchain/HostEnvironment.h"
 #include "toolchain/ToolchainVersion.h"
 
 #include <toml++/toml.hpp>
@@ -29,16 +30,14 @@ using Project::ManifestError;
 using Project::StringField;
 
 /// Keys a mold takes.
-constexpr std::array<std::string_view, 17> KnownMoldKeys{ "name", "version", "revision", "kind", "license", "description", "homepage", "url", "sha256", "compat", "headers", "build", "libs", "cmake-args", "lib", "platforms", "dependencies" };
+constexpr std::array<std::string_view, 17> KnownMoldKeys = Project::joinedKeys(std::array<std::string_view, 13>{ "name", "version", "revision", "kind", "license", "description", "homepage", "url", "sha256", "compat", "headers", "platforms", "dependencies" },
+                                                                               Project::DependencyBuildKeys);
 
 /// Keys the platforms table takes.
 constexpr std::array<std::string_view, 2> KnownPlatformKeys{ "supported", "unsupported" };
 
 /// Keys a dependency written as a table takes.
 constexpr std::array<std::string_view, 2> KnownDependencyKeys{ "version", "public" };
-
-/// The environments a mold can name.
-constexpr std::array<std::string_view, 4> KnownPlatforms{ "linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64" };
 
 /// What a header is relative to, as a message names it.
 constexpr std::string_view IncludeDirectory = "a public include directory";
@@ -60,49 +59,31 @@ public:
         Mold mold;
         mold.name = readName();
         mold.version = readVersion(*_root, {}, "version");
-        mold.revision = readRevision();
-        mold.kind = readKind();
+        const std::optional<std::uint64_t> revision = readRevision();
+        mold.revision = revision.value_or(0);
+        const std::optional<MoldKind> kind = readKind();
+        mold.kind = kind.value_or(MoldKind::Library);
         mold.license = readRequired("license");
         mold.description = readOptional("description").value_or(std::string{});
         mold.homepage = readOptional("homepage").value_or(std::string{});
         mold.url = readRequired("url");
         mold.sha256 = readSha256();
         mold.compatibility = readCompatibility();
-        mold.headers = readHeaders(mold.kind);
+        mold.headers = readHeaders(kind == MoldKind::Library);
         mold.build = Project::readDependencyBuild(*_file, *_root, {}, _errors);
         mold.platforms = readPlatforms();
         mold.dependencies = readDependencies();
 
+        std::optional<std::string> versionDirectory;
+        if (! mold.version.empty() && revision.has_value()) {
+            versionDirectory = versionDirectoryName(mold);
+        }
+
         MoldPositions positions{ .name = positionOf("name"), .version = positionOf("version"), .dependencies = std::move(_dependencyPositions) };
-        return ParsedMold{ .mold = std::move(mold), .positions = std::move(positions), .errors = std::move(_errors) };
+        return ParsedMold{ .mold = std::move(mold), .positions = std::move(positions), .versionDirectory = std::move(versionDirectory), .errors = std::move(_errors) };
     }
 
 private:
-    /**
-     * The value of @p read, or nothing with its error kept.
-     */
-    template <typename T>
-    std::optional<T> keep(std::expected<T, ManifestError> read)
-    {
-        if (! read.has_value()) {
-            _errors.push_back(std::move(read.error()));
-            return std::nullopt;
-        }
-        return std::move(*read);
-    }
-
-    /**
-     * Keep the error of @p checked, if it has one, and say whether it passed.
-     */
-    bool passes(std::expected<void, ManifestError> checked)
-    {
-        if (! checked.has_value()) {
-            _errors.push_back(std::move(checked.error()));
-            return false;
-        }
-        return true;
-    }
-
     void report(const toml::node& node, std::string key, std::string message)
     {
         _errors.push_back(Project::errorAt(*_file, node, std::move(key), std::move(message)));
@@ -116,7 +97,7 @@ private:
 
     std::string readRequired(const std::string_view key)
     {
-        auto field = keep(Project::requireString(*_file, *_root, {}, key));
+        auto field = Project::keep(Project::requireString(*_file, *_root, {}, key), _errors);
         return field.has_value() ? std::move(field->value) : std::string{};
     }
 
@@ -126,14 +107,30 @@ private:
         if (node == nullptr) {
             return std::nullopt;
         }
-        auto field = keep(Project::readString(*_file, *node, std::string{ key }));
+        auto field = Project::keep(Project::readString(*_file, *node, std::string{ key }), _errors);
         return field.has_value() ? std::optional{ std::move(field->value) } : std::nullopt;
+    }
+
+    /**
+     * Whether @p field can name a package. A channel leaves out directories
+     * whose names start with a dot.
+     */
+    bool isPackageName(const StringField& field, const std::string& key)
+    {
+        if (! Project::passes(Project::validateName(*_file, field, key), _errors)) {
+            return false;
+        }
+        if (field.value.starts_with('.')) {
+            report(*field.node, key, "must not start with a dot");
+            return false;
+        }
+        return true;
     }
 
     std::string readName()
     {
-        auto field = keep(Project::requireString(*_file, *_root, {}, "name"));
-        if (! field.has_value() || ! passes(Project::validateName(*_file, *field, "name"))) {
+        auto field = Project::keep(Project::requireString(*_file, *_root, {}, "name"), _errors);
+        if (! field.has_value() || ! isPackageName(*field, "name")) {
             return {};
         }
         return std::move(field->value);
@@ -156,14 +153,18 @@ private:
      */
     std::string readVersion(const toml::table& table, const std::string_view prefix, const std::string_view key)
     {
-        auto field = keep(Project::requireString(*_file, table, prefix, key));
+        auto field = Project::keep(Project::requireString(*_file, table, prefix, key), _errors);
         if (! field.has_value() || ! isVersion(*field, Project::dotted(prefix, key))) {
             return {};
         }
         return std::move(field->value);
     }
 
-    std::uint64_t readRevision()
+    /**
+     * The revision, which is 0 when the mold states none, or nothing when what
+     * it states is reported.
+     */
+    std::optional<std::uint64_t> readRevision()
     {
         const toml::node* node = _root->get("revision");
         if (node == nullptr) {
@@ -172,25 +173,32 @@ private:
         const auto value = node->value_exact<std::int64_t>();
         if (! value.has_value() || (*value < 0)) {
             report(*node, "revision", "must be a whole number of 0 or more");
-            return 0;
+            return std::nullopt;
         }
         return static_cast<std::uint64_t>(*value);
     }
 
     /**
-     * The kind, where an unknown one is reported and read as a tool, so that
-     * what only a library must state is not asked of it.
+     * The kind, which is a library when the mold states none, or nothing when
+     * what it states is reported.
      */
-    MoldKind readKind()
+    std::optional<MoldKind> readKind()
     {
-        const std::optional<std::string> kind = readOptional("kind");
-        if (! kind.has_value() || (*kind == "library")) {
+        if (_root->get("kind") == nullptr) {
             return MoldKind::Library;
         }
-        if (*kind != "tool") {
-            report(*_root->get("kind"), "kind", R"(unsupported kind; expected "library" or "tool")");
+        const std::optional<std::string> kind = readOptional("kind");
+        if (! kind.has_value()) {
+            return std::nullopt;
         }
-        return MoldKind::Tool;
+        if (*kind == "library") {
+            return MoldKind::Library;
+        }
+        if (*kind == "tool") {
+            return MoldKind::Tool;
+        }
+        report(*_root->get("kind"), "kind", R"(unsupported kind; expected "library" or "tool")");
+        return std::nullopt;
     }
 
     std::string readSha256()
@@ -199,7 +207,7 @@ private:
         if (node == nullptr) {
             return readRequired("sha256");
         }
-        return keep(Project::parseSha256(*_file, *node, {})).value_or(std::string{});
+        return Project::keep(Project::parseSha256(*_file, *node, {}), _errors).value_or(std::string{});
     }
 
     std::optional<std::string> readCompatibility()
@@ -208,13 +216,14 @@ private:
     }
 
     /**
-     * The headers, of which a library names one at least.
+     * The headers, of which a library names one at least; @p required says the
+     * mold is known to be one.
      */
-    std::vector<std::filesystem::path> readHeaders(const MoldKind kind)
+    std::vector<std::filesystem::path> readHeaders(const bool required)
     {
         const toml::node* node = _root->get("headers");
         if (node == nullptr) {
-            if (kind == MoldKind::Library) {
+            if (required) {
                 report(*_root, "headers", "required key is missing; list what a user of the library includes");
             }
             return {};
@@ -232,11 +241,14 @@ private:
     {
         std::vector<StringField> names;
         for (StringField& field : Project::readStringArray(*_file, table, "platforms", key, _errors)) {
-            if (! std::ranges::contains(KnownPlatforms, field.value)) {
+            const bool known = std::ranges::any_of(Toolchain::knownEnvironments(), [&field](const Toolchain::HostEnvironment& environment) {
+                return environment.directoryName() == field.value;
+            });
+            if (! known) {
                 std::string message = "'" + field.value + "' is not an environment scrap knows; expected one of";
-                for (const std::string_view known : KnownPlatforms) {
+                for (const Toolchain::HostEnvironment& environment : Toolchain::knownEnvironments()) {
                     message += ' ';
-                    message += known;
+                    message += environment.directoryName();
                 }
                 report(*field.node, Project::dotted("platforms", key), std::move(message));
                 continue;
@@ -281,7 +293,7 @@ private:
         const std::string key = Project::dotted("dependencies", name);
         MoldDependency dependency{ .name = std::string{ name }, .version = {} };
         if (node.is_string()) {
-            auto field = keep(Project::readString(*_file, node, key));
+            auto field = Project::keep(Project::readString(*_file, node, key), _errors);
             if (field.has_value() && isVersion(*field, key)) {
                 dependency.version = std::move(field->value);
             }
@@ -294,7 +306,7 @@ private:
         }
         Project::reportUnknownKeys(*_file, *table, key, KnownDependencyKeys, _errors);
         dependency.version = readVersion(*table, key, "version");
-        dependency.forwardsPublicSettings = keep(Project::parsePublic(*_file, *table, key)).value_or(false);
+        dependency.forwardsPublicSettings = Project::keep(Project::parsePublic(*_file, *table, key), _errors).value_or(false);
         return dependency;
     }
 
@@ -316,7 +328,7 @@ private:
                 report(value, "dependencies", "must not hold an empty name");
                 continue;
             }
-            if (! passes(Project::validateName(*_file, name, Project::dotted("dependencies", name.value)))) {
+            if (! isPackageName(name, Project::dotted("dependencies", name.value))) {
                 continue;
             }
             dependencies.push_back(readDependency(name.value, value));
@@ -335,14 +347,13 @@ private:
 
 ParsedMold parseMold(const std::string_view text, const std::filesystem::path& file)
 {
-    const toml::parse_result parsed = toml::parse(text);
-    if (! parsed) {
-        const toml::parse_error& error = parsed.error();
+    const auto parsed = Project::parseToml(text, file);
+    if (! parsed.has_value()) {
         ParsedMold broken;
-        broken.errors.push_back(ManifestError{ .file = file, .position = Project::toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = Project::ManifestErrorKind::Invalid });
+        broken.errors.push_back(parsed.error());
         return broken;
     }
-    return MoldReader{ file, parsed.table() }.read();
+    return MoldReader{ file, *parsed }.read();
 }
 
 }  // namespace scrap::Mold

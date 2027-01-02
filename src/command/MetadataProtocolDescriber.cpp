@@ -1,5 +1,6 @@
 #include "command/MetadataProtocolDescriber.h"
 
+#include "command/MetadataProtocol.h"
 #include "process/Subprocess.h"
 
 #include <chrono>
@@ -16,7 +17,6 @@ namespace {
 
 // --- Protocol constants -------------------------------------------------------
 
-constexpr const char* ProtocolFlag = "--scrap-metadata";
 constexpr const char* HelpFlag = "--help";
 
 // Upper bound on captured stdout; a metadata description is a single short
@@ -97,7 +97,7 @@ std::optional<std::string> MetadataProtocolDescriber::describe(const std::filesy
     auto canonicalized = std::filesystem::weakly_canonical(executable, ec);
     const std::filesystem::path& exe = ec ? executable : canonicalized;
 
-    if (auto description = probe(exe, ProtocolFlag, _timeout); ! description.empty()) {
+    if (auto description = probe(exe, MetadataProtocolFlag, _timeout); ! description.empty()) {
         return description;
     }
 
