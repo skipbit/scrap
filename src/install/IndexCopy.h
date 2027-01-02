@@ -92,9 +92,9 @@ struct SavedIndex {
  * @brief Read the copy of the index at @p location saved below @p scrapHome,
  *        without fetching anything.
  *
- * @return The copy; nothing when none is saved, when it was fetched from
- *         another URL or nothing says where from, or when it cannot be read;
- *         or the format it declares when this scrap does not read it.
+ * @return The copy; nothing when none is saved, when it is one of another
+ *         index or nothing says where it came from, or when it cannot be
+ *         read; or the format it declares when this scrap does not read it.
  */
 [[nodiscard]] std::expected<std::optional<SavedIndex>, IndexFormatUnsupported> readSavedIndex(const std::filesystem::path& scrapHome,
                                                                                               const IndexLocation& location,
