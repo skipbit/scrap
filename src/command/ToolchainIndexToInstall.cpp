@@ -21,7 +21,7 @@ std::expected<Toolchain::ToolchainIndex, std::string> indexToInstallFrom(const R
                                                                          const Toolchain::InstallingHost& host,
                                                                          const std::optional<std::filesystem::path>& bundle)
 {
-    auto obtained = Install::obtainIndex(scrapHome, Install::IndexSource{ .url = toolchainIndexUrl(env), .certificateBundle = bundle }, host.scrapVersion);
+    auto obtained = Install::obtainIndex(scrapHome, Install::IndexSource{ .location = toolchainIndexLocation(env), .certificateBundle = bundle }, host.scrapVersion);
     if (! obtained.has_value()) {
         return std::unexpected(renderIndexFault(obtained.error()));
     }

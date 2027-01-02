@@ -14,10 +14,19 @@
 namespace scrap::Install {
 
 /**
+ * @brief Where an index is served. A copy fetched from either URL is a copy
+ *        of it.
+ */
+struct IndexLocation {
+    std::string url;
+    std::optional<std::string> formerUrl = std::nullopt;  ///< Where it was served before, when it has moved.
+};
+
+/**
  * @brief Where the index comes from.
  */
 struct IndexSource {
-    std::string url;
+    IndexLocation location;
     std::optional<std::filesystem::path> certificateBundle;
 };
 
@@ -80,15 +89,15 @@ struct SavedIndex {
 };
 
 /**
- * @brief Read the copy of the index from @p url saved below @p scrapHome,
+ * @brief Read the copy of the index at @p location saved below @p scrapHome,
  *        without fetching anything.
  *
- * @return The copy; nothing when none is saved, when it was fetched from
- *         another URL or nothing says where from, or when it cannot be read;
- *         or the format it declares when this scrap does not read it.
+ * @return The copy; nothing when none is saved, when it is one of another
+ *         index or nothing says where it came from, or when it cannot be
+ *         read; or the format it declares when this scrap does not read it.
  */
 [[nodiscard]] std::expected<std::optional<SavedIndex>, IndexFormatUnsupported> readSavedIndex(const std::filesystem::path& scrapHome,
-                                                                                              const std::string& url,
+                                                                                              const IndexLocation& location,
                                                                                               const Toolchain::ToolchainVersion& scrapVersion);
 
 /**
@@ -115,7 +124,7 @@ struct SavedIndex {
  * so a transfer cut short or an index its maker got wrong leaves the previous
  * copy as it was. An index in a format this scrap does not read is not passed
  * over, since an older copy would hide that scrap needs updating. Only a copy
- * fetched from the same URL stands in, so one index never answers for another.
+ * of the same index stands in, so one never answers for another.
  * The copy is saved with its URL.
  *
  * @return The index, or why there is none.

@@ -118,7 +118,7 @@ int tellIndexed(const RuntimeEnvironment& env,
                 const Toolchain::ToolchainSpecifier& specifier)
 {
     const Toolchain::InstallingHost host = installingHostOfScrap(environment);
-    auto saved = Install::readSavedIndex(scrapHome, toolchainIndexUrl(env), host.scrapVersion);
+    auto saved = Install::readSavedIndex(scrapHome, toolchainIndexLocation(env), host.scrapVersion);
     if (! saved.has_value()) {
         std::cerr << renderIndexFault(Install::IndexFault{ std::move(saved.error()) });
         return 1;

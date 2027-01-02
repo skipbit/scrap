@@ -37,12 +37,12 @@ int ToolchainUpdateCommandHandler::execute(const InvocationContext& ctx)
         return 1;
     }
 
-    const std::string url = toolchainIndexUrl(env);
+    const Install::IndexLocation location = toolchainIndexLocation(env);
     const Toolchain::InstallingHost host = installingHostOfScrap(*environment);
     // Read before fetching, which replaces it.
-    const auto saved = Install::readSavedIndex(*scrapHome, url, host.scrapVersion);
+    const auto saved = Install::readSavedIndex(*scrapHome, location, host.scrapVersion);
     const auto bundle = Fetch::findCertificateBundle(env.certificateFile, Fetch::knownCertificateBundles());
-    const auto fetched = Install::fetchIndex(*scrapHome, Install::IndexSource{ .url = url, .certificateBundle = bundle }, host.scrapVersion);
+    const auto fetched = Install::fetchIndex(*scrapHome, Install::IndexSource{ .location = location, .certificateBundle = bundle }, host.scrapVersion);
     // A copy this scrap cannot read has nothing to compare with, and an update
     // never falls back on the copy, so its format is no cause of a failure.
     const std::optional<Install::SavedIndex> before = saved.value_or(std::nullopt);

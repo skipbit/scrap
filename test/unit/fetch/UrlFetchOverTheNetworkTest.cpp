@@ -24,7 +24,7 @@ using scrap::TestSupport::TempDirectory;
 
 namespace {
 
-constexpr std::string_view RealUrl = "https://raw.githubusercontent.com/skipbit/scrap-toolchain/main/index.toml";
+constexpr std::string_view RealUrl = "https://skipbit.github.io/scrap-toolchain/index.toml";
 
 #if defined(__APPLE__)
 /// A host whose certificate leads to no root the OS trusts.

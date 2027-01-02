@@ -1,15 +1,14 @@
 #pragma once
 
 #include "command/RuntimeEnvironment.h"
-
-#include <string>
+#include "install/IndexCopy.h"
 
 namespace scrap::Command {
 
 /**
- * @brief The URL of the toolchain index: SCRAP_TOOLCHAIN_INDEX when it is
- *        set, the official channel's index otherwise.
+ * @brief Where the toolchain index is: at SCRAP_TOOLCHAIN_INDEX when it is
+ *        set, at the official channel's otherwise.
  */
-[[nodiscard]] std::string toolchainIndexUrl(const RuntimeEnvironment& env);
+[[nodiscard]] Install::IndexLocation toolchainIndexLocation(const RuntimeEnvironment& env);
 
 }  // namespace scrap::Command
