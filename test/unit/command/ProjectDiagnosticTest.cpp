@@ -1167,7 +1167,7 @@ TEST(ProjectDiagnosticTest, RendersAnExecutableStartedWithTooLongArguments)
     EXPECT_EQ(renderExecutableNotStarted("/home/me/work/hello/build/debug/bin/hello", code),
               "error: cannot run '/home/me/work/hello/build/debug/bin/hello': " + code.message()
                   + "\n"
-                    "hint: pass fewer or shorter arguments after '--'\n");
+                    "hint: pass fewer or shorter arguments\n");
 }
 
 /**

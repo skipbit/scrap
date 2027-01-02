@@ -22,7 +22,7 @@ struct ParsedOptions {
 
     /**
      * The arguments after the first "--", as written, for a command that
-     * takes them.
+     * takes them, or every argument of an external command.
      */
     std::vector<std::string> trailing;
 };

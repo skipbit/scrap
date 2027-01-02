@@ -11,6 +11,7 @@
 #include "command/StubScriptsReader.h"
 #include "command/VersionRenderer.h"
 #include "command/driver/CLI11ParserAdapter.h"
+#include "process/CurrentExecutable.h"
 #include "project/driver/DiskProjectFileSystem.h"
 
 #include <cstddef>
@@ -53,6 +54,7 @@ int main(int argc, char* argv[])
 
         auto env = makeRuntimeEnvironment(ProcessInputs{
             .workingDirectory = cwd,
+            .executable = scrap::Process::currentExecutable().value_or(std::filesystem::path{}),
             .scrapHome = environmentVariable("SCRAP_HOME"),
             .home = environmentVariable("HOME"),
             .path = environmentVariable("PATH"),

@@ -937,6 +937,92 @@ esac)");
 }
 
 /**
+ * What follows the name of an external command is its own, whatever it looks
+ * like to scrap.
+ */
+TEST_F(CliE2ETest, ExternalCommandGetsItsArgumentsAsWritten)
+{
+    makeDummy("scrap-greet", "printf '[%s]' \"$@\"\necho told >&2\nexit 7");
+    const std::vector<std::pair<std::vector<std::string>, std::string>> commandLines{
+        { { "greet" }, "[]" },
+        { { "greet", "all", "--json", "-j", "4" }, "[all][--json][-j][4]" },
+        { { "greet", "--help" }, "[--help]" },
+        { { "greet", "all", "-h" }, "[all][-h]" },
+        { { "greet", "--version" }, "[--version]" },
+        { { "greet", "--", "--help", "--" }, "[--][--help][--]" },
+        { { "greet", "a b", "", "$HOME", "build.release" }, "[a b][][$HOME][build.release]" },
+    };
+    for (const auto& [args, expected] : commandLines) {
+        const auto result = runScrap(args, {}, _root);
+
+        ASSERT_TRUE(result.exitedNormally) << expected;
+        EXPECT_EQ(result.exitCode, 7) << expected;
+        EXPECT_EQ(result.stdoutText, expected);
+        EXPECT_EQ(result.stderrText, "told\n") << expected;
+    }
+}
+
+/**
+ * However the help of an external command is asked for, the command answers.
+ */
+TEST_F(CliE2ETest, ExternalCommandAnswersForItsHelp)
+{
+    makeDummy("scrap-greet", "printf '[%s]' \"$@\"");
+    const std::vector<std::pair<std::vector<std::string>, std::string>> commandLines{
+        { { "help", "greet" }, "[--help]" },
+        { { "--help", "greet" }, "[--help]" },
+        { { "help", "greet", "all", "twice" }, "[all][twice][--help]" },
+    };
+    for (const auto& [args, expected] : commandLines) {
+        const auto result = runScrap(args, {}, _root);
+
+        ASSERT_TRUE(result.exitedNormally) << ::testing::PrintToString(args);
+        EXPECT_EQ(result.exitCode, 0) << ::testing::PrintToString(args);
+        EXPECT_EQ(result.stdoutText, expected) << ::testing::PrintToString(args);
+        EXPECT_TRUE(result.stderrText.empty()) << result.stderrText;
+    }
+}
+
+/**
+ * scrap ends by the signal that ends an external command.
+ */
+TEST_F(CliE2ETest, EndsByTheSignalThatEndsAnExternalCommand)
+{
+    makeDummy("scrap-greet", "kill -TERM $$");
+
+    const auto result = runScrap({ "greet" }, {}, _root);
+
+    EXPECT_FALSE(result.exitedNormally);
+    EXPECT_EQ(result.signal, SIGTERM);
+}
+
+/**
+ * A command beside scrap is used ahead of those of the same name elsewhere,
+ * without a word about them, also when scrap is called through a link.
+ */
+TEST_F(CliE2ETest, UsesTheExternalCommandBesideScrap)
+{
+    _temp->makeDirectory("unpacked");
+    _temp->makeDirectory("links");
+    std::filesystem::copy_file(SCRAP_BINARY_PATH, _root / "unpacked" / "scrap");
+    std::filesystem::create_symlink(_root / "unpacked" / "scrap", _root / "links" / "scrap");
+    makeDummy("scrap-greet", "echo installed");
+    const auto beside = _temp->writeFile("unpacked/scrap-greet", "#!/bin/sh\necho beside\n");
+    std::filesystem::permissions(beside, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+
+    for (const char* directory : { "unpacked", "links" }) {
+        const auto result = runProgram({ (_root / directory / "scrap").string(), "greet" }, {}, _root);
+
+        ASSERT_TRUE(result.exitedNormally) << directory;
+        EXPECT_EQ(result.exitCode, 0) << directory;
+        EXPECT_EQ(result.stdoutText, "beside\n") << directory;
+        EXPECT_TRUE(result.stderrText.empty()) << result.stderrText;
+    }
+    const auto installed = runScrap({ "greet" }, {}, _root);
+    EXPECT_EQ(installed.stdoutText, "installed\n");
+}
+
+/**
  * An external command that does not answer is stopped when a signal ends
  * scrap. The command sends the signal itself, so scrap is sure to be
  * waiting for it, and opens the FIFO first, which closes once it is gone.
@@ -965,22 +1051,15 @@ TEST_F(CliE2ETest, LeavesNoExternalCommandRunningWhenASignalEndsIt)
  */
 TEST_F(CliE2ETest, ExternalNameWithADotIsTakenAsOneName)
 {
-    makeDummy("scrap-greet", "echo \"greet called\"");
-    auto plain = runScrap({ "greet" }, {}, _root);
-
     for (const std::string name : { "greet.sh", "toolchain.list" }) {
         makeDummy("scrap-" + name, "echo \"" + name + " called\"");
 
         auto dotted = runScrap({ name }, {}, _root);
 
         ASSERT_TRUE(dotted.exitedNormally) << name;
-        EXPECT_EQ(dotted.exitCode, plain.exitCode) << name;
-        EXPECT_EQ(dotted.stdoutText, plain.stdoutText) << name;
-        std::string expected = plain.stderrText;
-        const auto position = expected.find("greet");
-        ASSERT_NE(position, std::string::npos) << plain.stderrText;
-        expected.replace(position, std::string_view{ "greet" }.size(), name);
-        EXPECT_EQ(dotted.stderrText, expected) << name;
+        EXPECT_EQ(dotted.exitCode, 0) << name;
+        EXPECT_EQ(dotted.stdoutText, name + " called\n");
+        EXPECT_TRUE(dotted.stderrText.empty()) << dotted.stderrText;
     }
 }
 
@@ -1088,8 +1167,8 @@ TEST_F(CliE2ETest, ProjectScopeNoConfig)
 
 /**
  * An external command is named by its filename, which can hold any byte, so
- * every line that names one shows a byte a terminal acts on as text: the
- * warning for a name found twice, and the line for a command not available.
+ * the error for one that cannot be started shows a byte a terminal acts on as
+ * text.
  */
 TEST_F(CliE2ETest, ExternalNameIsShownAsText)
 {
@@ -1097,18 +1176,15 @@ TEST_F(CliE2ETest, ExternalNameIsShownAsText)
     // tests run on can hold it, since it is well-formed UTF-8.
     const std::string name = "\xc2\x9b"
                              "x";
-    makeDummy("scrap-" + name, "exit 0");
-    const auto other = _temp->writeFile("other/scrap-" + name, "#!/bin/sh\nexit 0\n");
-    std::filesystem::permissions(other, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+    const auto command = _temp->writeFile("bin/scrap-" + name, "no program\n");
+    std::filesystem::permissions(command, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
 
-    auto result = runScrap({ name }, { "PATH=" + (_root / "other").string() + ":/usr/bin:/bin" }, _root);
+    auto result = runScrap({ name }, {}, _root);
 
     ASSERT_TRUE(result.exitedNormally);
     EXPECT_EQ(result.exitCode, 1);
     EXPECT_EQ(result.stderrText,
-              "warning: command '\\xC2\\x9Bx' already registered; ignoring duplicate\n"
-              "Command '\\xC2\\x9Bx' is not available yet.\n"
-              "Run 'scrap --help' for usage information.\n");
+              "error: cannot run '" + (_root / "bin").string() + "/scrap-\\xC2\\x9Bx': " + std::make_error_code(std::errc::executable_format_error).message() + "\nhint: check that the executable can be run on this system\n");
 }
 
 // --- TS-04: builtin vs external name collision priority ------------------------
@@ -1490,8 +1566,7 @@ esac)");
 
 /**
  * An external command answers --scrap-metadata with a description of its
- * own, so the help shows what a terminal would act on in it as text, both in
- * the listing and in the command's own help.
+ * own, so the listing shows what a terminal would act on in it as text.
  */
 TEST_F(CliE2ETest, ExternalDescriptionIsShownAsText)
 {
@@ -1501,33 +1576,30 @@ TEST_F(CliE2ETest, ExternalDescriptionIsShownAsText)
 esac)");
 
     auto listing = runScrap({ "--help" }, {}, _root);
-    auto own = runScrap({ "help", "greet" }, {}, _root);
 
     ASSERT_TRUE(listing.exitedNormally);
     EXPECT_EQ(listing.exitCode, 0);
     EXPECT_NE(listing.stdoutText.find("greets you \\x1B]0;pwn\\x07\n"), std::string::npos) << listing.stdoutText;
     EXPECT_EQ(listing.stdoutText.find('\x1b'), std::string::npos);
-    ASSERT_TRUE(own.exitedNormally);
-    EXPECT_EQ(own.exitCode, 0);
-    EXPECT_EQ(own.stdoutText, "USAGE: scrap greet\n\ngreets you \\x1B]0;pwn\\x07\n");
 }
 
 /**
- * An external command is asked for its description by the help that shows it,
+ * An external command is asked for its description by the help that lists it,
  * and by no other command.
  */
-TEST_F(CliE2ETest, OnlyHelpThatShowsAnExternalCommandAsksIt)
+TEST_F(CliE2ETest, OnlyHelpThatListsAnExternalCommandAsksIt)
 {
     const std::filesystem::path asked = _root / "asked";
     for (const std::string name : { "greet", "wave" }) {
-        makeDummy("scrap-" + name, "echo " + name + " >> '" + asked.string() + "'\necho \"describes " + name + "\"");
+        makeDummy("scrap-" + name,
+                  "if [ \"$1\" = --scrap-metadata ]; then echo " + name + " >> '" + asked.string() + "'; echo \"describes " + name + "\"; fi");
     }
     using Names = std::multiset<std::string>;
     const std::vector<std::pair<std::vector<std::string>, Names>> commandLines{
         { { "--help" }, { "greet", "wave" } },
         { { "help" }, { "greet", "wave" } },
-        { { "help", "greet" }, { "greet" } },
-        { { "greet", "--help" }, { "greet" } },
+        { { "help", "greet" }, {} },
+        { { "greet", "--help" }, {} },
         { { "build", "--help" }, {} },
         { { "help", "build" }, {} },
         { { "build" }, {} },

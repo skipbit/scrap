@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -387,6 +388,34 @@ TEST(ApplicationTest, Run_LeavesOutAnExternalCommandTheParserRefuses)
     EXPECT_EQ(exitCode, 3);
     EXPECT_EQ(configured->configured(), std::vector<std::string>{ "build" });
     EXPECT_EQ(captured.str(), "warning: command 'a:b' cannot be used as a command name; ignoring /opt/bin/scrap-a:b\n");
+}
+
+/**
+ * An external command gets its arguments as written, and the parser, which
+ * here refuses everything, is not asked about them.
+ */
+TEST(ApplicationTest, Run_ExternalCommandGetsItsArgumentsAsWritten)
+{
+    auto given = std::make_shared<std::vector<std::string>>();
+    CommandEntry external;
+    external.spec.name = "greet";
+    external.source = CommandSource::External;
+    external.createHandler = [given](const ParsedOptions& options) {
+        *given = options.trailing;
+        return std::make_unique<StubHandler>(5);
+    };
+    auto resolver = std::make_unique<MockResolver>();
+    resolver->setEntries({ std::move(external) });
+
+    Application app(std::make_unique<MockParserAdapter>(), std::make_unique<MockHelpRenderer>(), std::make_unique<MockVersionRenderer>());
+    app.addResolver(std::move(resolver));
+
+    RuntimeEnvironment env;
+    const char* argv[] = { "scrap", "greet", "all", "--help", "--", "-x" };
+    auto exitCode = app.run(argv, env);
+
+    EXPECT_EQ(exitCode, 5);
+    EXPECT_EQ(*given, (std::vector<std::string>{ "all", "--help", "--", "-x" }));
 }
 
 /**

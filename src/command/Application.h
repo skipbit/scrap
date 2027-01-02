@@ -68,7 +68,7 @@ private:
     /**
      * @brief Handle a ParseDirective (help or version request).
      */
-    [[nodiscard]] int handleDirective(const CommandCatalog& catalog, const ParseDirective& directive);
+    [[nodiscard]] int handleDirective(const CommandCatalog& catalog, const RuntimeEnvironment& env, const ParseDirective& directive);
 
     /**
      * @brief Handle a ParseFailure, a usage error: it ends with status 2.

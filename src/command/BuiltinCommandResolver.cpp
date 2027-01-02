@@ -92,7 +92,7 @@ public:
      */
     int execute(const InvocationContext& ctx) override
     {
-        return showHelp(*_renderer, *ctx.catalog, ctx.options.positional);
+        return showHelp(*_renderer, *ctx.catalog, *ctx.env, ctx.options.positional);
     }
 
 private:

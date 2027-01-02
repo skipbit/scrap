@@ -242,12 +242,12 @@ scrap is in early alpha development.
 - **Formatting** - `scrap format` formats the sources with the `clang-format` on `PATH`, and `--check` reports the files it would change, as shown in [Formatting](#-formatting)
 - **Static analysis** - `scrap check` analyzes the sources with the `clang-tidy` on `PATH` and the commands a build would compile them with, as shown in [Static Analysis](#-static-analysis)
 - **Toolchains** - `scrap toolchain install`, `select`, `unselect`, `list` (with `--remote`), `info`, `update` and `uninstall`, and a toolchain per project in `scrap.toml`, which `scrap.lock` fixes, as shown in [Integrated Toolchain Management](#-integrated-toolchain-management)
+- **External commands** - an executable named `scrap-<name>` runs as `scrap <name>` with the arguments after it, `--help` included, and is listed in `scrap --help`. It is looked for beside `scrap` itself, then in `$SCRAP_HOME/bin` (`~/.scrap/bin` by default), then on `PATH`, and the first one found is used. A command of scrap with the same name comes first
 
 📅 **Planned**
 - Package management: a package registry, and `scrap search`
 - Binary package distribution and package publishing tools
 - Project templates: choosing one with `--template`, templates from Git repositories, and `scrap template list` and `scrap template update`
-- External commands: running an executable named `scrap-<name>` on `PATH` as `scrap <name>`. Today one is listed in `scrap --help`, but does not run
 - Cross-compilation
 - IDE integrations
 - CI/CD templates

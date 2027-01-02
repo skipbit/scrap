@@ -147,8 +147,15 @@ target_link_libraries(scrap_project PRIVATE scrap_digest scrap_file scrap_toolch
 scrap_apply_compile_settings(scrap_project WARNINGS_AS_ERRORS)
 
 # Running other programs
+if(APPLE)
+    set(SCRAP_PROCESS_SYSTEM darwin)
+else()
+    set(SCRAP_PROCESS_SYSTEM linux)
+endif()
 add_library(scrap_process STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/process/${SCRAP_PROCESS_SYSTEM}/CurrentExecutable.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/process/ExecutableFile.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/process/ProgramReplacement.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/process/Subprocess.cpp
 )
 target_include_directories(scrap_process PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -363,8 +370,11 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateCommandHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DependencyUpdateText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/DescriptionRequest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/CommandDispatch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandDescriber.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalCommandHandler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/ExternalInvocation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FetchFailureHint.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FixedToolchainInstall.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/FormatCommandHandler.cpp

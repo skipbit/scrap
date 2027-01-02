@@ -1,9 +1,9 @@
 #include "command/ExternalCommandResolver.h"
 
 #include "command/CommandEntry.h"
-#include "command/CommandHandler.h"
 #include "command/CommandSource.h"
 #include "command/ExternalCommandDescriber.h"
+#include "command/ExternalCommandHandler.h"
 #include "command/ParsedOptions.h"
 #include "command/RuntimeEnvironment.h"
 #include "process/ExecutableFile.h"
@@ -53,8 +53,8 @@ CommandEntry buildEntry(const std::filesystem::path& executablePath, const std::
     };
     entry.source = CommandSource::External;
     entry.location = executablePath;
-    entry.createHandler = [](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
-        return nullptr;
+    entry.createHandler = [executablePath](const ParsedOptions&) {
+        return std::make_unique<ExternalCommandHandler>(executablePath);
     };
     return entry;
 }
@@ -73,13 +73,16 @@ std::filesystem::path comparableDirectory(const std::filesystem::path& directory
 }
 
 /**
- * Where external commands are looked for, in order: the directory below
- * SCRAP_HOME that scrap installs commands into, then PATH. A directory listed
- * again is left out, so each command in it is found once.
+ * Where external commands are looked for, in order: beside scrap itself, where
+ * those released with it are, the directory below SCRAP_HOME that commands are
+ * installed into, then PATH. A directory listed again is left out.
  */
 std::vector<std::filesystem::path> commandSearchPaths(const RuntimeEnvironment& env)
 {
     std::vector<std::filesystem::path> candidates;
+    if (env.executableDirectory.has_value()) {
+        candidates.push_back(*env.executableDirectory);
+    }
     if (env.scrapHome.has_value()) {
         candidates.push_back(*env.scrapHome / "bin");
     }
@@ -93,6 +96,16 @@ std::vector<std::filesystem::path> commandSearchPaths(const RuntimeEnvironment& 
         }
     }
     return paths;
+}
+
+/**
+ * Whether @p entries hold a command of the name of @p executable.
+ */
+bool holdsNameOf(const std::vector<CommandEntry>& entries, const std::filesystem::path& executable)
+{
+    return std::ranges::contains(entries, commandNameFrom(executable), [](const CommandEntry& entry) {
+        return entry.spec.name;
+    });
 }
 
 }  // anonymous namespace
@@ -118,7 +131,7 @@ std::vector<CommandEntry> ExternalCommandResolver::resolve(const RuntimeEnvironm
             continue;
         }
         for (std::filesystem::directory_iterator it(searchPath, ec), end; (! ec) && (it != end); it.increment(ec)) {
-            if (isScrapExecutable(*it)) {
+            if (isScrapExecutable(*it) && (! holdsNameOf(entries, it->path()))) {
                 entries.push_back(buildEntry(it->path(), _describer));
             }
         }

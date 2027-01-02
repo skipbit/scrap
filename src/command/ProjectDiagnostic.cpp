@@ -390,7 +390,7 @@ std::string_view cannotStartHint(const std::error_code& code)
         return PermissionHint;
     }
     if (code == std::errc::argument_list_too_long) {
-        return "hint: pass fewer or shorter arguments after '--'\n";
+        return "hint: pass fewer or shorter arguments\n";
     }
     return "hint: check that the executable can be run on this system\n";
 }

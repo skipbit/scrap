@@ -9,20 +9,21 @@ namespace scrap::Command {
 
 /**
  * @brief What the process was started with, as read from it: the working
- *        directory and the environment variables scrap reads, each empty
- *        when unset.
+ *        directory, the executable and the environment variables scrap reads,
+ *        each empty when unset or unknown.
  */
 struct ProcessInputs {
     std::filesystem::path workingDirectory;
-    std::string scrapHome;        ///< SCRAP_HOME
-    std::string home;             ///< HOME
-    std::string path;             ///< PATH, colon-separated.
-    std::string compiler;         ///< CXX
-    std::string cCompiler;        ///< CC
-    std::string toolchain;        ///< SCRAP_TOOLCHAIN
-    std::string toolchainIndex;   ///< SCRAP_TOOLCHAIN_INDEX
-    std::string certificateFile;  ///< SSL_CERT_FILE
-    std::string sdkRoot;          ///< SDKROOT
+    std::filesystem::path executable;  ///< The file the process runs, with symbolic links resolved.
+    std::string scrapHome;             ///< SCRAP_HOME
+    std::string home;                  ///< HOME
+    std::string path;                  ///< PATH, colon-separated.
+    std::string compiler;              ///< CXX
+    std::string cCompiler;             ///< CC
+    std::string toolchain;             ///< SCRAP_TOOLCHAIN
+    std::string toolchainIndex;        ///< SCRAP_TOOLCHAIN_INDEX
+    std::string certificateFile;       ///< SSL_CERT_FILE
+    std::string sdkRoot;               ///< SDKROOT
 };
 
 /**
@@ -38,6 +39,9 @@ struct ProcessInputs {
  * against the working directory, so scrapHome is absolute whenever the
  * working directory is: the same relative SCRAP_HOME names a different
  * directory in each directory a command is run from.
+ *
+ * executableDirectory is the directory of the executable, or nothing when the
+ * executable is empty.
  *
  * Empty PATH segments (from leading, trailing, or doubled colons) are
  * skipped. CXX is carried as preferredCompiler, CC as preferredCCompiler,
