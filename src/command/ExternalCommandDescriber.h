@@ -20,6 +20,8 @@ public:
     /**
      * @brief Ask @p executable to describe itself.
      *
+     * May be called on several threads at the same time.
+     *
      * @param executable Path to the scrap-* executable.
      * @return The description, or nothing when the command gives none.
      */

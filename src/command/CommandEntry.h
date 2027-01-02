@@ -16,7 +16,9 @@ namespace scrap::Command {
 struct CommandEntry {
     CommandSpec spec;
     using DescriptionSource = std::function<std::string()>;
-    DescriptionSource askDescription;  ///< Gives a top-level command's description when help shows it; unset when the spec holds it.
+    /// Gives a top-level command's description when help shows it; unset when the spec holds it.
+    /// Help may call it on another thread, at the same time as those of other entries.
+    DescriptionSource askDescription;
     CommandSource source = CommandSource::Builtin;
     std::filesystem::path location;  ///< Where an external command was found; empty for the others.
     using HandlerFactory = std::function<std::unique_ptr<CommandHandler>(const ParsedOptions&)>;

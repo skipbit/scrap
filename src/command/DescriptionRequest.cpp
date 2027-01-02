@@ -22,11 +22,13 @@ std::vector<std::string> askDescriptions(std::span<const CommandEntry::Descripti
         }
     };
 
-    // Allowing std::launch::deferred leaves the work to this thread when the
-    // system starts no other.
+    // Declared after what the workers use: destroying a future from std::async
+    // waits for its worker, so an exception leaves none running.
     std::vector<std::future<void>> workers;
     const std::size_t count = std::min(sources.size(), MostAskedAtOnce);
     workers.reserve(count);
+    // Allowing std::launch::deferred leaves the work to this thread when the
+    // system starts no other.
     for (std::size_t started = 0; started < count; ++started) {
         workers.push_back(std::async(std::launch::async | std::launch::deferred, askTheRest));
     }
