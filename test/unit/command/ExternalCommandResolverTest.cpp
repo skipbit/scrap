@@ -176,26 +176,32 @@ TEST_F(ExternalCommandResolverTest, NoDirectoryReturnsEmpty)
 }
 
 /**
- * Verify that the directory below SCRAP_HOME is scanned before PATH, so a
- * command scrap installed comes ahead of one of the same name on PATH.
+ * Verify that of the commands with the same name, the one beside scrap comes
+ * ahead of the one below SCRAP_HOME, and that one ahead of the one on PATH.
  */
-TEST_F(ExternalCommandResolverTest, ScansScrapHomeBinBeforePath)
+TEST_F(ExternalCommandResolverTest, TakesTheFirstOfTheSameName)
 {
+    std::filesystem::create_directories(_tempDir / "beside");
     std::filesystem::create_directories(_tempDir / "home" / "bin");
     std::filesystem::create_directories(_tempDir / "path");
     createExecutable("path/scrap-lint");
     createExecutable("home/bin/scrap-lint");
+    createExecutable("beside/scrap-lint");
 
     ExternalCommandResolver resolver(std::make_unique<RecordingDescriber>(_asked));
 
     RuntimeEnvironment env;
+    env.executableDirectory = _tempDir / "beside";
     env.scrapHome = _tempDir / "home";
     env.systemSearchPaths = { _tempDir / "path" };
-    auto entries = resolver.resolve(env);
+    for (const char* expected : { "beside", "home/bin", "path" }) {
+        auto entries = resolver.resolve(env);
 
-    ASSERT_EQ(entries.size(), 2);
-    EXPECT_EQ(entries[0].location, _tempDir / "home" / "bin" / "scrap-lint");
-    EXPECT_EQ(entries[1].location, _tempDir / "path" / "scrap-lint");
+        ASSERT_EQ(entries.size(), 1) << expected;
+        EXPECT_EQ(entries[0].location, _tempDir / expected / "scrap-lint");
+        std::filesystem::remove(_tempDir / expected / "scrap-lint");
+    }
+    EXPECT_TRUE(resolver.resolve(env).empty());
 }
 
 /**

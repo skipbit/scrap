@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -390,6 +391,34 @@ TEST(ApplicationTest, Run_LeavesOutAnExternalCommandTheParserRefuses)
 }
 
 /**
+ * An external command gets its arguments as written, and the parser, which
+ * here refuses everything, is not asked about them.
+ */
+TEST(ApplicationTest, Run_ExternalCommandGetsItsArgumentsAsWritten)
+{
+    auto given = std::make_shared<std::vector<std::string>>();
+    CommandEntry external;
+    external.spec.name = "greet";
+    external.source = CommandSource::External;
+    external.createHandler = [given](const ParsedOptions& options) {
+        *given = options.trailing;
+        return std::make_unique<StubHandler>(5);
+    };
+    auto resolver = std::make_unique<MockResolver>();
+    resolver->setEntries({ std::move(external) });
+
+    Application app(std::make_unique<MockParserAdapter>(), std::make_unique<MockHelpRenderer>(), std::make_unique<MockVersionRenderer>());
+    app.addResolver(std::move(resolver));
+
+    RuntimeEnvironment env;
+    const char* argv[] = { "scrap", "greet", "all", "--help", "--", "-x" };
+    auto exitCode = app.run(argv, env);
+
+    EXPECT_EQ(exitCode, 5);
+    EXPECT_EQ(*given, (std::vector<std::string>{ "all", "--help", "--", "-x" }));
+}
+
+/**
  * Global help request renders global help and returns 0.
  */
 TEST(ApplicationTest, Run_GlobalHelp)
@@ -429,6 +458,32 @@ TEST(ApplicationTest, Run_CommandHelp)
 
     RuntimeEnvironment env;
     const char* argv[] = { "scrap", "build", "--help" };
+
+    StdoutCapture capture;
+    auto exitCode = app.run(argv, env);
+
+    EXPECT_EQ(exitCode, 0);
+    EXPECT_EQ(capture.str(), "mock help for: build (build)\n");
+}
+
+/**
+ * Help for a command of scrap is shown also when it was asked for with an
+ * argument that names no command.
+ */
+TEST(ApplicationTest, Run_CommandHelpWithAnUnexpectedArgument)
+{
+    auto parser = std::make_unique<MockParserAdapter>();
+    parser->setResult(std::unexpected(ParseInterruption{
+        ParseDirective{ .kind = ParseDirectiveKind::HelpRequested, .target = { "build" }, .unexpected = ParseFailure{ "not expected" } } }));
+
+    auto resolver = std::make_unique<MockResolver>();
+    resolver->setEntries({ makeEntry("build") });
+
+    Application app(std::move(parser), std::make_unique<MockHelpRenderer>(), std::make_unique<MockVersionRenderer>());
+    app.addResolver(std::move(resolver));
+
+    RuntimeEnvironment env;
+    const char* argv[] = { "scrap", "--help", "build", "--bogus" };
 
     StdoutCapture capture;
     auto exitCode = app.run(argv, env);

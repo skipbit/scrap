@@ -57,6 +57,9 @@ RuntimeEnvironment makeRuntimeEnvironment(const ProcessInputs& inputs)
 {
     RuntimeEnvironment env;
     env.workingDirectory = inputs.workingDirectory;
+    if (! inputs.executable.empty()) {
+        env.executableDirectory = inputs.executable.parent_path();
+    }
     env.preferredCompiler = inputs.compiler;
     env.preferredCCompiler = inputs.cCompiler;
     env.requestedToolchain = inputs.toolchain;

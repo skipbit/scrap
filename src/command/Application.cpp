@@ -1,23 +1,26 @@
 #include "command/Application.h"
 
 #include "command/CommandCatalog.h"
+#include "command/CommandDispatch.h"
 #include "command/CommandEntry.h"
-#include "command/CommandPath.h"
 #include "command/CommandResolver.h"
 #include "command/CommandSource.h"
 #include "command/ExitCode.h"
+#include "command/ExternalInvocation.h"
 #include "command/HelpRenderer.h"
 #include "command/HelpRequest.h"
-#include "command/InvocationContext.h"
 #include "command/ParseResult.h"
 #include "command/ParserAdapter.h"
 #include "command/PrintableText.h"
 #include "command/RuntimeEnvironment.h"
 #include "command/VersionRenderer.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <iostream>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -95,6 +98,12 @@ int Application::run(std::span<const char* const> argv, const RuntimeEnvironment
         catalog.addEntries(usableEntries(resolver->resolve(env), *_parser));
     }
 
+    // The arguments of an external command are its own, so the parser sees none.
+    const auto words = argv.subspan(std::min<std::size_t>(argv.size(), 1));
+    if (const auto external = externalInvocation(catalog, std::vector<std::string>(words.begin(), words.end()))) {
+        return dispatch(catalog, env, *external);
+    }
+
     // Phase 2: Configure - derive CommandSpec tree and feed to parser.
     auto specTree = catalog.specs();
     _parser->configure(specTree);
@@ -104,26 +113,13 @@ int Application::run(std::span<const char* const> argv, const RuntimeEnvironment
 
     // Phase 4: Execute - dispatch based on ParseResult.
     if (result.has_value()) {
-        auto& invocation = *result;
-        const auto found = catalog.match(invocation.commandPath);
-        if ((found.deepest == nullptr) || (found.depth != invocation.commandPath.size())) {
-            std::cerr << "Internal error: command not found after parsing: " << printableText(typedPath(invocation.commandPath)) << "\n";
-            return 1;
-        }
-        auto handler = found.deepest->createHandler(invocation.options);
-        if (handler == nullptr) {
-            std::cerr << "Command '" << printableText(typedPath(invocation.commandPath)) << "' is not available yet.\n";
-            std::cerr << "Run 'scrap --help' for usage information.\n";
-            return 1;
-        }
-        const InvocationContext ctx{ invocation.options, &env, &catalog };
-        return handler->execute(ctx);
+        return dispatch(catalog, env, *result);
     }
 
     return std::visit([&](const auto& value) -> int {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, ParseDirective>) {
-            return handleDirective(catalog, value);
+            return handleDirective(catalog, env, value);
         } else if constexpr (std::is_same_v<T, ParseFailure>) {
             return handleFailure(value);
         } else {
@@ -135,11 +131,15 @@ int Application::run(std::span<const char* const> argv, const RuntimeEnvironment
 /**
  * Handle a ParseDirective (help or version request).
  */
-int Application::handleDirective(const CommandCatalog& catalog, const ParseDirective& directive)
+int Application::handleDirective(const CommandCatalog& catalog, const RuntimeEnvironment& env, const ParseDirective& directive)
 {
     switch (directive.kind) {
     case ParseDirectiveKind::HelpRequested:
-        return showHelp(*_helpRenderer, catalog, directive.target);
+        // An external command would run without the arguments it was given.
+        if (directive.unexpected.has_value() && externalInvocation(catalog, directive.target).has_value()) {
+            return handleFailure(*directive.unexpected);
+        }
+        return showHelp(*_helpRenderer, catalog, env, directive.target);
     case ParseDirectiveKind::VersionRequested:
         std::cout << _versionRenderer->render() << "\n";
         return 0;

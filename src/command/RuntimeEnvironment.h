@@ -16,6 +16,11 @@ struct RuntimeEnvironment {
     std::filesystem::path workingDirectory;
 
     /**
+     * The directory the running scrap is in, or nothing when it is not known.
+     */
+    std::optional<std::filesystem::path> executableDirectory;
+
+    /**
      * The directory scrap keeps what it installs in: SCRAP_HOME, else
      * ".scrap" below HOME, or nothing when neither is set.
      */

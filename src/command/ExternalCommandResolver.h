@@ -10,10 +10,12 @@ namespace scrap::Command {
 /**
  * @brief Resolver that discovers external commands from the filesystem.
  *
- * Scans "<RuntimeEnvironment::scrapHome>/bin", then
- * RuntimeEnvironment::systemSearchPaths, each directory once, for executables
- * matching the scrap-* naming pattern. Finding a command runs nothing: its
- * entry asks the ExternalCommandDescriber once help shows it.
+ * Scans RuntimeEnvironment::executableDirectory, then
+ * "<RuntimeEnvironment::scrapHome>/bin", then
+ * RuntimeEnvironment::systemSearchPaths for executables matching the scrap-*
+ * naming pattern. Of those with the same name, the first found is the
+ * command. Finding a command runs nothing: its entry asks the
+ * ExternalCommandDescriber once the global help lists it.
  */
 class ExternalCommandResolver : public CommandResolver {
 public:
@@ -28,7 +30,7 @@ public:
      * @brief Scan search paths for scrap-* executables and return entries.
      *
      * @param env Runtime environment naming the directories to scan.
-     * @return CommandEntry list for discovered external commands.
+     * @return CommandEntry list for discovered external commands, each name once.
      */
     [[nodiscard]] std::vector<CommandEntry> resolve(const RuntimeEnvironment& env) override;
 

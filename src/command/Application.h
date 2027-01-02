@@ -24,6 +24,9 @@ class CommandCatalog;
  * 3. Parse    - parse argv into a ParseResult
  * 4. Execute  - dispatch to the matched handler, or handle directives/errors
  *
+ * An external command is run right after Resolve, as its arguments are its
+ * own and not for the parser.
+ *
  * Resolver registration order determines command priority (first wins).
  */
 class Application {
@@ -68,7 +71,7 @@ private:
     /**
      * @brief Handle a ParseDirective (help or version request).
      */
-    [[nodiscard]] int handleDirective(const CommandCatalog& catalog, const ParseDirective& directive);
+    [[nodiscard]] int handleDirective(const CommandCatalog& catalog, const RuntimeEnvironment& env, const ParseDirective& directive);
 
     /**
      * @brief Handle a ParseFailure, a usage error: it ends with status 2.

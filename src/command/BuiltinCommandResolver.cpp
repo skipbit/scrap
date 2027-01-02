@@ -75,7 +75,7 @@ private:
 
 /**
  * Handler for the built-in "help" command.
- * Renders global or per-command help via the injected HelpRenderer.
+ * Answers a request for help through showHelp().
  */
 class HelpCommandHandler : public CommandHandler {
 public:
@@ -88,11 +88,11 @@ public:
     }
 
     /**
-     * Render help for a specific command, or global help if no target given.
+     * Answer a request for help through showHelp().
      */
     int execute(const InvocationContext& ctx) override
     {
-        return showHelp(*_renderer, *ctx.catalog, ctx.options.positional);
+        return showHelp(*_renderer, *ctx.catalog, *ctx.env, ctx.options.positional);
     }
 
 private:

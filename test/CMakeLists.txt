@@ -74,6 +74,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/CheckTextTest.cpp
     unit/command/CmakeTextTest.cpp
     unit/command/ExternalCommandResolverTest.cpp
+    unit/command/ExternalInvocationTest.cpp
     unit/command/GitStoreTextTest.cpp
     unit/command/HelpRequestTest.cpp
     unit/command/ManifestChangeTest.cpp
@@ -95,6 +96,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/NameAfterUninstallTest.cpp
     unit/command/RemoteListingTest.cpp
     unit/command/RemoteListingTextTest.cpp
+    unit/command/StartFailureTextTest.cpp
     unit/command/StatusWarningTextTest.cpp
     unit/command/DiagnosticTest.cpp
     unit/command/DisplayWidthTest.cpp
@@ -119,12 +121,15 @@ scrap_apply_compile_settings(scrap_test_leave_group WARNINGS_AS_ERRORS)
 
 # The process tests wait on events in the same way.
 scrap_add_unit_test(process SOURCES
+    unit/process/CurrentExecutableTest.cpp
     unit/process/ExecutableFileTest.cpp
+    unit/process/ProgramReplacementTest.cpp
     unit/process/SubprocessTest.cpp
     PROPERTIES TIMEOUT 60
 )
 target_compile_definitions(scrap_gtest_process PRIVATE
     SCRAP_TEST_LEAVE_GROUP="$<TARGET_FILE:scrap_test_leave_group>"
+    SCRAP_TEST_PROCESS_PROGRAM="$<TARGET_FILE:scrap_gtest_process>"
 )
 add_dependencies(scrap_gtest_process scrap_test_leave_group)
 

@@ -16,7 +16,7 @@ namespace scrap::Command {
 struct CommandEntry {
     CommandSpec spec;
     using DescriptionSource = std::function<std::string()>;
-    /// Gives a top-level command's description when help shows it; unset when the spec holds it.
+    /// Gives a top-level command's description when the global help lists it; unset when the spec holds it.
     /// Help may call it on another thread, at the same time as those of other entries.
     DescriptionSource askDescription;
     CommandSource source = CommandSource::Builtin;

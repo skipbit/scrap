@@ -2,13 +2,16 @@
 
 #include "build/Parallelism.h"
 #include "command/CommandCatalog.h"
+#include "command/CommandDispatch.h"
 #include "command/CommandEntry.h"
 #include "command/CommandPath.h"
 #include "command/CommandSpec.h"
 #include "command/DescriptionRequest.h"
 #include "command/ExitCode.h"
+#include "command/ExternalInvocation.h"
 #include "command/HelpRenderer.h"
 #include "command/PrintableText.h"
+#include "command/RuntimeEnvironment.h"
 
 #include <cstddef>
 #include <iostream>
@@ -80,19 +83,32 @@ std::vector<HelpEntry> helpEntries(const CommandCatalog& catalog)
     return result;
 }
 
+/**
+ * The words that ask the command @p target names for its help.
+ */
+std::vector<std::string> withHelpOption(std::span<const std::string> target)
+{
+    std::vector<std::string> words(target.begin(), target.end());
+    words.emplace_back("--help");
+    return words;
+}
+
 }  // namespace
 
-int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, std::span<const std::string> target)
+int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, const RuntimeEnvironment& env, std::span<const std::string> target)
 {
     if (target.empty()) {
         std::cout << renderer.renderGlobal(helpEntries(catalog));
         return 0;
     }
+    if (const auto external = externalInvocation(catalog, withHelpOption(target))) {
+        return dispatch(catalog, env, *external);
+    }
     const auto found = catalog.match(target);
     if (found.depth != target.size()) {
         return reportUnknown(target, found);
     }
-    std::cout << renderer.renderCommand(typedPath(target), describedSpecs(std::span<const CommandEntry>(found.deepest, 1)).front());
+    std::cout << renderer.renderCommand(typedPath(target), CommandCatalog::specOf(*found.deepest));
     return 0;
 }
 

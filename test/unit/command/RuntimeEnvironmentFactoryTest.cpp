@@ -14,6 +14,7 @@ namespace {
  */
 struct GivenInputs {
     std::filesystem::path workingDirectory{};
+    std::filesystem::path executable{};
     std::string scrapHome{};
     std::string home{};
     std::string path{};
@@ -32,6 +33,7 @@ RuntimeEnvironment environmentOf(const GivenInputs& given)
 {
     return makeRuntimeEnvironment(ProcessInputs{
         .workingDirectory = given.workingDirectory,
+        .executable = given.executable,
         .scrapHome = given.scrapHome,
         .home = given.home,
         .path = given.path,
@@ -45,6 +47,12 @@ RuntimeEnvironment environmentOf(const GivenInputs& given)
 }
 
 }  // namespace
+
+TEST(RuntimeEnvironmentFactoryTest, TakesTheDirectoryOfTheExecutable)
+{
+    EXPECT_EQ(environmentOf({ .executable = "/opt/scrap/scrap" }).executableDirectory, std::filesystem::path{ "/opt/scrap" });
+    EXPECT_FALSE(environmentOf({}).executableDirectory.has_value());
+}
 
 /**
  * PATH segments are split on ':' and preserved in order.
