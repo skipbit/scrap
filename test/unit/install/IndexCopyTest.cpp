@@ -43,13 +43,13 @@ protected:
     auto obtainFrom(HttpTestServer& server, HttpTestResponse response)
     {
         server.respond("/index.toml", std::move(response));
-        return obtainIndex(_home.path(), IndexSource{ .url = server.url("/index.toml"), .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
+        return obtainIndex(_home.path(), IndexSource{ .location = { .url = server.url("/index.toml") }, .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
     }
 
     auto fetchFrom(HttpTestServer& server, HttpTestResponse response)
     {
         server.respond("/index.toml", std::move(response));
-        return fetchIndex(_home.path(), IndexSource{ .url = server.url("/index.toml"), .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
+        return fetchIndex(_home.path(), IndexSource{ .location = { .url = server.url("/index.toml") }, .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
     }
 
     auto fetch(HttpTestResponse response)
@@ -89,7 +89,7 @@ TEST_F(IndexCopyTest, FetchesTheIndexAndSavesIt)
 TEST_F(IndexCopyTest, TellsTheTimeItFetchedAsTheSavedCopyTellsIt)
 {
     const auto fetched = fetch(answer(indexOf("15.2.0")));
-    const auto saved = readSavedIndex(_home.path(), _server.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = _server.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_TRUE(fetched.has_value());
     ASSERT_TRUE(saved.has_value());
@@ -303,7 +303,7 @@ TEST_F(IndexCopyTest, FetchesWhileAnotherRunFetches)
     const auto countSaved = [this](const HttpTestServer& server) {
         int saved = 0;
         for (int round = 0; round < Rounds; ++round) {
-            const auto fetched = fetchIndex(_home.path(), IndexSource{ .url = server.url("/index.toml"), .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
+            const auto fetched = fetchIndex(_home.path(), IndexSource{ .location = { .url = server.url("/index.toml") }, .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
             if (fetched.has_value() && (! fetched->notSaved.has_value())) {
                 ++saved;
             }
@@ -339,7 +339,7 @@ TEST_F(IndexCopyTest, ReadsTheSavedCopyAndWhenItWasFetched)
     ASSERT_TRUE(obtain(answer(indexOf("15.1.0"))).has_value());
     std::filesystem::last_write_time(scrap::Toolchain::indexCopyFile(_home.path()), std::chrono::file_clock::from_sys(EarlierTime));
 
-    const auto saved = readSavedIndex(_home.path(), _server.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = _server.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_TRUE(saved.has_value());
     ASSERT_TRUE(saved->has_value());
@@ -349,7 +349,7 @@ TEST_F(IndexCopyTest, ReadsTheSavedCopyAndWhenItWasFetched)
 
 TEST_F(IndexCopyTest, ReadsNoCopyWhenNoneIsSaved)
 {
-    const auto saved = readSavedIndex(_home.path(), _server.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = _server.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_TRUE(saved.has_value());
     EXPECT_FALSE(saved->has_value());
@@ -360,10 +360,49 @@ TEST_F(IndexCopyTest, ReadsNoCopyOfAnotherIndex)
     ASSERT_TRUE(obtain(answer(indexOf("15.1.0"))).has_value());
     HttpTestServer other{ {} };
 
-    const auto saved = readSavedIndex(_home.path(), other.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = other.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_TRUE(saved.has_value());
     EXPECT_FALSE(saved->has_value());
+}
+
+TEST_F(IndexCopyTest, ReadsTheCopyFetchedFromWhereTheIndexWas)
+{
+    HttpTestServer former{ {} };
+    ASSERT_TRUE(obtainFrom(former, answer(indexOf("15.2.0"))).has_value());
+
+    const IndexLocation moved{ .url = _server.url("/index.toml"), .formerUrl = former.url("/index.toml") };
+    const auto saved = readSavedIndex(_home.path(), moved, ToolchainVersion::parse("1.0.0").value());
+
+    ASSERT_TRUE(saved.has_value());
+    ASSERT_TRUE(saved->has_value());
+    EXPECT_EQ((*saved)->index.toolchains.at(0).version.text(), "15.2.0");
+}
+
+TEST_F(IndexCopyTest, ReadsNoCopyOfAnotherIndexForOneThatMoved)
+{
+    HttpTestServer other{ {} };
+    ASSERT_TRUE(obtainFrom(other, answer(indexOf("15.2.0"))).has_value());
+
+    const IndexLocation moved{ .url = _server.url("/index.toml"), .formerUrl = _server.url("/former.toml") };
+    const auto saved = readSavedIndex(_home.path(), moved, ToolchainVersion::parse("1.0.0").value());
+
+    ASSERT_TRUE(saved.has_value());
+    EXPECT_FALSE(saved->has_value());
+}
+
+TEST_F(IndexCopyTest, FetchesAnIndexThatMovedFromWhereItIs)
+{
+    HttpTestServer former{ {} };
+    ASSERT_TRUE(obtainFrom(former, answer(indexOf("15.2.0"))).has_value());
+    _server.respond("/index.toml", answer(indexOf("15.3.0")));
+
+    const IndexLocation moved{ .url = _server.url("/index.toml"), .formerUrl = former.url("/index.toml") };
+    const auto obtained = obtainIndex(_home.path(), IndexSource{ .location = moved, .certificateBundle = std::nullopt }, ToolchainVersion::parse("1.0.0").value());
+
+    ASSERT_TRUE(obtained.has_value());
+    EXPECT_EQ(versionIn(*obtained), "15.3.0");
+    EXPECT_EQ(_home.readFile(scrap::Toolchain::indexCopySourceFile(_home.path())), _server.url("/index.toml") + "\n");
 }
 
 TEST_F(IndexCopyTest, ReadsNoCopyThatCannotBeRead)
@@ -371,7 +410,7 @@ TEST_F(IndexCopyTest, ReadsNoCopyThatCannotBeRead)
     ASSERT_TRUE(obtain(answer(indexOf("15.1.0"))).has_value());
     _home.writeFile(std::filesystem::relative(scrap::Toolchain::indexCopyFile(_home.path()), _home.path()).string(), "this is not an index");
 
-    const auto saved = readSavedIndex(_home.path(), _server.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = _server.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_TRUE(saved.has_value());
     EXPECT_FALSE(saved->has_value());
@@ -382,7 +421,7 @@ TEST_F(IndexCopyTest, DoesNotHideASavedCopyInAFormatThisScrapCannotRead)
     ASSERT_TRUE(obtain(answer(indexOf("15.1.0"))).has_value());
     _home.writeFile(std::filesystem::relative(scrap::Toolchain::indexCopyFile(_home.path()), _home.path()).string(), "[index]\nschema_version = 2\nchannel = 'official'\n");
 
-    const auto saved = readSavedIndex(_home.path(), _server.url("/index.toml"), ToolchainVersion::parse("1.0.0").value());
+    const auto saved = readSavedIndex(_home.path(), { .url = _server.url("/index.toml") }, ToolchainVersion::parse("1.0.0").value());
 
     ASSERT_FALSE(saved.has_value());
     EXPECT_EQ(saved.error().format, "2");

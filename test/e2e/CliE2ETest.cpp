@@ -6193,6 +6193,22 @@ TEST_F(CliE2ETest, ListsTheToolchainsOfTheIndexTheHostCanInstall)
 }
 
 /**
+ * The copy scrap 0.7.1 and earlier saved of the official index, which was
+ * served elsewhere then, is read without fetching it again.
+ */
+TEST_F(CliE2ETest, ReadsTheCopyOfTheOfficialIndexAnEarlierScrapSaved)
+{
+    const ToolchainServer server("gcc", { { .version = "15.2.0", .ingot = compilerIngot() } });
+    ASSERT_EQ(runScrap({ "toolchain", "update" }, { server.indexVariable() }, _root).exitCode, 0);
+    writeFile("index/toolchain.toml.source", "https://raw.githubusercontent.com/skipbit/scrap-toolchain/main/index.toml\n");
+
+    auto result = runScrap({ "toolchain", "list", "--remote" }, {}, _root);
+
+    EXPECT_EQ(result.exitCode, 0) << result.stderrText;
+    EXPECT_NE(result.stdoutText.find("gcc@15.2.0"), std::string::npos) << result.stdoutText;
+}
+
+/**
  * Asked for all, what the host cannot install is listed too, with why.
  */
 TEST_F(CliE2ETest, ListsEveryToolchainOfTheIndexWithWhyTheHostCannotInstallIt)

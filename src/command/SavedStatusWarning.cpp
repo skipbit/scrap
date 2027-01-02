@@ -28,7 +28,7 @@ SavedStatusWarning SavedStatusWarning::read(const RuntimeEnvironment& env, const
         return SavedStatusWarning{ std::nullopt };
     }
     Toolchain::InstallingHost host = installingHostOfScrap(*environment);
-    auto saved = Install::readSavedIndex(scrapHome, toolchainIndexUrl(env), host.scrapVersion);
+    auto saved = Install::readSavedIndex(scrapHome, toolchainIndexLocation(env), host.scrapVersion);
     if (! saved.has_value()) {
         return SavedStatusWarning{ std::nullopt };
     }

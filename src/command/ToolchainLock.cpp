@@ -48,7 +48,7 @@ DigestsByHost digestsInSavedIndex(const RuntimeEnvironment& env, const Toolchain
     if (! scrapHome.has_value()) {
         return {};
     }
-    const auto saved = Install::readSavedIndex(*scrapHome, toolchainIndexUrl(env), installingHostOfScrap(host).scrapVersion);
+    const auto saved = Install::readSavedIndex(*scrapHome, toolchainIndexLocation(env), installingHostOfScrap(host).scrapVersion);
     if (! saved.has_value()) {
         return {};
     }
