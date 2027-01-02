@@ -9,7 +9,7 @@ namespace scrap::Command {
 
 namespace {
 
-constexpr std::string_view OfficialIndexUrl = "https://raw.githubusercontent.com/skipbit/scrap-toolchain/main/index.toml";
+constexpr std::string_view OfficialIndexUrl = "https://skipbit.github.io/scrap-toolchain/index.toml";
 
 }  // anonymous namespace
 
