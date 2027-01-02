@@ -1,16 +1,20 @@
 #include "command/HelpRequest.h"
 
+#include "build/Parallelism.h"
 #include "command/CommandCatalog.h"
 #include "command/CommandEntry.h"
 #include "command/CommandPath.h"
 #include "command/CommandSpec.h"
+#include "command/DescriptionRequest.h"
 #include "command/ExitCode.h"
 #include "command/HelpRenderer.h"
 #include "command/PrintableText.h"
 
+#include <cstddef>
 #include <iostream>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace scrap::Command {
@@ -37,16 +41,28 @@ int reportUnknown(std::span<const std::string> target, const CommandCatalog::Pat
 }
 
 /**
- * The spec of @p entry as help shows it, asking for the description when the
- * spec does not hold it.
+ * The specs of @p entries as help shows them, asking at the same time for
+ * the descriptions they do not hold.
  */
-CommandSpec describedSpec(const CommandEntry& entry)
+std::vector<CommandSpec> describedSpecs(std::span<const CommandEntry> entries)
 {
-    CommandSpec spec = CommandCatalog::specOf(entry);
-    if (entry.askDescription) {
-        spec.description = entry.askDescription();
+    std::vector<CommandSpec> specs;
+    specs.reserve(entries.size());
+    std::vector<std::size_t> asked;
+    std::vector<CommandEntry::DescriptionSource> sources;
+    for (const auto& entry : entries) {
+        if (entry.askDescription) {
+            asked.push_back(specs.size());
+            sources.push_back(entry.askDescription);
+        }
+        specs.push_back(CommandCatalog::specOf(entry));
     }
-    return spec;
+
+    std::vector<std::string> descriptions = askDescriptions(sources, sourcesAskedAtOnce(Build::availableParallelism()));
+    for (std::size_t index = 0; index < asked.size(); ++index) {
+        specs[asked[index]].description = std::move(descriptions[index]);
+    }
+    return specs;
 }
 
 /**
@@ -54,10 +70,12 @@ CommandSpec describedSpec(const CommandEntry& entry)
  */
 std::vector<HelpEntry> helpEntries(const CommandCatalog& catalog)
 {
+    const std::span<const CommandEntry> entries = catalog.entries();
+    std::vector<CommandSpec> specs = describedSpecs(entries);
     std::vector<HelpEntry> result;
-    result.reserve(catalog.entries().size());
-    for (const auto& entry : catalog.entries()) {
-        result.push_back(HelpEntry{ .spec = describedSpec(entry), .source = entry.source });
+    result.reserve(specs.size());
+    for (std::size_t index = 0; index < specs.size(); ++index) {
+        result.push_back(HelpEntry{ .spec = std::move(specs[index]), .source = entries[index].source });
     }
     return result;
 }
@@ -74,7 +92,7 @@ int showHelp(const HelpRenderer& renderer, const CommandCatalog& catalog, std::s
     if (found.depth != target.size()) {
         return reportUnknown(target, found);
     }
-    std::cout << renderer.renderCommand(typedPath(target), describedSpec(*found.deepest));
+    std::cout << renderer.renderCommand(typedPath(target), describedSpecs(std::span<const CommandEntry>(found.deepest, 1)).front());
     return 0;
 }
 

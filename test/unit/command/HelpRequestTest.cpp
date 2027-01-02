@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <mutex>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,16 +53,38 @@ CommandEntry describedEntry(const std::string& name, const std::string& descript
 }
 
 /**
+ * The names of the commands asked, which may be asked on several threads.
+ */
+class Asked {
+public:
+    void add(const std::string& name)
+    {
+        const std::scoped_lock lock{ _mutex };
+        _names.insert(name);
+    }
+
+    std::multiset<std::string> names() const
+    {
+        const std::scoped_lock lock{ _mutex };
+        return _names;
+    }
+
+private:
+    mutable std::mutex _mutex;
+    std::multiset<std::string> _names;
+};
+
+/**
  * An external entry that is asked for its description and adds its name to
  * @p asked each time.
  */
-CommandEntry askedEntry(const std::string& name, std::vector<std::string>& asked)
+CommandEntry askedEntry(const std::string& name, Asked& asked)
 {
     CommandEntry entry;
     entry.spec.name = name;
     entry.source = CommandSource::External;
     entry.askDescription = [name, &asked] {
-        asked.push_back(name);
+        asked.add(name);
         return "asked of " + name;
     };
     return entry;
@@ -87,7 +111,7 @@ protected:
         return showHelp(_renderer, _catalog, target);
     }
 
-    std::vector<std::string> _asked;
+    Asked _asked;
     CommandCatalog _catalog;
     RecordingRenderer _renderer;
 };
@@ -112,7 +136,7 @@ TEST_F(HelpRequestTest, GlobalHelpAsksEachCommandOnce)
 {
     EXPECT_EQ(show({}), 0);
 
-    EXPECT_EQ(_asked, (std::vector<std::string>{ "greet", "wave" }));
+    EXPECT_EQ(_asked.names(), (std::multiset<std::string>{ "greet", "wave" }));
     ASSERT_EQ(_renderer.listed.size(), 3);
     EXPECT_EQ(_renderer.listed[1].spec.description, "asked of greet");
     EXPECT_EQ(_renderer.listed[2].spec.description, "asked of wave");
@@ -122,7 +146,7 @@ TEST_F(HelpRequestTest, CommandHelpAsksTheCommandItShows)
 {
     EXPECT_EQ(show({ "greet" }), 0);
 
-    EXPECT_EQ(_asked, std::vector<std::string>{ "greet" });
+    EXPECT_EQ(_asked.names(), std::multiset<std::string>{ "greet" });
     ASSERT_EQ(_renderer.shown.size(), 1);
     EXPECT_EQ(_renderer.shown[0].description, "asked of greet");
 }
@@ -131,7 +155,7 @@ TEST_F(HelpRequestTest, HelpOfADescribedCommandAsksNone)
 {
     EXPECT_EQ(show({ "toolchain" }), 0);
 
-    EXPECT_TRUE(_asked.empty());
+    EXPECT_TRUE(_asked.names().empty());
     ASSERT_EQ(_renderer.shown.size(), 1);
     EXPECT_EQ(_renderer.shown[0].description, "Manage toolchains");
 }
@@ -140,5 +164,5 @@ TEST_F(HelpRequestTest, AnUnknownCommandAsksNone)
 {
     EXPECT_EQ(show({ "greet", "unknown" }), 2);
 
-    EXPECT_TRUE(_asked.empty());
+    EXPECT_TRUE(_asked.names().empty());
 }

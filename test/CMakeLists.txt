@@ -58,6 +58,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/CommandCatalogTest.cpp
     unit/command/CLI11ParserAdapterTest.cpp
     unit/command/DefaultHelpRendererTest.cpp
+    unit/command/DescriptionRequestTest.cpp
     unit/command/DefaultVersionRendererTest.cpp
     unit/command/DependencyDiagnosticTest.cpp
     unit/command/DependencyEditTextTest.cpp
