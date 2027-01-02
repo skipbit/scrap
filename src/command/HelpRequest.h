@@ -19,7 +19,7 @@ namespace scrap::Command {
  * error, as the words typed, with the command to run next.
  *
  * The help of an external command is its own: the command is run with the
- * words after its name and --help, whatever they are. Only the global help
+ * words after its name and --help. Only the global help
  * asks the external commands for their descriptions.
  *
  * @param renderer Renders the help text.

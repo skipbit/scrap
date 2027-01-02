@@ -801,6 +801,25 @@ TEST(CLI11ParserAdapterTest, Parse_HelpKeepsTheWordsLeftOver)
     EXPECT_EQ(targetOf({ "scrap", "toolchain", "--bogus", "--help" }), std::vector<std::string>{ "toolchain" });
 }
 
+TEST(CLI11ParserAdapterTest, Parse_HelpTellsWhatNamesNoCommand)
+{
+    CLI11ParserAdapter adapter;
+
+    adapter.configure(std::vector{ makeSpecWithSubs("toolchain", { makeSpec("list", "List") }) });
+
+    const auto unexpectedOf = [&adapter](ArgvBuilder argv) -> std::string {
+        auto result = adapter.parse(argv.span());
+        EXPECT_FALSE(result.has_value());
+        return std::get<ParseDirective>(result.error()).unexpected.value_or(ParseFailure{ "nothing" }).message;
+    };
+
+    EXPECT_EQ(unexpectedOf({ "scrap", "--help", "toolchain", "list", "more" }), "nothing");
+    EXPECT_EQ(unexpectedOf({ "scrap", "--help", "toolchain", "-j", "4" }), "The following argument was not expected: -j");
+    EXPECT_EQ(unexpectedOf({ "scrap", "--help", "toolchain", "--", "a" }), "The following argument was not expected: a");
+    EXPECT_EQ(unexpectedOf({ "scrap", "--bogus", "--help", "toolchain", "list", "--json", "--", "a" }),
+              "The following arguments were not expected: --bogus --json a");
+}
+
 // =============================================================================
 // Help / Version directives
 // =============================================================================

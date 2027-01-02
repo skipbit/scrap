@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -15,6 +16,13 @@ struct CommandInvocation {
     ParsedOptions options;
 };
 
+/**
+ * A command line the commands cannot take.
+ */
+struct ParseFailure {
+    std::string message;
+};
+
 enum class ParseDirectiveKind : std::uint8_t {
     HelpRequested,
     VersionRequested
@@ -23,13 +31,8 @@ enum class ParseDirectiveKind : std::uint8_t {
 struct ParseDirective {
     ParseDirectiveKind kind = ParseDirectiveKind::HelpRequested;
     std::vector<std::string> target;  ///< Words naming the command to show; none for the global help.
-};
-
-/**
- * A command line the commands cannot take.
- */
-struct ParseFailure {
-    std::string message;
+    /// What is wrong with the arguments beside the target, which name no command; unset when there are none.
+    std::optional<ParseFailure> unexpected = std::nullopt;
 };
 
 /**

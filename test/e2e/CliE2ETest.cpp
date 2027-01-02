@@ -985,6 +985,29 @@ TEST_F(CliE2ETest, ExternalCommandAnswersForItsHelp)
 }
 
 /**
+ * A request for help takes names only, so an external command is not run
+ * when it comes with options, whichever way it is written.
+ */
+TEST_F(CliE2ETest, HelpWithOptionsRunsNoExternalCommand)
+{
+    makeDummy("scrap-greet", "echo ran");
+    const std::vector<std::pair<std::vector<std::string>, std::string>> commandLines{
+        { { "--help", "greet", "-j", "4" }, "-j" },
+        { { "help", "greet", "-j", "4" }, "-j" },
+        { { "--help", "greet", "all", "--", "x" }, "x" },
+        { { "help", "greet", "all", "--", "x" }, "x" },
+    };
+    for (const auto& [args, unexpected] : commandLines) {
+        const auto result = runScrap(args, {}, _root);
+
+        ASSERT_TRUE(result.exitedNormally) << ::testing::PrintToString(args);
+        EXPECT_EQ(result.exitCode, 2) << ::testing::PrintToString(args);
+        EXPECT_TRUE(result.stdoutText.empty()) << result.stdoutText;
+        EXPECT_EQ(result.stderrText, "The following argument was not expected: " + unexpected + "\nRun 'scrap --help' for usage information.\n");
+    }
+}
+
+/**
  * scrap ends by the signal that ends an external command.
  */
 TEST_F(CliE2ETest, EndsByTheSignalThatEndsAnExternalCommand)

@@ -135,6 +135,10 @@ int Application::handleDirective(const CommandCatalog& catalog, const RuntimeEnv
 {
     switch (directive.kind) {
     case ParseDirectiveKind::HelpRequested:
+        // An external command would run without the arguments it was given.
+        if (directive.unexpected.has_value() && externalInvocation(catalog, directive.target).has_value()) {
+            return handleFailure(*directive.unexpected);
+        }
         return showHelp(*_helpRenderer, catalog, env, directive.target);
     case ParseDirectiveKind::VersionRequested:
         std::cout << _versionRenderer->render() << "\n";

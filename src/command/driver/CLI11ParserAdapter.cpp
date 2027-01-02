@@ -403,6 +403,26 @@ std::vector<std::string> determineHelpTarget(const CLI::App& app, std::span<cons
 }
 
 /**
+ * The options the commands from @p app down @p chain left unparsed.
+ */
+std::vector<std::string> optionsLeftOver(const CLI::App& app, std::span<const CLI::App* const> chain)
+{
+    std::vector<std::string> options;
+    const auto addLeftOver = [&options](const CLI::App& command) {
+        for (std::string& word : command.remaining()) {
+            if (word.starts_with('-')) {
+                options.push_back(std::move(word));
+            }
+        }
+    };
+    addLeftOver(app);
+    for (const CLI::App* sub : chain) {
+        addLeftOver(*sub);
+    }
+    return options;
+}
+
+/**
  * The part of @p argv before the first "--", and what follows it.
  */
 std::pair<std::span<const char* const>, std::vector<std::string>> splitAtSeparator(std::span<const char* const> argv)
@@ -450,7 +470,22 @@ ParseInterruption interruptHelpFor(std::span<const CLI::App* const> chain, const
     }
     auto target = namesOf(chain.first(dotted.named));
     target.push_back(dotted.word);
-    return ParseDirective{ ParseDirectiveKind::HelpRequested, std::move(target) };
+    return ParseDirective{ .kind = ParseDirectiveKind::HelpRequested, .target = std::move(target) };
+}
+
+/**
+ * The request for help that @p app was given, with the arguments after "--"
+ * in @p trailing.
+ */
+ParseDirective helpRequested(const CLI::App& app, std::span<const CLI::App* const> chain, const std::vector<std::string>& trailing)
+{
+    ParseDirective directive{ .kind = ParseDirectiveKind::HelpRequested, .target = determineHelpTarget(app, chain) };
+    std::vector<std::string> unexpected = optionsLeftOver(app, chain);
+    unexpected.insert(unexpected.end(), trailing.begin(), trailing.end());
+    if (! unexpected.empty()) {
+        directive.unexpected = ParseFailure{ describeUnexpected(unexpected) };
+    }
+    return directive;
 }
 
 }  // anonymous namespace
@@ -512,11 +547,11 @@ ParseResult CLI11ParserAdapter::parse(std::span<const char* const> argv) const
         if (const auto dotted = findDottedWord(beforeSeparator, chain)) {
             return std::unexpected(interruptHelpFor(chain, *dotted));
         }
-        return std::unexpected(ParseInterruption{ ParseDirective{ ParseDirectiveKind::HelpRequested, determineHelpTarget(app, chain) } });
+        return std::unexpected(ParseInterruption{ helpRequested(app, chain, trailing) });
     } catch (const CLI::CallForVersion&) {
-        return std::unexpected(ParseInterruption{ ParseDirective{ ParseDirectiveKind::VersionRequested, {} } });
+        return std::unexpected(ParseInterruption{ ParseDirective{ .kind = ParseDirectiveKind::VersionRequested, .target = {} } });
     } catch (const CLI::CallForAllHelp&) {
-        return std::unexpected(ParseInterruption{ ParseDirective{ ParseDirectiveKind::HelpRequested, {} } });
+        return std::unexpected(ParseInterruption{ ParseDirective{ .kind = ParseDirectiveKind::HelpRequested, .target = {} } });
     } catch (const CLI::ParseError& e) {
         // A command read through a dot is the error, whatever stopped the parse after it.
         if (const auto dotted = findDottedWord(beforeSeparator, parsedChain(app))) {

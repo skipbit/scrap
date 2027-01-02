@@ -467,6 +467,32 @@ TEST(ApplicationTest, Run_CommandHelp)
 }
 
 /**
+ * Help for a command of scrap is shown also when it was asked for with an
+ * argument that names no command.
+ */
+TEST(ApplicationTest, Run_CommandHelpWithAnUnexpectedArgument)
+{
+    auto parser = std::make_unique<MockParserAdapter>();
+    parser->setResult(std::unexpected(ParseInterruption{
+        ParseDirective{ .kind = ParseDirectiveKind::HelpRequested, .target = { "build" }, .unexpected = ParseFailure{ "not expected" } } }));
+
+    auto resolver = std::make_unique<MockResolver>();
+    resolver->setEntries({ makeEntry("build") });
+
+    Application app(std::move(parser), std::make_unique<MockHelpRenderer>(), std::make_unique<MockVersionRenderer>());
+    app.addResolver(std::move(resolver));
+
+    RuntimeEnvironment env;
+    const char* argv[] = { "scrap", "--help", "build", "--bogus" };
+
+    StdoutCapture capture;
+    auto exitCode = app.run(argv, env);
+
+    EXPECT_EQ(exitCode, 0);
+    EXPECT_EQ(capture.str(), "mock help for: build (build)\n");
+}
+
+/**
  * Help request for an unknown command returns error.
  */
 TEST(ApplicationTest, Run_HelpUnknownCommand)
