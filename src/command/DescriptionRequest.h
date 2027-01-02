@@ -9,20 +9,24 @@
 
 namespace scrap::Command {
 
-/// The most sources asked at the same time. Each one asked can hold a few
-/// descriptors and processes, and shares the processors with the others while
-/// its time runs.
-inline constexpr std::size_t MostAskedAtOnce = 16;
+/**
+ * @brief How many sources to ask at the same time on @p processors: two for
+ * each, and no more than 16.
+ *
+ * Those asked together share the processors while the time of each runs, and
+ * each can hold a few descriptors and processes.
+ */
+[[nodiscard]] std::size_t sourcesAskedAtOnce(unsigned processors);
 
 /**
- * @brief Ask @p sources for their descriptions, up to MostAskedAtOnce of them
- * at the same time.
+ * @brief Ask @p sources for their descriptions, up to @p mostAtOnce of them,
+ * which is at least 1, at the same time.
  *
  * Each source is called once, possibly on another thread. An exception a
  * source throws is thrown again once no source is running.
  *
  * @return The descriptions, in the order of @p sources.
  */
-[[nodiscard]] std::vector<std::string> askDescriptions(std::span<const CommandEntry::DescriptionSource> sources);
+[[nodiscard]] std::vector<std::string> askDescriptions(std::span<const CommandEntry::DescriptionSource> sources, std::size_t mostAtOnce);
 
 }  // namespace scrap::Command

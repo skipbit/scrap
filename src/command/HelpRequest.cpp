@@ -1,5 +1,6 @@
 #include "command/HelpRequest.h"
 
+#include "build/Parallelism.h"
 #include "command/CommandCatalog.h"
 #include "command/CommandEntry.h"
 #include "command/CommandPath.h"
@@ -57,7 +58,7 @@ std::vector<CommandSpec> describedSpecs(std::span<const CommandEntry> entries)
         specs.push_back(CommandCatalog::specOf(entry));
     }
 
-    std::vector<std::string> descriptions = askDescriptions(sources);
+    std::vector<std::string> descriptions = askDescriptions(sources, sourcesAskedAtOnce(Build::availableParallelism()));
     for (std::size_t index = 0; index < asked.size(); ++index) {
         specs[asked[index]].description = std::move(descriptions[index]);
     }

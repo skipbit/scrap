@@ -69,22 +69,31 @@ private:
 
 }  // namespace
 
+TEST(DescriptionRequestTest, AsksTwoForEachProcessorAndNoMoreThanSixteen)
+{
+    EXPECT_EQ(sourcesAskedAtOnce(1), 2U);
+    EXPECT_EQ(sourcesAskedAtOnce(2), 4U);
+    EXPECT_EQ(sourcesAskedAtOnce(8), 16U);
+    EXPECT_EQ(sourcesAskedAtOnce(9), 16U);
+}
+
 TEST(DescriptionRequestTest, NoSourceGivesNoDescription)
 {
-    EXPECT_TRUE(askDescriptions({}).empty());
+    EXPECT_TRUE(askDescriptions({}, 1).empty());
 }
 
 TEST(DescriptionRequestTest, AsksAsManyAsAllowedAtTheSameTimeAndNoMore)
 {
+    constexpr std::size_t Allowed = 3;
     Gathering gathering;
-    const std::vector<CommandEntry::DescriptionSource> sources((MostAskedAtOnce * 2) + 1, [&] {
-        return gathering.meet(MostAskedAtOnce) ? "met" : "alone";
+    const std::vector<CommandEntry::DescriptionSource> sources((Allowed * 2) + 1, [&] {
+        return gathering.meet(Allowed) ? "met" : "alone";
     });
 
-    const std::vector<std::string> descriptions = askDescriptions(sources);
+    const std::vector<std::string> descriptions = askDescriptions(sources, Allowed);
 
     EXPECT_EQ(descriptions, std::vector<std::string>(sources.size(), "met"));
-    EXPECT_EQ(gathering.most(), MostAskedAtOnce);
+    EXPECT_EQ(gathering.most(), Allowed);
 }
 
 TEST(DescriptionRequestTest, KeepsTheOrderWhicheverAnswersFirst)
@@ -102,7 +111,7 @@ TEST(DescriptionRequestTest, KeepsTheOrderWhicheverAnswersFirst)
     },
     };
 
-    EXPECT_EQ(askDescriptions(sources), (std::vector<std::string>{ "first", "second", "third" }));
+    EXPECT_EQ(askDescriptions(sources, 2), (std::vector<std::string>{ "first", "second", "third" }));
 }
 
 TEST(DescriptionRequestTest, PassesOnWhatASourceThrowsOnceTheOthersHaveEnded)
@@ -121,6 +130,6 @@ TEST(DescriptionRequestTest, PassesOnWhatASourceThrowsOnceTheOthersHaveEnded)
     },
     };
 
-    EXPECT_THROW((void)askDescriptions(sources), std::runtime_error);
+    EXPECT_THROW((void)askDescriptions(sources, 2), std::runtime_error);
     EXPECT_TRUE(ended);
 }
