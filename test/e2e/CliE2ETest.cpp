@@ -52,6 +52,10 @@
 #include <sched.h>
 #endif
 
+#ifndef SCRAP_MOLD_BINARY_PATH
+#error "SCRAP_MOLD_BINARY_PATH must be defined by the build (path to the scrap-mold executable)"
+#endif
+
 #ifndef SCRAP_BINARY_PATH
 #error "SCRAP_BINARY_PATH must be defined by the build (path to the scrap executable)"
 #endif
@@ -1044,6 +1048,97 @@ TEST_F(CliE2ETest, UsesTheExternalCommandBesideScrap)
     }
     const auto installed = runScrap({ "greet" }, {}, _root);
     EXPECT_EQ(installed.stdoutText, "installed\n");
+}
+
+/**
+ * What a mold of a library must state, for a test to add to.
+ */
+std::string libraryMold(const std::string& name, const std::string& version)
+{
+    return "name = \"" + name + "\"\nversion = \"" + version + "\"\nlicense = \"MIT\"\nurl = \"https://example.com/a.tar.gz\"\nsha256 = \"" + std::string(64, 'a') + "\"\nheaders = [\"" + name + ".h\"]\n";
+}
+
+/**
+ * scrap mold check tells the file and the key of everything wrong in the
+ * molds of a channel, to a reader or to a program, and passes good ones.
+ */
+TEST_F(CliE2ETest, ChecksMolds)
+{
+    writeFile("good/fmt/11.1.4/mold.toml", libraryMold("fmt", "11.1.4"));
+    writeFile("good/spdlog/1.15.0/mold.toml", libraryMold("spdlog", "1.15.0") + "[dependencies]\nfmt = \"11.1\"\n");
+    writeFile("bad/a/1.0/mold.toml", libraryMold("a", "1.0") + "nosuch = 1\n");
+    writeFile("bad/b/1.0/mold.toml", libraryMold("b", "1.0") + "[platforms]\nsupported = [\"linux-x86_64\"]\nunsupported = [\"linux-x86_64\"]\n");
+    writeFile("bad/c/1.0/mold.toml", libraryMold("c", "1.0") + "[dependencies]\nfmt = \"11.1\"\n");
+
+    const auto good = runScrap({ "mold", "check", "good" }, {}, _root);
+    EXPECT_EQ(good.exitCode, 0);
+    EXPECT_EQ(good.stderrText, "     Checked 2 molds\n");
+
+    const auto bad = runScrap({ "mold", "check", "bad" }, {}, _root);
+    EXPECT_EQ(bad.exitCode, 1);
+    EXPECT_TRUE(bad.stdoutText.empty()) << bad.stdoutText;
+    EXPECT_NE(bad.stderrText.find("bad/a/1.0/mold.toml:7:10: error: nosuch: unknown key"), std::string::npos) << bad.stderrText;
+    EXPECT_NE(bad.stderrText.find("bad/b/1.0/mold.toml:9:16: error: platforms.unsupported: 'linux-x86_64'"), std::string::npos) << bad.stderrText;
+    EXPECT_NE(bad.stderrText.find("bad/c/1.0/mold.toml:8:1: error: dependencies.fmt: the channel has no mold"), std::string::npos) << bad.stderrText;
+
+    const auto json = runScrap({ "mold", "check", "--json", "bad" }, {}, _root);
+    EXPECT_EQ(json.exitCode, 1);
+    EXPECT_TRUE(json.stderrText.empty()) << json.stderrText;
+    EXPECT_NE(json.stdoutText.find("\"checked\": 3"), std::string::npos) << json.stdoutText;
+    for (const char* key : { "nosuch", "platforms.unsupported", "dependencies.fmt" }) {
+        EXPECT_NE(json.stdoutText.find("\"key\": \"" + std::string{ key } + "\""), std::string::npos) << json.stdoutText;
+    }
+}
+
+/**
+ * scrap mold check takes a mold, a directory or nothing, from wherever it
+ * runs, and names the files as the path it was given does.
+ */
+TEST_F(CliE2ETest, ChecksTheMoldsThePathNames)
+{
+    writeFile("molds/a/1.0/mold.toml", libraryMold("a", "1.0") + "nosuch = 1\n");
+    const std::filesystem::path version = _root / "molds" / "a" / "1.0";
+
+    const std::vector<std::tuple<std::filesystem::path, std::vector<std::string>, std::string>> cases{
+        { _root, { "molds" }, "molds/a/1.0/mold.toml" },
+        { _root, { "./molds/" }, "molds/a/1.0/mold.toml" },
+        { _root, { "molds/a/1.0/mold.toml" }, "molds/a/1.0/mold.toml" },
+        { _root, { (version / "mold.toml").string() }, (version / "mold.toml").string() },
+        { _root / "molds", {}, "a/1.0/mold.toml" },
+        { version, { "mold.toml" }, "mold.toml" },
+        { version, { "../.." }, "mold.toml" },
+    };
+    for (const auto& [directory, arguments, file] : cases) {
+        std::vector<std::string> command{ "mold", "check" };
+        command.insert(command.end(), arguments.begin(), arguments.end());
+
+        const auto result = runScrap(command, {}, directory);
+
+        EXPECT_EQ(result.exitCode, 1) << directory;
+        EXPECT_TRUE(result.stderrText.starts_with(file + ":7:10: error: nosuch: ")) << result.stderrText;
+    }
+}
+
+/**
+ * The help, the usage errors and the version of scrap-mold name its commands
+ * as they are typed to scrap, which finds it beside itself.
+ */
+TEST_F(CliE2ETest, RunsScrapMoldBesideScrap)
+{
+    _temp->makeDirectory("unpacked");
+    std::filesystem::copy_file(SCRAP_BINARY_PATH, _root / "unpacked" / "scrap");
+    std::filesystem::copy_file(SCRAP_MOLD_BINARY_PATH, _root / "unpacked" / "scrap-mold");
+    const auto run = [&](std::vector<std::string> arguments) {
+        arguments.insert(arguments.begin(), (_root / "unpacked" / "scrap").string());
+        return runProgram(arguments, {}, _root);
+    };
+
+    EXPECT_NE(run({ "--help" }).stdoutText.find("mold          Check the molds of a channel\n"), std::string::npos);
+    EXPECT_TRUE(run({ "mold", "--help" }).stdoutText.starts_with("USAGE: scrap mold <COMMAND>\n"));
+    EXPECT_TRUE(run({ "help", "mold", "check" }).stdoutText.starts_with("USAGE: scrap mold check [OPTIONS] [path]\n"));
+    EXPECT_EQ(run({ "mold", "--version" }).stdoutText, "scrap-mold" + run({ "--version" }).stdoutText.substr(std::string_view{ "scrap" }.size()));
+    EXPECT_EQ(run({ "mold" }).exitCode, 2);
+    EXPECT_EQ(run({ "mold", "nosuch" }).exitCode, 2);
 }
 
 /**

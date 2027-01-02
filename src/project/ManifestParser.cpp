@@ -64,38 +64,16 @@ constexpr ToolTable FormatTable{ .name = "format", .tool = "clang-format", .sett
 constexpr ToolTable CheckTable{ .name = "check", .tool = "clang-tidy", .setting = "checks" };
 
 /**
- * Build an error for a manifest file that could not be opened or read.
- */
-ManifestError unreadable(const std::filesystem::path& file, std::string message)
-{
-    return ManifestError{
-        .file = file, .position = std::nullopt, .key = {}, .message = std::move(message), .kind = ManifestErrorKind::Unreadable
-    };
-}
-
-/**
  * The text of the manifest @p file.
  */
 std::expected<std::string, ManifestError> readManifestText(const std::filesystem::path& file)
 {
     auto text = File::readWholeFile(file);
     if (! text.has_value()) {
-        return std::unexpected(unreadable(file, (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest"));
+        const char* message = (text.error() == File::ReadFailure::CannotOpen) ? "cannot open the manifest" : "cannot read the manifest";
+        return std::unexpected(errorWithoutPosition(file, {}, message, ManifestErrorKind::Unreadable));
     }
     return std::move(*text);
-}
-
-/**
- * The table @p text holds as TOML.
- */
-std::expected<toml::table, ManifestError> parseToml(std::string_view text, const std::filesystem::path& file)
-{
-    toml::parse_result parsed = toml::parse(text);
-    if (! parsed) {
-        const toml::parse_error& error = parsed.error();
-        return std::unexpected(ManifestError{ .file = file, .position = toPosition(error.source().begin), .key = {}, .message = std::string{ error.description() }, .kind = ManifestErrorKind::Invalid });
-    }
-    return std::move(parsed.table());
 }
 
 /**
@@ -316,16 +294,14 @@ std::expected<void, ManifestError> parseTargetEntry(const std::filesystem::path&
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    auto settings = parseSettings(file, table, key, ProjectRoot);
-    if (! settings.has_value()) {
-        return std::unexpected(settings.error());
-    }
-    auto publicSettings = parsePublicSettings(file, table, key, ProjectRoot);
-    if (! publicSettings.has_value()) {
-        return std::unexpected(publicSettings.error());
+    std::vector<ManifestError> errors;
+    TargetSettings settings = readSettings(file, table, key, ProjectRoot, errors);
+    TargetSettings publicSettings = readPublicSettings(file, table, key, ProjectRoot, errors);
+    if (! errors.empty()) {
+        return std::unexpected(std::move(errors.front()));
     }
 
-    targets.push_back(Target{ .kind = kind, .name = std::move(name->value), .source = std::move(*source), .settings = std::move(*settings), .publicSettings = std::move(*publicSettings) });
+    targets.push_back(Target{ .kind = kind, .name = std::move(name->value), .source = std::move(*source), .settings = std::move(settings), .publicSettings = std::move(publicSettings) });
     return {};
 }
 

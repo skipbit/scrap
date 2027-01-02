@@ -217,6 +217,35 @@ HeaderFilterRegex: '^(src|include)/'
 
 `tool` names the analyzer, and `"clang-tidy"`, the default, is the only one. The version of clang-tidy is remembered and its change told as for `scrap format`.
 
+### 🧩 Molds
+
+A mold says how to make one version of a package: where its source is, and how to build it. It is a file named `mold.toml`, and a channel is a directory that holds molds as `<name>/<version>/mold.toml`. The keys are those of a dependency in `scrap.toml`, with what names and describes the package, so a definition that works in a project becomes a mold by adding those:
+
+```toml
+# fmt/11.1.4/mold.toml
+name = "fmt"
+version = "11.1.4"
+license = "MIT"
+url = "https://github.com/fmtlib/fmt/archive/refs/tags/11.1.4.tar.gz"
+sha256 = "<64 hexadecimal digits>"
+headers = ["fmt/format.h"]
+
+[lib]
+src = ["src/format.cc", "src/os.cc"]
+public = { include-dirs = ["include"] }
+
+[platforms]
+supported = ["linux-x86_64", "darwin-aarch64"]
+unsupported = []
+
+[dependencies]
+# Packages of the same channel, such as zlib = "1.3"
+```
+
+`name`, `version`, `license`, `url` and `sha256` are required, and so is `headers`, what a user of the library includes, unless `kind = "tool"`. `description`, `homepage`, `compat`, `build`, `libs` and `cmake-args` are optional. A mold that is published is not changed: a revision of it has `revision = 1` and is in a directory of its own, `fmt/11.1.4+1/`.
+
+`scrap mold check` checks every mold below the current directory, or those of the channel or the one `mold.toml` it is given. It tells everything that is wrong, with the file and the key, and fails when something is; `--json` writes the result to standard output for other programs. Nothing builds or fetches from a mold yet.
+
 ## 📋 Project Status
 
 scrap is in early alpha development.
@@ -242,6 +271,7 @@ scrap is in early alpha development.
 - **Formatting** - `scrap format` formats the sources with the `clang-format` on `PATH`, and `--check` reports the files it would change, as shown in [Formatting](#-formatting)
 - **Static analysis** - `scrap check` analyzes the sources with the `clang-tidy` on `PATH` and the commands a build would compile them with, as shown in [Static Analysis](#-static-analysis)
 - **Toolchains** - `scrap toolchain install`, `select`, `unselect`, `list` (with `--remote`), `info`, `update` and `uninstall`, and a toolchain per project in `scrap.toml`, which `scrap.lock` fixes, as shown in [Integrated Toolchain Management](#-integrated-toolchain-management)
+- **Checking molds** - `scrap mold check` checks the descriptions of packages that a registry will be made of, as shown in [Molds](#-molds). It is a program of its own, `scrap-mold`, which comes with scrap
 - **External commands** - an executable named `scrap-<name>` runs as `scrap <name>` with the arguments after it, `--help` included, and is listed in `scrap --help`. It is looked for beside `scrap` itself, then in `$SCRAP_HOME/bin` (`~/.scrap/bin` by default), then on `PATH`, and the first one found is used. A command of scrap with the same name comes first
 
 📅 **Planned**
@@ -261,7 +291,7 @@ scrap is in early alpha development.
 curl -fsSL https://skipbit.github.io/scrap/install.sh | sh
 ```
 
-This installs the latest release to `~/.scrap/bin/scrap` (`$SCRAP_HOME/bin` when `SCRAP_HOME` is set), after checking the archive against its published sha256, and offers to add that directory to `PATH`. To install a specific release, give its version as the [releases page](https://github.com/skipbit/scrap/releases) names it, in place of `vX.Y.Z`:
+This installs `scrap` and `scrap-mold` of the latest release to `~/.scrap/bin` (`$SCRAP_HOME/bin` when `SCRAP_HOME` is set), after checking the archive against its published sha256, and offers to add that directory to `PATH`. To install a specific release, give its version as the [releases page](https://github.com/skipbit/scrap/releases) names it, in place of `vX.Y.Z`:
 
 ```bash
 curl -fsSL https://skipbit.github.io/scrap/install.sh | sh -s -- vX.Y.Z
@@ -285,19 +315,19 @@ To build scrap yourself, you need:
 - CMake 3.25 or higher
 - Git
 
-Then build it and copy it to a directory on your `PATH`:
+Then build it and copy it, with `scrap-mold` beside it, to a directory on your `PATH`:
 
 ```bash
 git clone https://github.com/skipbit/scrap.git
 cd scrap
 
-# Build scrap alone, without its tests
+# Build scrap, without its tests
 cmake --preset release-no-tests
 cmake --build --preset release-no-tests --parallel
 
-# Copy it to where the install script puts it
+# Copy them to where the install script puts them
 mkdir -p ~/.scrap/bin
-cp build/release-no-tests/bin/scrap ~/.scrap/bin/
+cp build/release-no-tests/bin/scrap build/release-no-tests/bin/scrap-mold ~/.scrap/bin/
 ```
 
 ## 🌐 Ecosystem

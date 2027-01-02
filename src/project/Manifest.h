@@ -118,6 +118,19 @@ struct LibraryDefinition {
 };
 
 /**
+ * @brief How a dependency is built, when it does not say so itself.
+ */
+struct DependencyBuild {
+    /// Whether build = "cmake" asks CMake to build it whatever else it has.
+    bool withCmake = false;
+    std::vector<std::string> cmakeLibraries;      ///< libs: what to link of what CMake builds.
+    std::vector<std::string> cmakeArguments;      ///< cmake-args: added to the configure step of CMake.
+    std::optional<LibraryDefinition> definition;  ///< lib.
+
+    friend bool operator==(const DependencyBuild&, const DependencyBuild&) = default;
+};
+
+/**
  * @brief One entry of [dependencies].
  */
 struct Dependency {
@@ -125,11 +138,7 @@ struct Dependency {
     DependencySource source;
     /// Whether the public settings of the dependency also reach what uses this project.
     bool forwardsPublicSettings = false;
-    /// Whether build = "cmake" asks CMake to build it whatever else it has.
-    bool buildsWithCmake = false;
-    std::vector<std::string> cmakeLibraries;  ///< libs: what to link of what CMake builds.
-    std::vector<std::string> cmakeArguments;  ///< cmake-args: added to the configure step of CMake.
-    std::optional<LibraryDefinition> definition;
+    DependencyBuild build;
 };
 
 /**

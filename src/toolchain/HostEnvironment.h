@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -23,5 +24,10 @@ struct HostEnvironment {
  *        on, or nothing when no toolchain is built for one like it.
  */
 [[nodiscard]] std::optional<HostEnvironment> hostEnvironment();
+
+/**
+ * @brief The environments scrap knows.
+ */
+[[nodiscard]] std::span<const HostEnvironment> knownEnvironments();
 
 }  // namespace scrap::Toolchain

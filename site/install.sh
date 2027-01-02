@@ -8,7 +8,8 @@
 # Without a version it installs the latest release, which is never a
 # prerelease; a prerelease is installed only when named. The archive is
 # checked against the .sha256 published beside it before anything is
-# installed. scrap goes to $SCRAP_HOME/bin, ~/.scrap/bin by default.
+# installed. scrap goes to $SCRAP_HOME/bin, ~/.scrap/bin by default, with the
+# scrap-mold of the same release beside it.
 #
 # When that directory is not on PATH and a terminal is attached, it asks
 # before adding it to the shell's startup file; otherwise it prints the line
@@ -99,6 +100,14 @@ path_entry() {
   esac
 }
 
+# Puts the program $1 at $2. It is replaced by a rename, so one that is running
+# keeps its own file.
+place() {
+  cp "$1" "$2.new"
+  chmod 755 "$2.new"
+  mv -f "$2.new" "$2"
+}
+
 add_to_path() {
   bindir="$1"
   case ":$PATH:" in
@@ -186,10 +195,13 @@ main() {
     die "the downloaded scrap does not run on this machine"
 
   mkdir -p "$home/bin"
-  # Replaced by a rename, so a scrap that is running keeps its own file.
-  cp "$work/$name/scrap" "$home/bin/scrap.new"
-  chmod 755 "$home/bin/scrap.new"
-  mv -f "$home/bin/scrap.new" "$home/bin/scrap"
+  place "$work/$name/scrap" "$home/bin/scrap"
+  # A release without scrap-mold leaves none of another release beside scrap.
+  if [ -f "$work/$name/scrap-mold" ]; then
+    place "$work/$name/scrap-mold" "$home/bin/scrap-mold"
+  else
+    rm -f "$home/bin/scrap-mold"
+  fi
 
   say "Installed $banner to $home/bin/scrap"
   add_to_path "$home/bin"

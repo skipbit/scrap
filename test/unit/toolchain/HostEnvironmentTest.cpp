@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <vector>
+
 using namespace scrap::Toolchain;
 
 /**
@@ -23,4 +26,17 @@ TEST(HostEnvironmentTest, NamesTheDirectoryOfItsToolchains)
 {
     EXPECT_EQ((HostEnvironment{ .platform = "linux", .arch = "x86_64" }.directoryName()), "linux-x86_64");
     EXPECT_EQ((HostEnvironment{ .platform = "darwin", .arch = "aarch64" }.directoryName()), "darwin-aarch64");
+}
+
+/**
+ * The environments are listed by platform, then by architecture.
+ */
+TEST(HostEnvironmentTest, NamesTheEnvironmentsScrapKnows)
+{
+    std::vector<std::string> names;
+    for (const HostEnvironment& environment : knownEnvironments()) {
+        names.push_back(environment.directoryName());
+    }
+
+    EXPECT_EQ(names, (std::vector<std::string>{ "linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64" }));
 }

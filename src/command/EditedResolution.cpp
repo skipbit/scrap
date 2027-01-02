@@ -29,7 +29,7 @@ Project::Dependency* withoutDefinition(Project::Manifest& manifest, const Projec
         return nullptr;
     }
     const auto declared = std::ranges::find(manifest.dependencies, undefined->request.name, &Project::Dependency::name);
-    if (declared == manifest.dependencies.end() || declared->definition.has_value()) {
+    if (declared == manifest.dependencies.end() || declared->build.definition.has_value()) {
         return nullptr;
     }
     return &*declared;
@@ -52,7 +52,7 @@ std::expected<EditedResolution, Project::DependencyGraphError> resolveEdited(con
         }
         withoutBuild.push_back(std::get<Project::DependencyWithoutBuild>(graph.error()).request);
         // An empty definition stands in for the one to be written.
-        dependency->definition = Project::LibraryDefinition{};
+        dependency->build.definition = Project::LibraryDefinition{};
         graph = Project::resolveDependencyGraph(project.root, manifest, obtainers);
     }
     return EditedResolution{ .lockfile = Project::lockfileOf(*graph, fixed.toolchain), .withoutBuild = std::move(withoutBuild) };

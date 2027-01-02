@@ -8,6 +8,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -39,6 +40,21 @@ namespace scrap::Project {
  * @param prefix Dotted prefix for reported keys.
  */
 [[nodiscard]] std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::path& file, const toml::table& table, std::string_view prefix);
+
+/**
+ * @brief Read whether the dependency in @p table passes its public settings
+ *        on, from its public key; false when it has none.
+ *
+ * @param prefix Dotted prefix for reported keys.
+ */
+[[nodiscard]] std::expected<bool, ManifestError> parsePublic(const std::filesystem::path& file, const toml::table& table, std::string_view prefix);
+
+/**
+ * @brief Read @p node, the sha256 key of an archive, in lower case.
+ *
+ * @param prefix Dotted prefix for reported keys.
+ */
+[[nodiscard]] std::expected<std::string, ManifestError> parseSha256(const std::filesystem::path& file, const toml::node& node, std::string_view prefix);
 
 /**
  * @brief The key that names a point of kind @p point, or nothing for the

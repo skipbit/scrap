@@ -37,7 +37,7 @@ formatted_sources() {
 # these TUs (see HeaderFilterRegex) also fail the check. The image is Linux, so
 # the sources only macOS builds are left out: nothing here can compile them.
 linted_sources() {
-  find src/archive src/build src/check src/cmake src/command src/compile src/digest src/environment src/fetch src/file src/format src/git src/gz src/install src/json src/process src/project src/registry src/store src/tar src/tool src/toolchain src/xz -type f -name '*.cpp' -not -path '*/darwin/*' -print0
+  find src/archive src/build src/check src/cmake src/command src/compile src/digest src/environment src/fetch src/file src/format src/git src/gz src/install src/json src/mold src/process src/project src/registry src/store src/tar src/tool src/toolchain src/xz -type f -name '*.cpp' -not -path '*/darwin/*' -print0
 }
 
 # The linted sources as one regular expression over the paths in the

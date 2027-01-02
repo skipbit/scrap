@@ -78,7 +78,7 @@ struct DeclaredBuild {
  */
 CmakeBuild cmakeBuildOf(const Dependency& dependency)
 {
-    return CmakeBuild{ .libraries = dependency.cmakeLibraries, .arguments = dependency.cmakeArguments };
+    return CmakeBuild{ .libraries = dependency.build.cmakeLibraries, .arguments = dependency.build.cmakeArguments };
 }
 
 /**
@@ -135,9 +135,9 @@ std::expected<bool, DependencyGraphError> hasManifest(const DependencyRequest& r
  */
 std::expected<DeclaredBuild, DependencyGraphError> buildOf(const Declarer& declarer, const Dependency& dependency, const DependencyRequest& request, const std::filesystem::path& directory)
 {
-    DeclaredBuild build{ .withCmake = dependency.buildsWithCmake,
+    DeclaredBuild build{ .withCmake = dependency.build.withCmake,
                          .cmake = cmakeBuildOf(dependency),
-                         .definition = dependency.definition };
+                         .definition = dependency.build.definition };
     if (build.definition.has_value()) {
         build.standard = declarer.standard;
         build.cStandard = declarer.cStandard;
@@ -282,7 +282,7 @@ std::expected<ResolvedDependency, DependencyGraphError> readDefinedDependency(co
  */
 std::expected<ResolvedDependency, DependencyGraphError> readDependency(const DependencyRequest& request, const std::filesystem::path& directory, const Dependency& dependency)
 {
-    if (dependency.buildsWithCmake) {
+    if (dependency.build.withCmake) {
         const auto found = checkCmakeDependency(request, directory);
         if (! found.has_value()) {
             return std::unexpected(found.error());
@@ -502,7 +502,7 @@ std::expected<void, DependencyGraphError> take(Resolution& resolution, const Dec
         return std::unexpected(location.error());
     }
     const std::filesystem::path directory = (resolution.projectRoot / request.path).lexically_normal();
-    auto read = dependency.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.definition) : readDependency(request, directory, dependency);
+    auto read = dependency.build.definition.has_value() ? readDefinedDependency(declarer, request, directory, *dependency.build.definition) : readDependency(request, directory, dependency);
     if (! read.has_value()) {
         return std::unexpected(std::move(read.error()));
     }

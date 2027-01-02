@@ -4,6 +4,7 @@
 #include "command/CheckCommandHandler.h"
 #include "command/CleanCommandHandler.h"
 #include "command/CommandEntry.h"
+#include "command/CommandGroup.h"
 #include "command/CommandHandler.h"
 #include "command/CommandSource.h"
 #include "command/DependencyAddCommandHandler.h"
@@ -12,7 +13,7 @@
 #include "command/DependencyRemoveCommandHandler.h"
 #include "command/DependencySourceOptions.h"
 #include "command/DependencyUpdateCommandHandler.h"
-#include "command/ExitCode.h"
+#include "command/FlagOption.h"
 #include "command/FormatCommandHandler.h"
 #include "command/HelpRenderer.h"
 #include "command/HelpRequest.h"
@@ -44,34 +45,6 @@
 namespace scrap::Command {
 
 namespace {
-
-/**
- * Handler for a group of commands typed without one of its commands.
- */
-class CommandGroupHandler : public CommandHandler {
-public:
-    /**
-     * Construct with the name of the group.
-     */
-    explicit CommandGroupHandler(std::string groupName)
-        : _groupName(std::move(groupName))
-    {
-    }
-
-    /**
-     * Say that the group needs one of its commands and where they are
-     * listed, and fail as a command line the commands cannot take.
-     */
-    int execute([[maybe_unused]] const InvocationContext& ctx) override
-    {
-        std::cerr << "error: 'scrap " << _groupName << "' needs a command\n"
-                  << "hint: run 'scrap " << _groupName << " --help' to list its commands\n";
-        return UsageErrorExitCode;
-    }
-
-private:
-    std::string _groupName;
-};
 
 /**
  * Handler for the built-in "help" command.
@@ -127,23 +100,6 @@ private:
 };
 
 /**
- * Create the CommandEntry of a group whose commands are added as its
- * subcommands.
- */
-CommandEntry makeCommandGroup(const std::string& name, const std::string& description, const std::string& category)
-{
-    CommandEntry entry;
-    entry.spec.name = name;
-    entry.spec.description = description;
-    entry.spec.category = category;
-    entry.source = CommandSource::Builtin;
-    entry.createHandler = [name](const ParsedOptions&) -> std::unique_ptr<CommandHandler> {
-        return std::make_unique<CommandGroupHandler>(name);
-    };
-    return entry;
-}
-
-/**
  * Create a project command that takes one positional argument.
  */
 CommandEntry makeProjectEntry(std::string name,
@@ -182,23 +138,6 @@ CommandEntry makeNewEntry(Project::ProjectFileSystem& fileSystem)
 PositionalDef projectPathPositional()
 {
     return PositionalDef{ .name = "path", .description = "Directory inside the project (default: the current directory)", .required = false };
-}
-
-/**
- * The flag @p name, which takes no value, described as @p description.
- */
-OptionDef flagOption(const std::string_view name, std::string description)
-{
-    return OptionDef{
-        .longName = std::string{ name },
-        .shortName = std::nullopt,
-        .type = OptionValueType::Bool,
-        .required = false,
-        .description = std::move(description),
-        .valueName = {},
-        .defaultValue = std::nullopt,
-        .choices = {}
-    };
 }
 
 /**

@@ -1,6 +1,7 @@
 #include "project/DependencyParser.h"
 
 #include "digest/DigestText.h"
+#include "project/DependencyBuildParser.h"
 #include "project/Manifest.h"
 #include "project/ManifestError.h"
 #include "project/ManifestFields.h"
@@ -25,7 +26,8 @@ namespace scrap::Project {
 namespace {
 
 /// Keys one entry of [dependencies] takes.
-constexpr std::array<std::string_view, 12> KnownDependencyKeys{ "git", "tag", "branch", "rev", "url", "sha256", "path", "public", "build", "libs", "cmake-args", "lib" };
+constexpr std::array<std::string_view, 12> KnownDependencyKeys = joinedKeys(std::array<std::string_view, 8>{ "git", "tag", "branch", "rev", "url", "sha256", "path", "public" },
+                                                                            DependencyBuildKeys);
 
 /// Keys of an entry that a later version reads.
 constexpr std::array<std::string_view, 2> LaterDependencyKeys{ "version", "features" };
@@ -35,15 +37,6 @@ constexpr std::array<std::string_view, 3> SourceKeys{ "git", "url", "path" };
 
 /// Keys that name the commit a git dependency uses, of which it takes one at most.
 constexpr std::array<std::string_view, 3> GitPointKeys{ "tag", "branch", "rev" };
-
-/// Keys the lib table of an entry takes: those of [[lib]] but name.
-constexpr std::array<std::string_view, 7> KnownDefinitionKeys{ "src", "include-dirs", "defines", "compile-flags", "c-compile-flags", "cpp-compile-flags", "public" };
-
-/// What the paths of a definition are relative to, as a message names it.
-constexpr std::string_view DependencyRoot = "the root of the dependency";
-
-/// The way to build that build names.
-constexpr std::string_view CmakeBuild = "cmake";
 
 /**
  * @p keys joined by @p separator.
@@ -151,22 +144,6 @@ std::string lowercased(std::string text)
 }
 
 /**
- * Read the SHA-256 of a URL dependency, in lower case.
- */
-std::expected<std::string, ManifestError> parseSha256(const std::filesystem::path& file, const toml::node& node, const std::string_view prefix)
-{
-    auto field = readString(file, node, dotted(prefix, "sha256"));
-    if (! field.has_value()) {
-        return std::unexpected(field.error());
-    }
-    std::string sha256 = lowercased(std::move(field->value));
-    if (! Digest::isSha256Hex(sha256)) {
-        return std::unexpected(errorAt(file, node, dotted(prefix, "sha256"), "must be 64 hexadecimal digits"));
-    }
-    return sha256;
-}
-
-/**
  * Read a URL dependency: the archive, and its SHA-256 if the entry states it.
  */
 std::expected<UrlSource, ManifestError> parseUrl(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
@@ -237,132 +214,6 @@ std::expected<DependencySource, ManifestError> parseSource(const std::filesystem
 }
 
 /**
- * Read the library a dependency is built as, from its lib table, if it has
- * one. The sources are listed, each relative to the root of the dependency.
- */
-std::expected<std::optional<LibraryDefinition>, ManifestError> parseDefinition(const std::filesystem::path& file,
-                                                                               const toml::table& entry,
-                                                                               const std::string_view prefix)
-{
-    const toml::node* node = entry.get("lib");
-    if (node == nullptr) {
-        return std::nullopt;
-    }
-    const std::string key = dotted(prefix, "lib");
-    const toml::table* table = node->as_table();
-    if (table == nullptr) {
-        return std::unexpected(errorAt(file, *node, key, "must be a table"));
-    }
-    if (const toml::node* linkFlags = table->get("link-flags"); linkFlags != nullptr) {
-        return std::unexpected(errorAt(file, *linkFlags, dotted(key, "link-flags"), "a static library is not linked; write it under " + dotted(key, "public")));
-    }
-    if (auto known = rejectUnknownKeys(file, *table, key, KnownDefinitionKeys); ! known.has_value()) {
-        return std::unexpected(known.error());
-    }
-
-    auto sources = readStringArray(file, *table, key, "src");
-    if (! sources.has_value()) {
-        return std::unexpected(sources.error());
-    }
-    LibraryDefinition definition;
-    for (const StringField& source : *sources) {
-        if (auto valid = validatePathInside(file, source, dotted(key, "src"), DependencyRoot); ! valid.has_value()) {
-            return std::unexpected(valid.error());
-        }
-        definition.sources.emplace_back(source.value);
-    }
-    auto settings = parseSettings(file, *table, key, DependencyRoot);
-    if (! settings.has_value()) {
-        return std::unexpected(settings.error());
-    }
-    definition.settings = std::move(*settings);
-    auto publicSettings = parsePublicSettings(file, *table, key, DependencyRoot);
-    if (! publicSettings.has_value()) {
-        return std::unexpected(publicSettings.error());
-    }
-    definition.publicSettings = std::move(*publicSettings);
-    return definition;
-}
-
-/**
- * Read what the entry in @p table gives a build by CMake: libs and
- * cmake-args.
- */
-std::expected<void, ManifestError> parseCmakeKeys(const std::filesystem::path& file,
-                                                  const toml::table& table,
-                                                  const std::string_view prefix,
-                                                  Dependency& dependency)
-{
-    auto libraries = readStringArray(file, table, prefix, "libs");
-    if (! libraries.has_value()) {
-        return std::unexpected(libraries.error());
-    }
-    for (StringField& library : *libraries) {
-        if (auto valid = validateName(file, library, dotted(prefix, "libs")); ! valid.has_value()) {
-            return std::unexpected(valid.error());
-        }
-        dependency.cmakeLibraries.push_back(std::move(library.value));
-    }
-    auto arguments = readStrings(file, table, prefix, "cmake-args");
-    if (! arguments.has_value()) {
-        return std::unexpected(arguments.error());
-    }
-    dependency.cmakeArguments = std::move(*arguments);
-    return {};
-}
-
-/**
- * Read what the entry in @p table says of how the dependency is built:
- * public, build, libs and cmake-args, and its lib table. A lib table beside
- * build = "cmake" is reported, as CMake would build the dependency anyway, and
- * so are libs and cmake-args beside a lib table, as scrap builds that itself.
- */
-std::expected<void, ManifestError> parseBuild(const std::filesystem::path& file,
-                                              const toml::table& table,
-                                              const std::string_view prefix,
-                                              Dependency& dependency)
-{
-    if (const toml::node* node = table.get("public"); node != nullptr) {
-        const auto value = node->value<bool>();
-        if (! value.has_value()) {
-            return std::unexpected(errorAt(file, *node, dotted(prefix, "public"), "must be true or false"));
-        }
-        dependency.forwardsPublicSettings = *value;
-    }
-    if (const toml::node* node = table.get("build"); node != nullptr) {
-        auto build = readString(file, *node, dotted(prefix, "build"));
-        if (! build.has_value()) {
-            return std::unexpected(build.error());
-        }
-        if (build->value != CmakeBuild) {
-            return std::unexpected(errorAt(file, *node, dotted(prefix, "build"), "unsupported way to build; expected \"" + std::string{ CmakeBuild } + '"'));
-        }
-        dependency.buildsWithCmake = true;
-    }
-
-    if (auto given = parseCmakeKeys(file, table, prefix, dependency); ! given.has_value()) {
-        return given;
-    }
-
-    auto definition = parseDefinition(file, table, prefix);
-    if (! definition.has_value()) {
-        return std::unexpected(definition.error());
-    }
-    if (dependency.buildsWithCmake && definition->has_value()) {
-        return std::unexpected(errorAt(file, *table.get("lib"), dotted(prefix, "lib"), "is not used, as build = \"cmake\" has CMake build the dependency; remove one of them"));
-    }
-    if (definition->has_value()) {
-        for (const std::string_view key : { "libs", "cmake-args" }) {
-            if (const toml::node* node = table.get(key); node != nullptr) {
-                return std::unexpected(errorAt(file, *node, dotted(prefix, key), "is not used, as scrap builds the dependency from " + dotted(prefix, "lib") + "; remove one of them"));
-            }
-        }
-    }
-    dependency.definition = std::move(*definition);
-    return {};
-}
-
-/**
  * Read the entry of [dependencies] named @p name.
  */
 std::expected<Dependency, ManifestError> parseEntry(const std::filesystem::path& file, const std::string_view name, const toml::node& node)
@@ -392,20 +243,45 @@ std::expected<Dependency, ManifestError> parseEntry(const std::filesystem::path&
     if (! source.has_value()) {
         return std::unexpected(source.error());
     }
-    Dependency dependency{ .name = std::string{ name },
-                           .source = std::move(*source),
-                           .forwardsPublicSettings = false,
-                           .buildsWithCmake = false,
-                           .cmakeLibraries = {},
-                           .cmakeArguments = {},
-                           .definition = std::nullopt };
-    if (auto build = parseBuild(file, *table, prefix, dependency); ! build.has_value()) {
-        return std::unexpected(build.error());
+    const auto forwards = parsePublic(file, *table, prefix);
+    if (! forwards.has_value()) {
+        return std::unexpected(forwards.error());
     }
-    return dependency;
+    std::vector<ManifestError> errors;
+    DependencyBuild build = readDependencyBuild(file, *table, prefix, errors);
+    if (! errors.empty()) {
+        return std::unexpected(std::move(errors.front()));
+    }
+    return Dependency{ .name = std::string{ name }, .source = std::move(*source), .forwardsPublicSettings = *forwards, .build = std::move(build) };
 }
 
 }  // anonymous namespace
+
+std::expected<bool, ManifestError> parsePublic(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
+{
+    const toml::node* node = table.get("public");
+    if (node == nullptr) {
+        return false;
+    }
+    const auto value = node->value_exact<bool>();
+    if (! value.has_value()) {
+        return std::unexpected(errorAt(file, *node, dotted(prefix, "public"), "must be true or false"));
+    }
+    return *value;
+}
+
+std::expected<std::string, ManifestError> parseSha256(const std::filesystem::path& file, const toml::node& node, const std::string_view prefix)
+{
+    auto field = readString(file, node, dotted(prefix, "sha256"));
+    if (! field.has_value()) {
+        return std::unexpected(field.error());
+    }
+    std::string sha256 = lowercased(std::move(field->value));
+    if (! Digest::isSha256Hex(sha256)) {
+        return std::unexpected(errorAt(file, node, dotted(prefix, "sha256"), "must be 64 hexadecimal digits"));
+    }
+    return sha256;
+}
 
 std::expected<GitSource, ManifestError> parseGitSource(const std::filesystem::path& file, const toml::table& table, const std::string_view prefix)
 {
