@@ -972,6 +972,7 @@ TEST_F(CliE2ETest, ExternalCommandAnswersForItsHelp)
         { { "help", "greet" }, "[--help]" },
         { { "--help", "greet" }, "[--help]" },
         { { "help", "greet", "all", "twice" }, "[all][twice][--help]" },
+        { { "--help", "greet", "all", "twice" }, "[all][twice][--help]" },
     };
     for (const auto& [args, expected] : commandLines) {
         const auto result = runScrap(args, {}, _root);

@@ -405,6 +405,7 @@ add_library(scrap_command STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/command/RuntimeEnvironmentFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ScrapHome.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ScriptsReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/command/StartFailureText.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/StubScriptsReader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolLookup.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/command/ToolOutput.cpp

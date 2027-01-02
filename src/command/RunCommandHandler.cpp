@@ -7,6 +7,7 @@
 #include "command/ProjectArgument.h"
 #include "command/ProjectBuild.h"
 #include "command/ProjectDiagnostic.h"
+#include "command/StartFailureText.h"
 #include "compile/CompilePlanner.h"
 #include "process/Subprocess.h"
 #include "project/Manifest.h"

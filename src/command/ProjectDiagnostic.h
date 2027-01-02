@@ -13,7 +13,6 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 namespace scrap::Command {
@@ -112,16 +111,6 @@ namespace scrap::Command {
 [[nodiscard]] std::string renderNoExecutableNamed(const std::filesystem::path& projectRoot,
                                                   std::string_view requested,
                                                   const std::vector<std::string>& names);
-
-/**
- * @brief Describe an executable that was built and could not be started, and
- *        what to do next.
- *
- * @param executable The executable, absolute.
- * @param code What the operating system reported.
- * @return Text for standard error, each line ending in a newline.
- */
-[[nodiscard]] std::string renderExecutableNotStarted(const std::filesystem::path& executable, const std::error_code& code);
 
 /**
  * @brief Describe a directory that could not be read, and what to do next.

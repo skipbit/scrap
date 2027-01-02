@@ -21,8 +21,8 @@ struct ParsedOptions {
     std::vector<std::string> positional;
 
     /**
-     * The arguments after the first "--", as written, for a command that
-     * takes them, or every argument of an external command.
+     * The arguments scrap does not interpret and passes to the command as
+     * written.
      */
     std::vector<std::string> trailing;
 };

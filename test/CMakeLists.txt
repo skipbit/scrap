@@ -96,6 +96,7 @@ scrap_add_unit_test(command SOURCES
     unit/command/NameAfterUninstallTest.cpp
     unit/command/RemoteListingTest.cpp
     unit/command/RemoteListingTextTest.cpp
+    unit/command/StartFailureTextTest.cpp
     unit/command/StatusWarningTextTest.cpp
     unit/command/DiagnosticTest.cpp
     unit/command/DisplayWidthTest.cpp
@@ -128,7 +129,7 @@ scrap_add_unit_test(process SOURCES
 )
 target_compile_definitions(scrap_gtest_process PRIVATE
     SCRAP_TEST_LEAVE_GROUP="$<TARGET_FILE:scrap_test_leave_group>"
-    SCRAP_TEST_PROCESS_DIRECTORY="$<TARGET_FILE_DIR:scrap_gtest_process>"
+    SCRAP_TEST_PROCESS_PROGRAM="$<TARGET_FILE:scrap_gtest_process>"
 )
 add_dependencies(scrap_gtest_process scrap_test_leave_group)
 

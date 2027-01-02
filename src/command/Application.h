@@ -24,6 +24,9 @@ class CommandCatalog;
  * 3. Parse    - parse argv into a ParseResult
  * 4. Execute  - dispatch to the matched handler, or handle directives/errors
  *
+ * An external command is run right after Resolve, as its arguments are its
+ * own and not for the parser.
+ *
  * Resolver registration order determines command priority (first wins).
  */
 class Application {
